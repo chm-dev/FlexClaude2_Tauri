@@ -1,0 +1,579 @@
+@import "./colors.module.scss";
+// FlexClaude Terminal - Main Styles
+// ===================================
+
+// CSS Variables for theming
+
+
+:root {
+  --bg-primary    : #{$color_background};
+  --bg-secondary  : #{$color_2};
+  --text-primary  : #cccccc;
+  --text-secondary: #969696;
+  --accent-color  : #007acc;
+  --border-color  : #3e3e42;
+  --hover-bg      : #383838;
+  --selection-bg  : #264f78;
+
+
+  // Layout colors
+  --flexlayout-border    : #{$color_2};
+  --flexlayout-tab-bg    : #{$color_background};
+  --flexlayout-tab-active: #{$color_3};
+}
+
+// Base app styling
+.app {
+  width         : 100vw;
+  height        : 100vh;
+  background    : var(--bg-primary);
+  color         : var(--text-primary);
+  font-family   : 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  overflow      : hidden;
+  display       : flex;
+  flex-direction: column;
+  position      : relative;
+
+  // When top bar is visible, normal flex layout
+  &.top-bar-visible {
+    .layout-container {
+      flex    : 1;
+      overflow: hidden;
+      position: relative;
+      z-index : 1;
+    }
+  }
+
+  // When top bar is hidden, layout takes full height
+  &.top-bar-hidden {
+    .layout-container {
+      flex    : 1;
+      height  : 100vh;
+      overflow: hidden;
+      position: relative;
+      z-index : 1;
+    }
+  }
+
+  .layout-container {
+    // Common properties for layout container
+
+    // Ensure FlexLayout takes full space
+    .flexlayout__layout {
+      background: var(--bg-primary);
+      height    : 100%;
+      position  : relative;
+      z-index   : 1;
+    }
+  }
+
+  // Window drag strip used while the top bar is hidden (plan §6.5). Absolutely
+  // positioned so it does not shift the flex layout; the top bar, when shown,
+  // is itself the drag region.
+  .drag-strip {
+    position: absolute;
+    top     : 0;
+    left    : 0;
+    right   : 0;
+    height  : 4px;
+    z-index : 20;
+  }
+
+  // Custom scrollbar styling
+  ::-webkit-scrollbar {
+    width : 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: var(--bg-secondary);
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background   : var(--border-color);
+    border-radius: 4px;
+
+    &:hover {
+      background: var(--text-secondary);
+    }
+  }
+}
+
+// Terminal component specific styles
+.terminal-container {
+  width     : 100%;
+  height    : 100%;
+  background: var(--terminal-bg);
+
+  .terminal-wrapper {
+    width     : 100%;
+    height    : 100%;
+    padding   : 8px;
+    box-sizing: border-box;
+    overflow: hidden;
+  }
+}
+
+// Editor component specific styles
+.editor-container {
+  width         : 100%;
+  height        : 100%;
+  background    : var(--editor-bg);
+  display       : flex;
+  flex-direction: column;
+
+  .editor-header {
+    background   : var(--bg-secondary);
+    padding      : 8px 12px;
+    border-bottom: 1px solid var(--border-color);
+    display      : flex;
+    align-items  : center;
+    gap          : 12px;
+
+    .language-selector {
+      background   : var(--bg-primary);
+      color        : var(--text-primary);
+      border       : 1px solid var(--border-color);
+      border-radius: 4px;
+      padding      : 4px 8px;
+      font-size    : 12px;
+
+      &:focus {
+        outline     : 1px solid var(--accent-color);
+        border-color: var(--accent-color);
+      }
+    }
+  }
+
+  .editor-wrapper {
+    flex    : 1;
+    overflow: hidden;
+  }
+}
+
+// Top bar styling
+.top-bar {
+  background        : var(--bg-secondary);
+  border-bottom     : 1px solid var(--border-color);
+  padding           : 8px 12px;
+  display           : flex;
+  align-items       : center;
+  justify-content   : space-between;
+  user-select       : none;
+  -webkit-app-region: drag;
+  height            : 40px;
+  min-height        : 40px;
+  flex-shrink       : 0;
+  position          : relative;
+  z-index           : 10;
+
+  .top-bar-left {
+    display           : flex;
+    align-items       : center;
+    gap               : 16px;
+    -webkit-app-region: no-drag;
+
+    .top-bar-title {
+      font-weight: 600;
+      font-size  : 14px;
+      color      : var(--text-primary);
+    }
+
+    .component-buttons {
+      display: flex;
+      gap    : 8px;
+
+      .component-button {
+        background   : var(--bg-primary);
+        border       : 1px solid var(--border-color);
+        color        : var(--text-primary);
+        padding      : 6px 12px;
+        border-radius: 4px;
+        font-size    : 12px;
+        cursor       : pointer;
+        transition   : all 0.2s ease;
+        display      : flex;
+        align-items  : center;
+        gap          : 6px;
+        user-select  : none;
+
+        &:hover {
+          background  : var(--hover-bg);
+          border-color: var(--accent-color);
+        }
+
+        &:active {
+          transform: translateY(1px);
+        }
+
+        &.dragging {
+          opacity  : 0.6;
+          transform: scale(0.95);
+        }
+
+        .component-icon {
+          font-size: 14px;
+        }
+
+        .component-name {
+          font-weight: 500;
+        }
+      }
+    }
+  }
+
+  .top-bar-center {
+    flex              : 1;
+    display           : flex;
+    justify-content   : center;
+    -webkit-app-region: no-drag;
+
+    .drag-hint {
+      font-size : 12px;
+      color     : var(--text-secondary);
+      font-style: italic;
+    }
+  }
+
+  .top-bar-right {
+    display           : flex;
+    align-items       : center;
+    -webkit-app-region: no-drag;
+
+    .window-controls {
+      display: flex;
+      gap    : 2px;
+
+      .window-control {
+        background     : transparent;
+        border         : none;
+        color          : var(--text-primary);
+        padding        : 6px 12px;
+        font-size      : 12px;
+        cursor         : pointer;
+        transition     : all 0.2s ease;
+        border-radius  : 2px;
+        width          : 36px;
+        height         : 28px;
+        display        : flex;
+        align-items    : center;
+        justify-content: center;
+
+        &:hover {
+          background: var(--hover-bg);
+        }
+
+        &.close:hover {
+          background: #e81123;
+          color     : white;
+        }
+
+        &.minimize:hover {
+          background: var(--accent-color);
+        }
+
+        &.maximize:hover {
+          background: var(--accent-color);
+        }
+      }
+    }
+  }
+}
+
+// Utility classes
+.fade-in {
+  animation: fadeIn 0.3s ease-in-out;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity  : 0;
+    transform: translateY(-10px);
+  }
+
+  to {
+    opacity  : 1;
+    transform: translateY(0);
+  }
+}
+
+.slide-up {
+  animation: slideUp 0.3s ease-out;
+}
+
+@keyframes slideUp {
+  from {
+    transform: translateY(20px);
+    opacity  : 0;
+  }
+
+  to {
+    transform: translateY(0);
+    opacity  : 1;
+  }
+}
+
+// Responsive design
+@media (max-width: 768px) {
+  .top-bar {
+    .controls {
+      button {
+        padding  : 4px 8px;
+        font-size: 11px;
+      }
+    }
+  }
+}
+
+// Focus indicators for accessibility
+.terminal-container:focus-within,
+.editor-container:focus-within,
+.spreadsheet-container:focus-within {
+  outline       : 2px solid var(--accent-color);
+  outline-offset: -2px;
+}
+
+// Custom FlexLayout overrides for better dark theme integration
+.flexlayout__layout {
+  position: relative !important;
+  top     : auto !important;
+  left    : auto !important;
+  right   : auto !important;
+  bottom  : auto !important;
+}
+
+.flexlayout__tab {
+  background  : var(--flexlayout-tab-bg) !important;
+  color       : var(--text-primary) !important;
+  border-color: var(--flexlayout-border) !important;
+
+  &.flexlayout__tab--selected {
+    background: var(--flexlayout-tab-active) !important;
+  }
+}
+
+.flexlayout__tabset_header {
+  background  : var(--bg-secondary) !important;
+  border-color: var(--flexlayout-border) !important;
+}
+
+// Spreadsheet Component Styles
+.spreadsheet-container {
+  height    : 100%;
+  width     : 100%;
+  overflow  : hidden;
+  background: var(--bg-primary);
+
+  --sheet-surface        : color-mix(in srgb, var(--bg-secondary) 86%, var(--bg-primary));
+  --sheet-elevated       : color-mix(in srgb, var(--bg-secondary) 72%, var(--bg-primary));
+  --sheet-header-bg      : color-mix(in srgb, var(--bg-secondary) 90%, var(--text-primary));
+  --sheet-hover          : color-mix(in srgb, var(--hover-bg) 88%, var(--bg-secondary));
+  --sheet-border         : color-mix(in srgb, var(--border-color) 82%, var(--bg-primary));
+  --sheet-indicator-bg   : color-mix(in srgb, var(--sheet-header-bg) 90%, var(--accent-color));
+  --sheet-indicator-line : color-mix(in srgb, var(--sheet-border) 85%, var(--accent-color));
+  --sheet-text-strong    : var(--text-primary);
+  --sheet-text-muted     : color-mix(in srgb, var(--text-secondary) 58%, var(--text-primary));
+  --sheet-shadow-soft    : 0 6px 18px color-mix(in srgb, var(--bg-primary) 72%, transparent);
+  --sheet-shadow-inset   : inset 0 1px 0 color-mix(in srgb, var(--text-primary) 8%, transparent);
+
+  .fortune-container,
+  .fortune-sheet-container,
+  .fortune-workarea,
+  .fortune-col-body,
+  .fortune-sheet-area,
+  .fortune-fx-editor,
+  .luckysheet-sheet-area,
+  #luckysheet-bottom-pager {
+    background: var(--sheet-surface) !important;
+    color     : var(--sheet-text-strong) !important;
+  }
+
+  .fortune-row-header,
+  .fortune-col-header,
+  .fortune-col-header-hover,
+  .fortune-col-header-selected,
+  .fortune-left-top,
+  .fortune-toolbar,
+  .fortune-name-box,
+  .fortune-fx-input,
+  .fortune-fx-input-container,
+  .fortune-name-box-container,
+  .luckysheet-sheet-area,
+  #luckysheet-bottom-pager,
+  .luckysheet-sheet-area div.luckysheet-sheets-item,
+  .luckysheet-sheet-area div.luckysheet-sheets-item-active,
+  .fortune-sheettab-container .boundary {
+    background   : var(--sheet-elevated) !important;
+    color        : var(--sheet-text-strong) !important;
+    border-color : var(--sheet-border) !important;
+  }
+
+  .fortune-row-header,
+  .fortune-col-header,
+  .fortune-left-top {
+    background: var(--sheet-elevated) !important;
+  }
+
+  .fortune-toolbar,
+  .fortune-fx-editor,
+  .luckysheet-sheet-area {
+    border-bottom: 1px solid var(--sheet-border) !important;
+    box-shadow   : var(--sheet-shadow-inset);
+  }
+
+  .fortune-col-header {
+    border-bottom: 1px solid color-mix(in srgb, var(--sheet-border) 86%, white) !important;
+  }
+
+  .fortune-row-header {
+    border-right: 1px solid color-mix(in srgb, var(--sheet-border) 86%, white) !important;
+  }
+
+  .fortune-left-top {
+    border-right : 1px solid color-mix(in srgb, var(--sheet-border) 86%, white) !important;
+    border-bottom: 1px solid color-mix(in srgb, var(--sheet-border) 86%, white) !important;
+  }
+
+  .fortune-col-header-selected,
+  .fortune-row-header-selected {
+    background-color: var(--sheet-indicator-bg) !important;
+    color           : var(--sheet-text-muted) !important;
+  }
+
+  .fortune-col-header-selected {
+    border-bottom: 1px solid var(--sheet-indicator-line) !important;
+  }
+
+  .fortune-row-header-selected {
+    border-right: 1px solid var(--sheet-indicator-line) !important;
+  }
+
+  .fortune-toolbar-button,
+  .fortune-toolbar-combo,
+  .fortune-sheettab-button,
+  .fortune-zoom-button {
+    border-radius: 6px;
+    transition   : background-color 0.16s ease, color 0.16s ease;
+  }
+
+  .luckysheet-sheet-area div.luckysheet-sheets-item:hover,
+  .luckysheet-sheet-area div.luckysheet-sheets-item-active:hover,
+  .fortune-toolbar-button:hover,
+  .fortune-toolbar-combo:hover,
+  .fortune-toolbar-combo-arrow:hover,
+  .fortune-toolbar-select-option:hover,
+  .fortune-zoom-ratio-item:hover,
+  .luckysheet-cols-menu .luckysheet-cols-menuitem:hover,
+  .luckysheet-cols-menu .luckysheet-cols-menuitem-hover {
+    background: var(--sheet-hover) !important;
+    color     : var(--sheet-text-strong) !important;
+  }
+
+  .fortune-toolbar-button:active,
+  .fortune-toolbar-combo:active,
+  .fortune-toolbar-combo-arrow:active,
+  .fortune-sheettab-button:active,
+  .fortune-zoom-button:active {
+    background: color-mix(in srgb, var(--sheet-hover) 84%, var(--bg-primary)) !important;
+  }
+
+  .fortune-toolbar-divider,
+  .fortune-toolbar-menu-divider,
+  .fortune-context-menu-divider {
+    background: var(--sheet-border) !important;
+  }
+
+  .fortune-toolbar-select,
+  .fortune-toolbar-color-picker,
+  .fortune-toolbar-more-container,
+  .fortune-zoom-ratio-menu,
+  .fortune-context-menu,
+  .luckysheet-formula-search-c,
+  .luckysheet-formula-help-c {
+    background  : var(--sheet-elevated) !important;
+    color       : var(--sheet-text-strong) !important;
+    border      : 1px solid var(--sheet-border) !important;
+    box-shadow  : var(--sheet-shadow-soft) !important;
+  }
+
+  .luckysheet-cols-menu .luckysheet-cols-menuitem,
+  .luckysheet-cols-menu .luckysheet-cols-menuitem .luckysheet-cols-menuitem-content,
+  .fortune-menuitem-row,
+  .fortune-toolbar-subtext,
+  .luckysheet-sheet-area div.luckysheet-sheets-item .luckysheet-sheets-item-menu,
+  .fortune-col-header,
+  .fortune-row-header {
+    color: var(--sheet-text-muted) !important;
+  }
+
+  .luckysheet-cell-input,
+  .luckysheet-input-box-inner,
+  .fortune-name-box,
+  .fortune-fx-input,
+  .luckysheet-sheet-area
+    div.luckysheet-sheets-item
+    .luckysheet-sheets-item-name[contenteditable='true'] {
+    background  : color-mix(in srgb, var(--bg-primary) 92%, var(--bg-secondary)) !important;
+    color       : var(--sheet-text-strong) !important;
+    border-color: var(--sheet-border) !important;
+  }
+
+  .luckysheet-formula-text-color,
+  .luckysheet-formula-text-string {
+    color: var(--sheet-text-strong) !important;
+  }
+
+  .luckysheet-sheet-area div.luckysheet-sheets-item {
+    border-top-left-radius : 6px;
+    border-top-right-radius: 6px;
+  }
+
+  .luckysheet-sheet-area div.luckysheet-sheets-item-active {
+    background   : color-mix(in srgb, var(--sheet-hover) 76%, var(--sheet-elevated)) !important;
+    border-bottom: 1px solid color-mix(in srgb, var(--accent-color) 68%, var(--sheet-border)) !important;
+    color        : var(--sheet-text-strong) !important;
+  }
+
+  .luckysheet-sheet-area
+    div.luckysheet-sheets-item
+    .luckysheet-sheets-item-name[contenteditable='true']:focus,
+  .fortune-name-box:focus,
+  .fortune-fx-input:focus,
+  .luckysheet-input-box-inner:focus {
+    border-color: var(--accent-color) !important;
+    box-shadow  : 0 0 0 1px color-mix(in srgb, var(--accent-color) 45%, transparent) !important;
+    outline     : none !important;
+  }
+
+  // Fortune Sheet renders cells to canvas; invert this layer for dark cell/background rendering.
+  .fortune-sheet-canvas,
+  .fortune-sheet-canvas-placeholder {
+    filter: invert(1) hue-rotate(180deg) brightness(1.08) contrast(1.22) saturate(0.9);
+  }
+
+  // Row/column bars are canvas-rendered too; tune separately so separators remain visible.
+  .fortune-col-header canvas,
+  .fortune-row-header canvas {
+    filter : none !important;
+    opacity: 0.88 !important;
+  }
+
+  // Customize scrollbars to match our theme
+  ::-webkit-scrollbar {
+    width : 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: var(--bg-secondary);
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background   : var(--border-color);
+    border-radius: 4px;
+
+    &:hover {
+      background: var(--text-secondary);
+    }
+  }
+}

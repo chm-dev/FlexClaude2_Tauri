@@ -1,0 +1,229 @@
+//! `%APPDATA%\<identifier>\config.json`: one opaque JSON document, debounced
+//! atomic writes, and a one-time migration from the Electron app (plan §2.5).
+//!
+//! The document is held as a `serde_json::Map` and mutated key by key, so
+//! fields written by a future version survive a rewrite.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde_json::{Map, Value};
+
+/// Coalesce to at most one write per interval (plan §2.5, M2 criterion 7).
+const WRITE_INTERVAL: Duration = Duration::from_millis(250);
+
+const FILE_NAME: &str = "config.json";
+const MIGRATION_MARKER: &str = "migratedFrom";
+/// The Electron app's own config directory (`%APPDATA%\flexclaude-terminal`).
+const ELECTRON_DIR: &str = "flexclaude-terminal";
+
+/// Window geometry in **physical** pixels plus the scale factor at save time
+/// (plan §2.5, R8). Field names match the Electron file so the layout is
+/// drop-in; `scaleFactor` is the one key we add.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Bounds {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub scale_factor: f64,
+}
+
+struct Inner {
+    doc: Mutex<Map<String, Value>>,
+    path: PathBuf,
+    dirty: AtomicBool,
+}
+
+pub struct Config {
+    inner: Arc<Inner>,
+    tx: mpsc::Sender<()>,
+}
+
+impl Config {
+    /// Reads the document, migrating from the Electron app on first run.
+    /// Never fails: an unreadable or unwritable config degrades to in-memory.
+    pub fn load(config_dir: &Path) -> Self {
+        let path = config_dir.join(FILE_NAME);
+        let _ = fs::create_dir_all(config_dir);
+
+        let mut doc = Map::new();
+        match fs::read(&path) {
+            Ok(bytes) => {
+                if let Ok(Value::Object(existing)) = serde_json::from_slice::<Value>(&bytes) {
+                    doc = existing;
+                }
+            }
+            Err(_) => {}
+        }
+
+        if !doc.contains_key(MIGRATION_MARKER) {
+            migrate_from_electron(&mut doc);
+        }
+
+        let inner = Arc::new(Inner {
+            doc: Mutex::new(doc),
+            path,
+            dirty: AtomicBool::new(false),
+        });
+
+        let (tx, rx) = mpsc::channel();
+        let writer = Arc::clone(&inner);
+        let _ = std::thread::Builder::new()
+            .name("config-writer".to_owned())
+            .spawn(move || writer_thread(writer, rx));
+
+        Self { inner, tx }
+    }
+
+    pub fn get_bounds(&self) -> Option<Bounds> {
+        let doc = self.inner.doc.lock().unwrap();
+        doc.get("bounds")
+            .and_then(|v| serde_json::from_value::<Bounds>(v.clone()).ok())
+    }
+
+    pub fn set_bounds(&self, bounds: Bounds) {
+        {
+            let mut doc = self.inner.doc.lock().unwrap();
+            if let Ok(value) = serde_json::to_value(bounds) {
+                doc.insert("bounds".to_owned(), value);
+            }
+        }
+        self.mark_dirty();
+    }
+
+    /// Forced write, for window hide and process exit.
+    pub fn flush(&self) {
+        if !self.inner.dirty.swap(false, Ordering::SeqCst) {
+            return;
+        }
+        let value = self.serialize();
+        if let Err(e) = write_atomic(&self.inner.path, &value) {
+            eprintln!("config flush failed: {e}");
+        }
+    }
+
+    fn mark_dirty(&self) {
+        self.inner.dirty.store(true, Ordering::SeqCst);
+        // Wake the writer; a full channel just means one is already pending.
+        let _ = self.tx.send(());
+    }
+
+    fn serialize(&self) -> Value {
+        let doc = self.inner.doc.lock().unwrap();
+        Value::Object(doc.clone())
+    }
+}
+
+fn writer_thread(inner: Arc<Inner>, rx: mpsc::Receiver<()>) {
+    loop {
+        // A timeout with nothing dirty is a no-op, so the thread is idle most
+        // of the time and still picks up a `mark_dirty` that raced the send.
+        let _ = rx.recv_timeout(WRITE_INTERVAL);
+
+        if inner.dirty.swap(false, Ordering::SeqCst) {
+            let value = {
+                let doc = inner.doc.lock().unwrap();
+                Value::Object(doc.clone())
+            };
+            if let Err(e) = write_atomic(&inner.path, &value) {
+                eprintln!("config write failed: {e}");
+            }
+        }
+    }
+}
+
+/// Temp file in the same directory, then `std::fs::rename` — which maps to
+/// `MoveFileExW` with replace-existing semantics on Windows (plan §2.5, M1
+/// criterion 7 asserts this in `rename_overwrites_an_existing_file`).
+fn write_atomic(path: &Path, value: &Value) -> std::io::Result<()> {
+    let bytes = serde_json::to_vec_pretty(value)?;
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, &bytes)?;
+    fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+/// Copies the user's existing layout across so M2 finds it on first run.
+///
+/// `bounds` is deliberately **not** migrated: Electron stores device-independent
+/// pixels (`windowUtils.js:13-38`) while this app stores physical pixels plus a
+/// scale factor, so importing them verbatim would put the window at the wrong
+/// size on a scaled display. M3 does that conversion properly.
+fn migrate_from_electron(doc: &mut Map<String, Value>) {
+    let Some(appdata) = std::env::var_os("APPDATA") else {
+        return;
+    };
+    let old = Path::new(&appdata).join(ELECTRON_DIR).join(FILE_NAME);
+
+    let Ok(bytes) = fs::read(&old) else {
+        return;
+    };
+    let Ok(Value::Object(old_doc)) = serde_json::from_slice::<Value>(&bytes) else {
+        return;
+    };
+
+    for key in ["layout", "shells"] {
+        if let Some(value) = old_doc.get(key) {
+            doc.insert((*key).to_owned(), value.clone());
+        }
+    }
+    doc.insert(
+        MIGRATION_MARKER.to_owned(),
+        Value::String(ELECTRON_DIR.to_owned()),
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// M1 criterion 7: renaming over an existing file must succeed and leave
+    /// the new content, with no temp file behind.
+    #[test]
+    fn rename_overwrites_an_existing_file() {
+        let dir = std::env::temp_dir().join(format!("fct-rename-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let path = dir.join(FILE_NAME);
+        fs::write(&path, b"pre-existing content that must be replaced").unwrap();
+
+        let value = serde_json::json!({ "bounds": { "x": 1, "y": 2 } });
+        write_atomic(&path, &value).unwrap();
+
+        let after = fs::read(&path).unwrap();
+        assert_eq!(serde_json::from_slice::<Value>(&after).unwrap(), value);
+        assert!(
+            !path.with_extension("json.tmp").exists(),
+            "temp file was left behind"
+        );
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn bounds_round_trip_through_the_document() {
+        let bounds = Bounds {
+            x: -1920,
+            y: 40,
+            width: 2560,
+            height: 720,
+            scale_factor: 1.5,
+        };
+        let mut doc = Map::new();
+        doc.insert("bounds".to_owned(), serde_json::to_value(bounds).unwrap());
+
+        let restored: Bounds =
+            serde_json::from_value(doc.get("bounds").unwrap().clone()).unwrap();
+        assert_eq!(restored, bounds);
+
+        // The key name on the wire is the Electron one.
+        assert!(doc["bounds"].get("scaleFactor").is_some());
+    }
+}
