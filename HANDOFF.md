@@ -5,7 +5,7 @@ Last updated: 2026-12-10 (evening)
 ## Current state
 
 **M1 code is complete, compiles clean, and has been smoke-tested.** `cargo check`
-and `cargo test` (4 tests) pass with no warnings; `npm run build:react`
+and `cargo test` (5 tests) pass with no warnings; `npm run build:react`
 succeeds; icons are generated. `npm run dev` was run and the app came up:
 frameless window at 2560×720 (the resolved default bounds), a live
 `cmd.exe /k` + `conhost.exe` pair, and the config written to
@@ -32,9 +32,57 @@ What exists:
 | `src-tauri` | `lib.rs`, `state.rs`, `commands/`, `pty/`, `shells.rs`, `config.rs`, `window/` |
 | Vendored PTY | `portable-pty` 0.9.0 + P1/P2, documented in `PATCHES.md` |
 
+## Performance: the PTY data path (fixed 2026-12-10, evening)
+
+**Symptom (user):** the Tauri terminal is "very laggy and slow"; the Electron
+original is "splendid".
+
+**Diagnosis — two causes, both verified in the tauri 2.13.0 source:**
+
+1. *Coalescer idle wait.* The coalescer flushed only after 50 ms of silence
+   or a 64 KiB batch. While typing or while output streams, chunks arrive
+   faster than 50 ms apart, so **nothing was sent until the stream paused** —
+   echo appeared in delayed bursts. (The plan had an 8 ms drain window, §2.3;
+   the implemented idle wait was worse still.)
+2. *Raw-bytes channel transport.* `Channel<Response>` with `Vec<u8>` is
+   Tauri's **slow** path, not its fast one: payloads under 1 KiB are eval'd
+   as `new Uint8Array([b0,b1,…]).buffer` — a JSON array of byte literals —
+   and larger ones go through a fetch round-trip whose response is serialized
+   the same way (`ipc/channel.rs`, `MAX_RAW_DIRECT_EXECUTE_THRESHOLD = 1024`;
+   `ipc/protocol.rs:338` — the fetch command's response cannot use the
+   channel path, so it falls back to `responder_eval` →
+   `serde_json::to_string(Vec<u8>)`). A 64 KiB batch became a ~320 KB
+   numeric-literal script that V8 parses one number at a time. Electron's
+   `webContents.send` structured-clones the Buffer and pays none of this.
+   This invalidates the plan's D5/R1 transport choice.
+
+**Fix (this session):**
+
+* Coalescer: blocking `recv()`, drain everything the reader queued (up to
+  `MAX_BATCH`), **flush immediately** — zero added latency, bursts still
+  merged into one message (strictly better than node-pty's per-chunk sends).
+  `IDLE_TIMEOUT` removed; the thread no longer wakes 20×/s when idle either.
+* Transport: `Channel<String>` carrying **base64** (new dependency
+  `base64 = "0.22"`). Under 8 KiB it is a direct eval of one string literal;
+  above that it still costs one fetch round-trip per flush, but the payload
+  is a string, not a 65K-element numeric array.
+* Renderer: `electronAPICompat.js` decodes with `Uint8Array.fromBase64`
+  (native), with an `atob` loop fallback for older runtimes.
+* Contract pinned by a new test, `flush_sends_the_batch_as_a_base64_string`.
+  `cargo check` clean, `cargo test` 5/5, `npm run build:react` succeeds.
+
+**To verify (needs a human):** rebuild (`npm run build`, or `npm run dev`),
+then type quickly and run a streaming command (`ping -t localhost`,
+`dir /s`). Echo should be immediate and output smooth, comparable to the
+Electron app. If output *rendering* still feels slow (not latency), check
+the dev console for "WebGL renderer loaded successfully" — a DOM-renderer
+fallback is a separate problem (WebView2 GPU), not IPC.
+
 ## Next steps
 
-**Manual testing of M1 (plan §7).** Everything below needs a human at the
+1. **Verify the PTY performance fix** (see the section above): rebuild, then
+   check typing echo and streaming output feel like the Electron app.
+2. **Manual testing of M1 (plan §7).** Everything below needs a human at the
 keyboard; nothing is blocked on code. No app instance is running. For a
 self-contained run use `target\release\flexclaude-terminal.exe` (or the NSIS
 installer); for development use `npm run dev` (remember the

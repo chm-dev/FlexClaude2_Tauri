@@ -17,6 +17,9 @@ tauri-plugin-global-shortcut = "2.4.1"
 tauri-plugin-pilot = "0.8.2"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+# Terminal output goes to the renderer as base64 channel strings; see the
+# `Sinks::data` comment in src/pty/session.rs for why not raw bytes.
+base64 = "0.22"
 portable-pty = "0.9.0"
 
 [patch.crates-io]

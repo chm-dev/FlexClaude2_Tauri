@@ -20,28 +20,36 @@
 
 use std::io::{ErrorKind, Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, RecvTimeoutError, Sender, sync_channel};
+use std::sync::mpsc::{self, Sender, sync_channel};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
+use base64::prelude::{Engine as _, BASE64_STANDARD};
 use portable_pty::{ChildKiller, CommandBuilder, PtySize, native_pty_system};
-use tauri::ipc::{Channel, Response};
+use tauri::ipc::Channel;
 
 use super::Manager;
 use crate::shells;
 use crate::shells::ShellDef;
 
 const READ_BUF: usize = 8 * 1024;
-/// Coalesce until 64 KiB before sending (plan R1).
+/// Upper bound on one outgoing message: whatever the reader has queued is
+/// merged into a single batch up to this size, then sent immediately.
+/// (Plan R1's batching, minus the idle wait that made the terminal laggy —
+/// see HANDOFF.md, "Performance: the PTY data path".)
 const MAX_BATCH: usize = 64 * 1024;
-/// Wait this long for more output before flushing what we have.
-const IDLE_TIMEOUT: Duration = Duration::from_millis(50);
 
 /// The two Channels a terminal pushes into. Held behind a `Mutex` so a
 /// remounted component can swap them without restarting the PTY (plan §3.3.2).
 #[derive(Clone)]
 pub struct Sinks {
-    pub data: Channel<Response>,
+    /// Base64-encoded terminal output, **not** raw bytes. Tauri delivers a
+    /// raw payload (`Channel<Response>` with `Vec<u8>`) either as a JSON
+    /// array of byte literals (< 1 KiB) or through a fetch round-trip whose
+    /// response is serialized the same way (larger) — a ~320 KB numeric
+    /// literal per 64 KiB batch that V8 parses one number at a time, which
+    /// made output visibly laggy. A base64 string is a single string
+    /// literal, decoded natively on the JS side (`electronAPICompat.js`).
+    pub data: Channel<String>,
     pub exit: Channel<ExitEvent>,
 }
 
@@ -228,28 +236,30 @@ pub fn spawn(
             .spawn(move || {
                 let mut batch: Vec<u8> = Vec::new();
                 loop {
-                    let mut idle = false;
-                    match chunk_rx.recv_timeout(IDLE_TIMEOUT) {
+                    match chunk_rx.recv() {
                         Ok(chunk) => {
                             batch.extend_from_slice(&chunk);
+                            // Merge whatever else the reader already queued so
+                            // a burst becomes one message, not one per read.
                             while batch.len() < MAX_BATCH {
                                 match chunk_rx.try_recv() {
                                     Ok(more) => batch.extend_from_slice(&more),
                                     Err(_) => break,
                                 }
                             }
+                            // Drain done (or batch full): send immediately.
+                            // The old design waited for 50 ms of idle before
+                            // flushing, which held every keystroke echo and
+                            // every streaming burst in the queue (HANDOFF.md).
+                            flush(&sinks, &mut batch);
                         }
-                        Err(RecvTimeoutError::Timeout) => idle = true,
-                        Err(RecvTimeoutError::Disconnected) => {
+                        Err(_) => {
+                            // The reader is gone: emit what is left, then the
+                            // exit event, so "last output, then exit" holds.
                             flush(&sinks, &mut batch);
                             emit_exit(&sinks, &closing, &exit_code);
                             break;
                         }
-                    }
-                    // Flush when the stream goes quiet, or when the batch is
-                    // full and more may still be coming.
-                    if !batch.is_empty() && (idle || batch.len() >= MAX_BATCH) {
-                        flush(&sinks, &mut batch);
                     }
                 }
             })
@@ -296,10 +306,12 @@ fn flush(sinks: &Arc<Mutex<Option<Sinks>>>, batch: &mut Vec<u8>) {
         return;
     }
     if let Some(sinks) = sinks.lock().unwrap().as_ref() {
-        // `Response::new(Vec<u8>)` takes Tauri's raw-bytes path, which the
-        // frontend receives as an ArrayBuffer (verified in tauri's
-        // `ipc/channel.rs` and `@tauri-apps/api/core.js`).
-        let _ = sinks.data.send(Response::new(std::mem::take(batch)));
+        // Base64, not raw bytes: see the `Sinks::data` comment. The buffer is
+        // cleared rather than taken so its capacity is reused by the next
+        // burst.
+        let encoded = BASE64_STANDARD.encode(batch.as_slice());
+        batch.clear();
+        let _ = sinks.data.send(encoded);
     } else {
         batch.clear();
     }
@@ -326,7 +338,7 @@ fn emit_exit(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     fn size() -> PtySize {
         PtySize {
@@ -432,5 +444,37 @@ mod tests {
             "no output from `echo hello`: {events:?}"
         );
         let _ = child.wait();
+    }
+
+    /// The renderer decodes every data message as base64
+    /// (`electronAPICompat.js`). Pin that contract here: raw `Response`
+    /// bytes would travel as a JSON array of byte literals — through a fetch
+    /// round-trip for anything over 1 KiB — which is what made the terminal
+    /// laggy (HANDOFF.md, "Performance: the PTY data path").
+    #[test]
+    fn flush_sends_the_batch_as_a_base64_string() {
+        use tauri::ipc::InvokeResponseBody;
+
+        let (tx, rx) = std::sync::mpsc::channel::<InvokeResponseBody>();
+        let data = Channel::new(move |body| {
+            let _ = tx.send(body);
+            Ok(())
+        });
+        let sinks = Arc::new(Mutex::new(Some(Sinks {
+            data,
+            exit: Channel::new(|_| Ok(())),
+        })));
+
+        let mut batch = b"hello pty\n".to_vec();
+        flush(&sinks, &mut batch);
+        assert!(batch.is_empty(), "flush must reset the buffer for reuse");
+
+        match rx.recv().expect("a message was sent") {
+            InvokeResponseBody::Json(json) => {
+                let expected = BASE64_STANDARD.encode(b"hello pty\n");
+                assert_eq!(json, format!("\"{expected}\""));
+            }
+            other => panic!("expected a Json body, got {other:?}"),
+        }
     }
 }

@@ -12,7 +12,7 @@
 //! unaffected either way.
 
 use serde_json::{json, Value};
-use tauri::ipc::{Channel, Response};
+use tauri::ipc::Channel;
 use tauri::State;
 use portable_pty::PtySize;
 
@@ -30,7 +30,7 @@ pub fn create_terminal(
     state: State<'_, AppState>,
     terminal_id: String,
     shell_id: Option<String>,
-    on_data: Channel<Response>,
+    on_data: Channel<String>,
     on_exit: Channel<ExitEvent>,
 ) -> Value {
     let sinks = Sinks {

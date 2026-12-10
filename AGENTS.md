@@ -47,6 +47,18 @@ Port of the Electron app **flexclaude-terminal** (`C:\dev\AI\FlexClaude2`) to **
 - `get_available_shells` returns `shells` as an **ordered array**; the fallback shell depends on order. Ids: `cmd`, `powershell` (pwsh), `wps` (Windows PowerShell), `wsl`.
 - `create_terminal` on an existing id returns `existed: true` and must not spawn again.
 
+### Tauri IPC performance
+
+- `tauri::ipc::Channel` with raw bytes (`Channel<Response>`) is the **slow**
+  path for byte streaming: payloads travel as JSON arrays of byte literals —
+  inline via `eval` under 1 KiB, through a fetch round-trip above it
+  (`MAX_RAW_DIRECT_EXECUTE_THRESHOLD`; the fetch response re-serializes the
+  same way, tauri 2.13 `ipc/channel.rs` + `ipc/protocol.rs`). For
+  high-frequency byte streams (PTY output) use base64 in a `Channel<String>`
+  and decode with `Uint8Array.fromBase64`.
+- Never gate a flush on "idle" for interactive streams: flush as soon as the
+  backlog drains. A 50 ms idle wait made typing echo visibly laggy.
+
 ### Tauri build / assets
 
 - `custom-protocol` is **not** a default feature of `tauri` 2.x. Without it,
@@ -62,6 +74,35 @@ Port of the Electron app **flexclaude-terminal** (`C:\dev\AI\FlexClaude2`) to **
 - `dragDropEnabled: false`, or HTML5 drag-and-drop (the layout UI) silently dies.
 - Set `zoomHotkeysEnabled: false` and `browserAcceleratorKeys: false`.
 - CSS `-webkit-app-region: drag` may not work; fallback is `data-tauri-drag-region` + `core:window:allow-start-dragging`.
+
+## Debugging with tauri-pilot
+
+`tauri-pilot` is a UI-automation bridge wired into debug builds so you can inspect
+and drive the running app instead of guessing. The plugin (`tauri-plugin-pilot`
+0.8.2) is registered behind `cfg(debug_assertions)` in `lib.rs` and opens a named
+pipe; `pilot:default` is in `capabilities/default.json`. Release builds compile it
+to a no-op.
+
+- **CLI**: `tauri-pilot.exe` in `%USERPROFILE%\.cargo\bin`
+  (`cargo install tauri-pilot-cli`). Prepend that dir to `PATH` in a non-interactive
+  shell, same as `cargo`.
+- **Use it**: run the app with `npm run dev`, then in a second shell run
+  `tauri-pilot <command>`. The CLI auto-discovers the running debug instance via
+  `%LOCALAPPDATA%\tauri-pilot\instances\com.example.flexclaude-terminal.json`; no
+  flags needed while exactly one debug instance runs.
+- **Inspect / act**: `ping`, `state`, `snapshot -i` (accessibility tree with `@ref`s),
+  `click`/`fill`/`press`/`drag`, `eval "<js>"`, `assert`, `logs --level error`,
+  `screenshot`; `diff -i` shows only what changed.
+- **`ipc <command>` is the standout**: it calls a Tauri command directly, so you can
+  verify the IPC contract (`{success,...}`, layout as an object, shell order,
+  `existed:true`) with no clicking. e.g. `tauri-pilot ipc get_available_shells`.
+- **MCP**: `tauri-pilot mcp` serves the same tools over stdio (namespaced `pilot.*`)
+  for agents with native MCP support.
+- **Limitation**: terminal *content* is ConPTY, not DOM. `snapshot`/`eval` see the
+  xterm DOM, but synthetic keystrokes (`press`) are not a reliable way to type into
+  the shell — PTY behaviour still needs the timed-harness tests.
+- Full command reference: `tauri-pilot --help` or the
+  [README](https://github.com/mpiton/tauri-pilot).
 
 ## Toolchain (installed; do not reinstall or repair)
 

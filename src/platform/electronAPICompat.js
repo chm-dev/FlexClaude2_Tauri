@@ -5,11 +5,25 @@ import { invoke, Channel } from '@tauri-apps/api/core';
 const listeners = { 'terminal-data': new Set(), 'terminal-exit': new Set() };
 const live = new Map(); // terminalId -> { data, exit } to keep refs alive
 
+// Terminal output arrives base64-encoded (see session.rs): Tauri's channel
+// would deliver raw bytes as a JSON array of byte literals — parsed by V8
+// one number at a time — which made output visibly laggy. `fromBase64` is
+// native; the loop is a fallback for older runtimes.
+const decodeBase64 =
+  typeof Uint8Array.fromBase64 === 'function'
+    ? (b64) => Uint8Array.fromBase64(b64)
+    : (b64) => {
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return bytes;
+      };
+
 window.electronAPI = {
   createTerminal(terminalId, shellId) {
     const data = new Channel();
-    data.onmessage = (buf) => {
-      const bytes = new Uint8Array(buf); // ArrayBuffer -> Uint8Array
+    data.onmessage = (b64) => {
+      const bytes = decodeBase64(b64); // base64 string -> Uint8Array
       for (const cb of listeners['terminal-data']) cb(terminalId, bytes);
     };
     const exit = new Channel();
