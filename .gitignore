@@ -1,0 +1,22 @@
+# Rust / Cargo
+target/
+**/*.rs.bk
+
+# Node / frontend tooling
+node_modules/
+dist/
+*.log
+npm-debug.log*
+
+# Tauri build artifacts
+src-tauri/gen/schemas/
+
+# OS / editor noise
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/
+
+# System-repair backups (not project code — kept locally only)
+_orphan_backup/
