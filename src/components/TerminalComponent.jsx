@@ -2,13 +2,48 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebglAddon } from '@xterm/addon-webgl';
+import { SearchAddon } from '@xterm/addon-search';
+import TerminalSearch from './TerminalSearch.jsx';
 import '@xterm/xterm/css/xterm.css';
+
+// Highlight colours for the search decorations. These mirror the editor's
+// (Monaco / VS Code) find widget: the current match is the blue-grey
+// `editor.findMatchBackground`, the other matches are `editor.findMatchHighlightBackground`
+// (#EA5C00 at 33% alpha) pre-blended over the terminal background #1e1e1e, because
+// xterm decorations only accept opaque #RRGGBB. The overview-ruler colours are
+// required by the addon's options but are not rendered by xterm.js.
+const SEARCH_DECORATIONS = {
+  matchBackground: '#623314',
+  matchOverviewRuler: '#EA5C00',
+  activeMatchBackground: '#515C6A',
+  activeMatchColorOverviewRuler: '#515C6A',
+};
 
 const TerminalComponent = ({ terminalId, shellId, onResize, onProcessExit, registerFocusable, unregisterFocusable }) => {
   const terminalRef = useRef(null);
   const xtermRef = useRef(null);
   const fitAddonRef = useRef(null);
+  const containerRef = useRef(null);
   const [isReady, setIsReady] = useState(false);
+
+  // Terminal search (Monaco-style find widget)
+  const searchAddonRef = useRef(null);
+  const searchInputRef = useRef(null);
+  const searchDebounceRef = useRef(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [caseSensitive, setCaseSensitive] = useState(false);
+  const [wholeWord, setWholeWord] = useState(false);
+  const [useRegex, setUseRegex] = useState(false);
+  const [resultIndex, setResultIndex] = useState(-1);
+  const [resultCount, setResultCount] = useState(0);
+
+  // Latest search state, readable from stable callbacks / key handlers without
+  // re-subscribing on every keystroke.
+  const searchOpenRef = useRef(false);
+  const searchTermRef = useRef('');
+  const searchOptionsRef = useRef({ caseSensitive: false, wholeWord: false, regex: false });
+  const openSearchRef = useRef(null);
   
   // Refs to hold latest values to avoid stale closures in ResizeObserver
   const isReadyRef = useRef(false);
@@ -26,6 +61,182 @@ const TerminalComponent = ({ terminalId, shellId, onResize, onProcessExit, regis
   useEffect(() => {
     onProcessExitRef.current = onProcessExit;
   }, [onProcessExit]);
+
+  // ---------------------------------------------------------------------------
+  // Terminal search (Monaco-style find widget)
+  // ---------------------------------------------------------------------------
+
+  // Keep the "latest state" refs in sync so stable callbacks and the key
+  // handler never read stale values.
+  useEffect(() => {
+    searchOpenRef.current = searchOpen;
+  }, [searchOpen]);
+
+  useEffect(() => {
+    searchOptionsRef.current = { caseSensitive, wholeWord, regex: useRegex };
+  }, [caseSensitive, wholeWord, useRegex]);
+
+  // Run one search step against the xterm search addon. `onDidChangeResults`
+  // (subscribed when the addon is created) keeps resultIndex/resultCount in
+  // sync, so this only has to trigger the search itself.
+  const performSearch = useRef((direction, term, config) => {
+    const addon = searchAddonRef.current;
+    if (!addon) return;
+
+    if (!term) {
+      addon.clearDecorations();
+      setResultIndex(-1);
+      setResultCount(0);
+      return;
+    }
+
+    const options = {
+      caseSensitive: config.caseSensitive,
+      wholeWord: config.wholeWord,
+      regex: config.regex,
+      noScroll: false,
+      decorations: SEARCH_DECORATIONS,
+    };
+
+    try {
+      if (direction === 'prev') addon.findPrevious(term, options);
+      else addon.findNext(term, options);
+    } catch (error) {
+      // Most likely an invalid regular expression: the addon throws while
+      // building the RegExp. Clear any partial highlights and report no
+      // results rather than crashing the terminal.
+      console.warn('Terminal search failed:', error);
+      addon.clearDecorations();
+      setResultIndex(-1);
+      setResultCount(0);
+    }
+  }).current;
+
+  // Drop any debounced incremental search that has not fired yet. Called before
+  // every manual search (Enter / arrows / buttons / option toggles / prefill) so
+  // a pending keystroke search cannot fire afterwards and skip a match.
+  const cancelPendingSearch = () => {
+    if (searchDebounceRef.current) {
+      clearTimeout(searchDebounceRef.current);
+      searchDebounceRef.current = null;
+    }
+  };
+
+  const openSearch = () => {
+    if (searchOpenRef.current) {
+      // Already open: just put the cursor back in the box (Monaco behaviour).
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+      return;
+    }
+
+    // Prefill from the current selection when it is single-line, like Monaco.
+    let initial = searchTermRef.current;
+    const terminal = xtermRef.current;
+    if (terminal && terminal.hasSelection()) {
+      const selection = terminal.getSelection();
+      if (selection && !/[\r\n]/.test(selection)) {
+        initial = selection;
+      }
+    }
+
+    setSearchTerm(initial);
+    searchTermRef.current = initial;
+    setSearchOpen(true);
+    cancelPendingSearch();
+
+    if (initial) {
+      performSearch('next', initial, searchOptionsRef.current);
+    }
+  };
+  openSearchRef.current = openSearch;
+
+  const closeSearch = () => {
+    setSearchOpen(false);
+    cancelPendingSearch();
+    searchAddonRef.current?.clearDecorations();
+    setResultIndex(-1);
+    setResultCount(0);
+    // Hand focus back to the shell.
+    xtermRef.current?.focus();
+  };
+
+  const handleTermChange = (newTerm) => {
+    setSearchTerm(newTerm);
+    searchTermRef.current = newTerm;
+
+    // Debounce the incremental search so fast typing does not re-scan the whole
+    // buffer on every keystroke.
+    cancelPendingSearch();
+    searchDebounceRef.current = setTimeout(() => {
+      searchDebounceRef.current = null;
+      performSearch('next', searchTermRef.current, searchOptionsRef.current);
+    }, 120);
+  };
+
+  const handleToggleOption = (name) => {
+    const next = { ...searchOptionsRef.current };
+    if (name === 'caseSensitive') next.caseSensitive = !next.caseSensitive;
+    else if (name === 'wholeWord') next.wholeWord = !next.wholeWord;
+    else if (name === 'regex') next.regex = !next.regex;
+
+    setCaseSensitive(next.caseSensitive);
+    setWholeWord(next.wholeWord);
+    setUseRegex(next.regex);
+    searchOptionsRef.current = next;
+
+    // Re-run immediately with the new options.
+    cancelPendingSearch();
+    if (searchTermRef.current) {
+      performSearch('next', searchTermRef.current, next);
+    }
+  };
+
+  const handleNext = () => {
+    cancelPendingSearch();
+    performSearch('next', searchTermRef.current, searchOptionsRef.current);
+  };
+  const handlePrev = () => {
+    cancelPendingSearch();
+    performSearch('prev', searchTermRef.current, searchOptionsRef.current);
+  };
+
+  // Focus the search box as soon as the widget is shown.
+  useEffect(() => {
+    if (searchOpen && searchInputRef.current) {
+      searchInputRef.current.focus();
+      searchInputRef.current.select();
+    }
+  }, [searchOpen]);
+
+  // Ctrl+F opens the find widget. The listener is document-level (so it works
+  // regardless of how xterm routes keystrokes) but only acts when this terminal
+  // or its own search box holds focus, so multiple terminals never fight.
+  useEffect(() => {
+    const handleKeyDown = (event) => {
+      if (!containerRef.current || !containerRef.current.contains(document.activeElement)) {
+        return;
+      }
+      if (
+        event.ctrlKey &&
+        !event.shiftKey &&
+        !event.altKey &&
+        !event.metaKey &&
+        (event.key === 'f' || event.key === 'F')
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        openSearchRef.current?.();
+      }
+    };
+
+    // Capture phase, matching the app's other global shortcuts, so the event is
+    // intercepted before xterm or the layout can act on it.
+    document.addEventListener('keydown', handleKeyDown, true);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown, true);
+    };
+  }, []);
 
   useEffect(() => {
     if (!terminalRef.current) return;
@@ -59,6 +270,17 @@ const TerminalComponent = ({ terminalId, shellId, onResize, onProcessExit, regis
     } catch (error) {
       console.warn('WebGL renderer not supported, falling back to canvas renderer:', error);
     }
+
+    // Search addon (drives the Monaco-style find widget). Loaded before the
+    // terminal is opened; searching only happens on user action, by which time
+    // the terminal has a viewport for the match decorations.
+    const searchAddon = new SearchAddon();
+    terminal.loadAddon(searchAddon);
+    searchAddonRef.current = searchAddon;
+    const searchResultsDisposable = searchAddon.onDidChangeResults((results) => {
+      setResultIndex(results.resultIndex);
+      setResultCount(results.resultCount);
+    });
 
     // Debounced resize handler using refs to avoid stale closures
     let resizeTimeout;
@@ -231,6 +453,25 @@ const TerminalComponent = ({ terminalId, shellId, onResize, onProcessExit, regis
         }
       }
 
+      // Tear down the search: drop the results subscription and any pending
+      // debounced search, and remove the highlight decorations. The addon
+      // itself is disposed with the terminal below.
+      if (searchDebounceRef.current) {
+        clearTimeout(searchDebounceRef.current);
+        searchDebounceRef.current = null;
+      }
+      try {
+        searchResultsDisposable.dispose();
+      } catch (e) {
+        console.warn('Error disposing search results handler:', e);
+      }
+      try {
+        searchAddon.clearDecorations();
+      } catch (e) {
+        console.warn('Error clearing search decorations:', e);
+      }
+      searchAddonRef.current = null;
+
       if (terminal) {
         console.log('Disposing terminal instance:', terminalId);
         try {
@@ -266,11 +507,27 @@ const TerminalComponent = ({ terminalId, shellId, onResize, onProcessExit, regis
   }, [terminalId, registerFocusable, unregisterFocusable, isReady]);
 
   return (
-    <div className="terminal-container">
+    <div className="terminal-container" ref={containerRef}>
       <div 
         ref={terminalRef} 
         className="terminal-wrapper"
       />
+      {searchOpen && (
+        <TerminalSearch
+          term={searchTerm}
+          onTermChange={handleTermChange}
+          caseSensitive={caseSensitive}
+          wholeWord={wholeWord}
+          regex={useRegex}
+          onToggleOption={handleToggleOption}
+          resultIndex={resultIndex}
+          resultCount={resultCount}
+          onNext={handleNext}
+          onPrev={handlePrev}
+          onClose={closeSearch}
+          inputRef={searchInputRef}
+        />
+      )}
     </div>
   );
 };

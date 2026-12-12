@@ -20,7 +20,7 @@ Port of the Electron app **flexclaude-terminal** (`C:\dev\AI\FlexClaude2`) to **
 
 - Treat `C:\dev\AI\FlexClaude2` as **read-only**. Where a document disagrees with its source, the source wins.
 - The user's packaged Electron app (`FlexClaude Terminal.exe`) may be running, with its own `cmd.exe`/`conhost.exe` children. Stop only processes you started, by process id.
-- Ask before committing.
+- Do not commit: committing is left to the user.
 - `_orphan_backup\` holds system-repair backups: keep, never commit.
 
 ## Decisions

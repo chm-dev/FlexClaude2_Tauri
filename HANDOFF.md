@@ -1,6 +1,6 @@
 # Handoff
 
-Last updated: 2026-12-10 (evening)
+Last updated: 2026-12-12
 
 ## Current state
 
@@ -31,6 +31,48 @@ What exists:
 | `src/platform/dragDropGuard.js` | file-drop navigation guard |
 | `src-tauri` | `lib.rs`, `state.rs`, `commands/`, `pty/`, `shells.rs`, `config.rs`, `window/` |
 | Vendored PTY | `portable-pty` 0.9.0 + P1/P2, documented in `PATCHES.md` |
+
+## Terminal search (Monaco-style find widget) — added 2026-12-12
+
+The terminal module now has in-buffer search, styled and behaving like the
+Monaco / VS Code find widget: a compact panel in the **upper-right corner** of
+the terminal, opened with **Ctrl+F**.
+
+**Implementation**
+
+- Official `@xterm/addon-search` **0.15.0** — the last line compatible with
+  `@xterm/xterm` 5.5.0 (0.16.0 targets xterm 6 and is not installed).
+  `SearchAddon` is loaded in `TerminalComponent` alongside the fit/WebGL addons.
+- `src/components/TerminalSearch.jsx` is the presentational widget (input,
+  "X of Y" counter, `Aa` / `ab|` / `.*` toggles, ↑ ↓ and × buttons); all state
+  and the actual `findNext`/`findPrevious` calls live in `TerminalComponent`.
+- **Live search:** typing is debounced 120 ms then runs `findNext` with
+  `decorations` enabled, which highlights every match and drives
+  `onDidChangeResults` → `resultIndex`/`resultCount` for the counter.
+- **Colours** mirror the editor find widget: current match
+  `editor.findMatchBackground` `#515C6A`; other matches `#EA5C00` @ 33 % alpha
+  pre-blended over the `#1e1e1e` background → `#623314`, because xterm
+  decorations only accept opaque `#RRGGBB`. The overview-ruler colours are
+  required by the addon's typings but xterm.js never draws an overview ruler.
+- **Ctrl+F** is a document-level capture listener gated on
+  `container.contains(document.activeElement)`, so several terminal tabs never
+  fight over it; it prefills from a single-line selection, like Monaco.
+- **Keys:** Enter / ↓ = next, Shift+Enter / ↑ = previous, Escape / × = close
+  (clears decorations, refocuses the shell). Every manual navigation cancels the
+  pending debounced search so it can't fire late and skip a match.
+- **Invalid regex:** the addon throws while building the `RegExp`; `performSearch`
+  catches it, clears the decorations and shows "No results" instead of crashing.
+
+**Verified live (tauri-pilot)** against a running `npm run dev`: open + prefill,
+incremental count, Enter/Shift+Enter navigation, all three toggles, invalid
+regex, Escape and × close, reopen state, and the upper-right visual. No console
+errors. Note: the terminal canvas reads black in `tauri-pilot screenshot` — that
+is the usual WebGL-capture limitation, not a rendering regression.
+
+**Caveats**
+
+- The match count is capped at the addon's `highlightLimit` (1000).
+- Search covers the active buffer (scrollback), as the addon does.
 
 ## Performance: the PTY data path (fixed 2026-12-10, evening)
 
@@ -71,18 +113,16 @@ original is "splendid".
 * Contract pinned by a new test, `flush_sends_the_batch_as_a_base64_string`.
   `cargo check` clean, `cargo test` 5/5, `npm run build:react` succeeds.
 
-**To verify (needs a human):** rebuild (`npm run build`, or `npm run dev`),
-then type quickly and run a streaming command (`ping -t localhost`,
-`dir /s`). Echo should be immediate and output smooth, comparable to the
-Electron app. If output *rendering* still feels slow (not latency), check
-the dev console for "WebGL renderer loaded successfully" — a DOM-renderer
-fallback is a separate problem (WebView2 GPU), not IPC.
+**Verified by the user (2026-12-10):** the terminal is no longer laggy;
+console confirms the WebGL renderer loaded. Remaining known costs: batches
+over 8 KiB of base64 still pay one fetch round-trip per flush (amortised
+over 64 KiB; plan R1's "plan B" localhost WebSocket stays in reserve if M4's
+throughput test ever disagrees). Also silenced the dev-only
+`/favicon.ico` 404 with `<link rel="icon" href="data:,">` in `index.html`.
 
 ## Next steps
 
-1. **Verify the PTY performance fix** (see the section above): rebuild, then
-   check typing echo and streaming output feel like the Electron app.
-2. **Manual testing of M1 (plan §7).** Everything below needs a human at the
+1. **Manual testing of M1 (plan §7).** Everything below needs a human at the
 keyboard; nothing is blocked on code. No app instance is running. For a
 self-contained run use `target\release\flexclaude-terminal.exe` (or the NSIS
 installer); for development use `npm run dev` (remember the
@@ -106,7 +146,7 @@ and criterion 1's geometry was confirmed programmatically (window visible at
 Nothing from M1 is committed. `git status` shows `.gitignore`,
 `PORTING_PLAN.md` modified, `NEXT_SESSION_PROMPT.md` deleted, and `AGENTS.md`,
 `HANDOFF.md`, `PATCHES.md`, `index.html`, `package*.json`, `src/`, `src-tauri/`,
-`vite.config.js` untracked. **Ask before committing.**
+`vite.config.js` untracked. Commits are left to the user (AGENTS.md).
 
 `NEXT_SESSION_PROMPT.md` was the first session's bootstrap prompt; it is fully
 superseded by `AGENTS.md` + `PORTING_PLAN.md` + this file, so its deletion
