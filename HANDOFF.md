@@ -26,11 +26,75 @@ What exists:
 
 | Piece | State |
 |---|---|
-| Renderer (`src/`) | copied verbatim from the Electron app; only `main.jsx` (+2 imports), `src/platform/`, `TopBar.jsx` (drag attribute), `App.jsx` (drag strip) and `app.scss` (strip CSS) differ |
+| Renderer (`src/`) | copied verbatim from the Electron app; differs in `main.jsx` (+2 imports), `src/platform/`, and `TopBar.jsx`/`App.jsx`/`app.scss` where the window drag regions were removed (see "Window made immovable & unresizable" below) |
 | `src/platform/electronAPICompat.js` | `window.electronAPI` over `invoke()`/`Channel`; `saveLayout`/`loadLayout` resolve locally until M2 |
 | `src/platform/dragDropGuard.js` | file-drop navigation guard |
 | `src-tauri` | `lib.rs`, `state.rs`, `commands/`, `pty/`, `shells.rs`, `config.rs`, `window/` |
 | Vendored PTY | `portable-pty` 0.9.0 + P1/P2, documented in `PATCHES.md` |
+
+## Window made immovable & unresizable — 2026-12-12
+
+User request: the main window must not be movable or resizable by any *system*
+default method. In-app resize/move may be added later, so the programmatic
+window APIs are deliberately left working.
+
+**What changed**
+
+- `lib.rs`: `.resizable(true)` → `.resizable(false)`. This drops
+  `WS_SIZEBOX`/`WS_THICKFRAME` from the HWND (tao `window_state.rs`
+  `to_window_styles`), which (a) removes the drag-to-resize borders and
+  (b) makes Windows refuse to Aero-Snap the window — Win+Arrow tiling and
+  drag-to-edge both stop working, because snap keys off `WS_THICKFRAME`.
+  Programmatic sizing is untouched: `set_inner_size`→`SetWindowPos` and
+  `maximize()`→`ShowWindow(SW_MAXIMIZE)` never consult the resizable flag, so
+  the setup-time bounds restore and the top-bar maximize button still work.
+- Renderer: removed every `data-tauri-drag-region` — `TopBar.jsx` (`.top-bar`)
+  and the `.drag-strip` element in `App.jsx` (it existed only as the
+  hidden-top-bar drag region, plan §6.5), plus the now-dead `.drag-strip` SCSS
+  and the inert `-webkit-app-region: drag` on `.top-bar` (`-webkit-app-region`
+  is an Electron-only property and was already a no-op under WebView2; Tauri
+  initiates drags solely via the attribute).
+- `lib.rs` + new `window/no_maximize.rs`: **Win+Up no longer maximizes** the
+  window (parity with the Electron app, which blocks Win+Up but still allows
+  Win+Down minimize). The shell sends `WM_SYSCOMMAND`/`SC_MAXIMIZE` for Win+Up
+  and tao forwards it to `DefWindowProc` (`event_loop.rs`, `WM_SYSCOMMAND` arm).
+  `.maximizable(false)` would **not** work — it only drops `WS_MAXIMIZEBOX`
+  (hiding the already-absent caption button); the shell ignores that for Win+Up.
+  So the top-level HWND is subclassed with comctl32 `SetWindowSubclass` to
+  swallow `SC_MAXIMIZE` and forward everything else via `DefSubclassProc`.
+  comctl32 (not `SetWindowLongPtrW(GWLP_WNDPROC)`) is required because wry
+  already subclasses this same window (`webview2` `parent_subclass_proc` resizes
+  the WebView2 on `WM_SIZE`, moves focus on `WM_SETFOCUS`); replacing the WndProc
+  pointer would clobber that. The subclass is also immune to tao rewriting
+  `GWL_STYLE` on flag changes. The top-bar maximize button is unaffected — it
+  goes through `ShowWindow`, not `WM_SYSCOMMAND`. New `windows` 0.62 dependency
+  (same version tauri/tao use, so `WebviewWindow::hwnd()`'s `HWND` type matches)
+  provides `SetWindowSubclass`/`DefSubclassProc`. Subclass id `WM_USER+0x100`
+  (wry uses `WM_USER+0x64`/`+0x66`).
+
+**Verified** via tauri-pilot against `npm run dev`: clean start, no console
+errors, `document.querySelectorAll('[data-tauri-drag-region]').length === 0`,
+saved bounds restored to size, and the maximize button still toggles
+(2560×696 → 2560×1392 → back, `{success:true}`). The user's Electron app was
+running the whole time and was not touched; the dev instance was killed
+afterwards — no orphans.
+
+**Left as-is / known edges**
+
+- `core:window:allow-start-dragging` capability kept (currently unused — no
+  element calls `startDragging`) so a future in-app drag handle can use it.
+- `src/App.css` still contains a dead `-webkit-app-region: drag`, but nothing
+  imports that file (Vite bundles only JS-imported CSS), so it has no effect.
+  Left as found.
+- Alt+Space → system menu is **left working, by user decision (2026-12-12)**:
+  the Electron app and every other window the user checked expose it, so
+  blocking it was judged not worth pursuing. (For the record: tao sets
+  `WS_SYSMENU` unconditionally and forwards `WM_SYSCHAR` to `DefWindowProc`
+  for exactly this — `event_loop.rs` "Alt+Space for window menu" — and
+  `apply_diff` re-adds `WS_SYSMENU` on every flag change, so even a one-time
+  style strip would not be durable. Win+Up `SC_MAXIMIZE` interception, added
+  above, does *not* touch the menu itself.)
+- Win+Down (minimize) is deliberately **not** blocked — matches Electron.
 
 ## Terminal search (Monaco-style find widget) — added 2026-12-12
 
@@ -194,8 +258,9 @@ anyway, which is the R4 mitigation working as designed.
 
 ## Known rough edges, expected and not bugs
 
-* The top bar is **hidden by default** (Ctrl+T shows it). While hidden the only
-  drag region is the 4 px `.drag-strip` at the very top edge.
+* The top bar is **hidden by default** (Ctrl+T shows it). There is no window
+  drag region any more — the window is immovable by design (see "Window made
+  immovable & unresizable" above).
 * `pwsh`, `powershell` and `wsl` have never been run under this code.
 * M1 does not persist the layout, so every start shows the default tab.
 * `npm run dev` prints a wall of Dart Sass `global-builtin` deprecation

@@ -67,18 +67,6 @@
     }
   }
 
-  // Window drag strip used while the top bar is hidden (plan §6.5). Absolutely
-  // positioned so it does not shift the flex layout; the top bar, when shown,
-  // is itself the drag region.
-  .drag-strip {
-    position: absolute;
-    top     : 0;
-    left    : 0;
-    right   : 0;
-    height  : 4px;
-    z-index : 20;
-  }
-
   // Custom scrollbar styling
   ::-webkit-scrollbar {
     width : 8px;
@@ -257,7 +245,6 @@
   align-items       : center;
   justify-content   : space-between;
   user-select       : none;
-  -webkit-app-region: drag;
   height            : 40px;
   min-height        : 40px;
   flex-shrink       : 0;

@@ -555,11 +555,6 @@ const App = () => {
           />
         </Suspense>
       )}
-      {!isTopBarVisible && (
-        // Plan §6.5: with the top bar unmounted there is no drag region left,
-        // and the window has no taskbar entry, so it would be immovable.
-        <div className="drag-strip" data-tauri-drag-region />
-      )}
       <div className="layout-container">
         {model && (
           <Layout

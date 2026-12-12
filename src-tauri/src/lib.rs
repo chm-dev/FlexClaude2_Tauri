@@ -52,7 +52,17 @@ pub fn run() {
             .transparent(false)
             .shadow(false)
             .skip_taskbar(true)
-            .resizable(true)
+            // The window must not be movable or resizable by system means.
+            // `resizable(false)` drops WS_SIZEBOX/WS_THICKFRAME, which removes
+            // the drag-to-resize borders *and* makes Windows refuse to Aero-Snap
+            // the window (Win+Arrow tiling and drag-to-edge both stop working —
+            // they key off WS_THICKFRAME). Programmatic control is unaffected:
+            // `set_size`/`set_position`/`maximize` still work, so the bounds
+            // restore, the top-bar maximize button, and any future in-app
+            // resize/move feature keep functioning. The renderer no longer
+            // carries a `data-tauri-drag-region` either, so nothing can initiate
+            // a system drag.
+            .resizable(false)
             .visible(false)
             .focused(true)
             // Without this, HTML5 drag-and-drop — the whole layout UX — dies
@@ -60,6 +70,22 @@ pub fn run() {
             .disable_drag_drop_handler()
             .background_color(Color(0x1a, 0x18, 0x1a, 0xff))
             .build()?;
+
+            // Win+Up must not maximize this window (parity with the Electron
+            // app, which blocks Win+Up but still allows Win+Down minimize).
+            // Installed as soon as the window exists; the subclass swallows
+            // WM_SYSCOMMAND/SC_MAXIMIZE before tao forwards it to DefWindowProc.
+            // The top-bar maximize button is unaffected — it goes through
+            // ShowWindow, not WM_SYSCOMMAND. See window::no_maximize.
+            #[cfg(windows)]
+            match window.hwnd() {
+                Ok(hwnd) => {
+                    if !window::no_maximize::block_shell_maximize(hwnd) {
+                        eprintln!("WARN: maximize-block subclass was refused by comctl32");
+                    }
+                }
+                Err(e) => eprintln!("WARN: no window hwnd for the maximize block: {e}"),
+            }
 
             // Size before position, so the window does not visibly reflow.
             let bounds = window::bounds::resolve_saved(&window, &app.state::<AppState>().config);

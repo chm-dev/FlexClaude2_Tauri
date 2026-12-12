@@ -867,6 +867,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-global-shortcut",
  "tauri-plugin-pilot",
+ "windows 0.62.2",
 ]
 
 [[package]]
