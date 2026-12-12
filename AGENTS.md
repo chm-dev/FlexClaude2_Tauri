@@ -63,6 +63,16 @@ Port of the Electron app **flexclaude-terminal** (`C:\dev\AI\FlexClaude2`) to **
   `cargo build --release --features custom-protocol`. Never hardcode the
   feature in Cargo.toml — it would break `tauri dev`/HMR.
 
+### Vite dev server
+
+- Its in-memory transform cache can hold a *parseable but runtime-broken*
+  intermediate transform from rapid successive edits; the page then keeps
+  re-fetching the stale `?t=<mtime>` module URL and every PTY chunk throws
+  (`ReferenceError` against a `Component.jsx?t=…` URL) while the file on disk
+  is provably clean — terminal looks dead (no echo, stranded cursor). If the
+  app misbehaves in a way the source cannot explain: restart the dev server.
+- Pilot log timestamps are UTC; local time is UTC+1.
+
 ### Tauri window
 
 - `dragDropEnabled: false`, or HTML5 drag-and-drop (the layout UI) silently dies.
@@ -103,6 +113,16 @@ to a no-op.
   with a filesystem side effect (`echo hi>...`) and checking the file.
   `press` drops standalone shifted characters (enigo 0.6.1 bug): use
   `press "shift+x"` for `X`; unshifted keys and combos are fine.
+- `press`/`type` need **OS window focus**: `SetForegroundWindow` P/Invoke on
+  the app window (and a short sleep) before sending. Key names are literal
+  (`.` works; `period`/`dot`/`fullstop` are rejected). With multiple tabs the
+  `Terminal input` snapshot refs are ambiguous — confirm which terminal you
+  are typing into vs reading (buffer content, `cursorY`) before drawing
+  conclusions.
+- `type` can transpose adjacent characters (`LIVENESS-B` arrived as
+  `LIENESS-B`). For liveness/capture checks prefer
+  `ipc write_terminal --args '{"terminalId":…,"data":"echo MARK\r\n"}'`
+  (bypasses enigo), or accept transposition variants when matching.
 - Full command reference: `tauri-pilot --help` or the
   [README](https://github.com/mpiton/tauri-pilot).
 

@@ -7,6 +7,309 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-12 — Scrollback: v3 plain-text restore, 800-line cap, finalized
+
+All in `src/components/TerminalComponent.jsx`, uncommitted (HEAD `e434492`).
+Three changes land together: the restore redesign that ended the color
+experiment, the history-size cap the user asked for, and the finalize pass
+that stripped every debug instrument. The user tested the result themselves:
+"it looks like all works perfectly now."
+
+**Restore redesign — restored history must sit entirely ABOVE the viewport.**
+Root cause of the "fused lines / cursor jumps into history" bug: shells redraw
+with ABSOLUTE cursor positions (PowerShell's version notice is `\x1b[3;1H`;
+PSReadLine repaints the prompt at `\x1b[<row>;<col>H`), and in xterm those CUPs
+are viewport-relative — they only land correctly while the viewport mirrors the
+shell's screen. With restored history inside the viewport, the notice CUP
+overwrote a history line mid-buffer and stranded the cursor there. Fix
+(`restorePlainLines`): write the plain history lines, then `rows` blank filler
+lines (`'\r\n'.repeat(rows)`) to push the history entirely above the viewport,
+then `\x1b[${rows-1}A` to park the cursor at the viewport top — matching the
+shell's cleared screen (line 1). Every CUP now lands on blank filler. The
+filler is blank like the shell's screen, and session output consumes it in
+order as it grows, so no permanent gap remains. `rows` is read at write time,
+after the settle re-fit. Consequence (intended, user-confirmed): a restored
+terminal shows a blank viewport; scroll up to reveal the history — "this is
+exactly what we wanted. Even if the history long." This supersedes the v2-era
+ordering fix (marker-first write + gated live output) and the post-settle
+`cleanupTrailingBlanks` rebuild — both gone. The v2 `SESSION_INIT_RE`
+init-chunk strip is gone too: with the filler design the screen the shell
+initializes on is blank filler, not restored history; `SESSION_INIT_RE` and
+its `latin1View` companion lost all references and were removed with the
+debug code.
+
+**Colors dropped — storage is v3, plain text.** The v2 per-line `{t, r}` SGR
+runs proved fragile (literal-SGR fossils, marker stacking, escape-state desync)
+and the user opted for robustness over color. Plain text has no escape state,
+so there is nothing for the parser to desync on. Entry:
+`{t, v:3, lines:[string]}`. v2 entries are still read (downgraded to plain
+text) and v1 legacy entries are read too — both upgraded on the next flush.
+The `--- previous session ---` marker is no longer written (per the user's
+request); `LEGACY_SESSION_MARKER` exists only to strip it from old entries on
+read (both the v3 and v1 paths).
+
+**History-size cap — `SCROLLBACK_LINES = 800`.** In answer to the user's "Is
+there any limit now in place?": before this change there were two de-facto
+limits, neither settable — xterm's `scrollback` option was never set (default
+1000 lines ≈ 25 screens at the fixed 40 rows: the "too long" culprit), and
+`SCROLLBACK_MAX_TEXT` (128 KB ≈ ~2500 lines, a quota safety net that never
+bound). The user chose 20 screens; 800 lines is now passed as xterm's
+`scrollback` option. Because capture reads from `terminal.buffer.normal`, that
+one option bounds BOTH live scrolling and the persisted/restored history (max
+buffer = rows + scrollback = 840 lines). The window is non-resizable (fixed 40
+rows), so a fixed line count = a stable screen count. `SCROLLBACK_MAX_TEXT`
+stays as a separate storage-quota safety net (800 lines ≈ 40 KB, so it never
+binds for normal sessions).
+
+**Finalize — all debug instrumentation stripped.** Removed: the TEMP DEBUG
+onresize/write-wrapper block (`__origWrite`), `DBG hresize` / `DBG settlefit` /
+`DBG openfit` logs, the `data`/`parsed` chunk logs, the `__NO_RESTORE__` A/B
+bypass, the `window.__terms` exposure, the dead helpers `SESSION_INIT_RE` +
+`latin1View`, and the noisy per-batch `Scrollback flush:` log. Kept: the two
+low-frequency `Scrollback restored for terminal:` lifecycle logs (consistent
+with the existing per-terminal logs), all warn/error handling. Grep
+(`DBG|TEMP DEBUG|__terms|__NO_RESTORE__|__origWrite|__noRestore|latin1View|
+SESSION_INIT_RE|Scrollback flush`): zero matches.
+
+**Verification (all after the strip, against the user's running dev instance)**
+
+- `npm run build:react` → ✓ built in 19.32 s (TerminalComponent chunk
+  415.89 kB; the >500 kB Spreadsheet/Editor/Monaco warnings are pre-existing).
+- Post-reload health: `{"xterm":2,"hasTerms":false}` — both terminals mounted,
+  `window.__terms` gone (proves the strip is live in the running app);
+  `tauri-pilot logs --level error` → "No logs captured".
+- Live cap check after reload: both terminals reported `{"sb":800,"rows":40}`
+  (buffers at 92 and 383 lines — mid-session, well under the cap as expected).
+- End-to-end after finalize: `tauri-pilot ipc write_terminal` with
+  `echo FLEXCHECK8842 > <temp>` → `{"success":true}`, and the file existed with
+  the marker — input → PTY → shell → filesystem proven on the finalized code.
+  Test file deleted afterwards.
+
+**Deferred / noted, not implemented**
+
+- Output produced while the page is reloading is lost: the backend PTY survives
+  and `create_terminal` re-attaches (`existed:true`), but there is no replay
+  buffer for the gap. A ring-buffer design in the `session.rs` flush path was
+  sketched and deliberately left unimplemented.
+- A ` > ` fragment was observed below the prompt in the user's restored
+  PowerShell history; the user tested and reports all works — left
+  uninvestigated.
+
+## 2026-12-12 — Scrollback: restore ordering + dead-space elimination
+
+All in `src/components/TerminalComponent.jsx`, uncommitted (HEAD `e434492`).
+Two remaining restart-scrollback defects closed after the v2 work above.
+
+**Ordering fix — live output could land above restored history.** The restore
+was written immediately on `terminal.open()`, racing the debounced first
+`fit()`/reflow and the shell's first output. Fix: write the restore only after
+`open()` + a synchronous `fitAddon.fit()`, and gate live PTY output in
+`dataHandler` behind `restoreWritten`/`pendingOutput` (flushed by
+`writeRestoreOnce`). Verified: marker at line 0, banner below the restored
+block, `baseY==maxScroll`, across repeated reloads.
+
+**Dead space below the prompt.** After a restore the live buffer trailed a
+block of empty rows under the prompt (the prompt sat at viewport row ~6 with
+dozens of blank rows beneath). Investigation proved the cause was *not* a
+`rows` increase (instrumented every fit: rows stayed 40) and *not* the SGR
+restore format (a byte-exact restore-format write to a fresh terminal is
+clean); it is xterm leaving the initial viewport padding unconsumed when the
+restore+banner+prompt block is shorter than, or interleaved with, the 40-row
+screen. Fix: a one-time post-settle rebuild (`cleanupTrailingBlanks`, run
+1 s after the restore): if trailing blank rows sit below the prompt, capture
+the trimmed lines, `terminal.reset()`, rewrite them, `scrollToBottom()`.
+Verified: short history → buffer length == rows (normal empty viewport only);
+60-line history → prompt at the bottom row (cursorY=39, emptyAfter=1), no
+dead space. Also added `trimTrailingBlankLines` at capture and restore so
+already-polluted entries are cleaned on read.
+
+**Diagnostic note.** `window.__terms` (exposed terminal refs for buffer
+inspection) was added during diagnosis and has been removed. The rebuild uses
+only supported xterm APIs (`reset()`, `write`, `scrollToBottom`).
+
+**Caveat.** The rebuild caps live scrollback at `SCROLLBACK_MAX_TEXT` (the
+capture cap) because it re-writes from the capture; history beyond the cap is
+truncated on the one-time rebuild. Acceptable: storage uses the same cap.
+
+## 2026-12-12 — Scrollback: wipe fixes, colored storage (v2), literal-SGR fossil bug
+
+All in `src/components/TerminalComponent.jsx`, uncommitted (HEAD `e434492`).
+Three user-visible bugs closed: restored history vanished right after session
+init; restored history lost its colors; restored history showed literal SGR
+parameter text ("38;2;243;174;53m" as printable characters).
+
+**Wipe fix 1 — init-strip never matched.** Tauri delivers PTY data as
+`Uint8Array` (`electronAPICompat.js` base64-decodes it), so
+`SESSION_INIT_RE.exec(out)` coerced the bytes to `"27,91,2J…"` and never
+matched; ConPTY's init chunk (`ESC[2J`) slipped through and erased the
+restored viewport. Fix: run the regex against `latin1View(bytes)` (char ===
+byte) and slice with `subarray`; `terminal.write` still gets the untouched
+`Uint8Array`, so xterm's streaming UTF-8 decode is unaffected. Verified with
+a byte-exact node repro (`strip-test.mjs`) and a restart repro.
+
+**Wipe fix 2 — cleanup wiped entries on HMR remounts.** Cleanup removed the
+`scrollback:<id>` entry synchronously, so a dev-server remount (or any
+remount) deleted history that the new mount was about to read. Fix: deferred
+removal — `pendingScrollbackRemovals` Map + `SCROLLBACK_REMOVE_GRACE_MS`
+(1500 ms); a remount within the grace window cancels the pending removal, a
+real tab close lets it expire.
+
+**Colored storage (v2).** Entry is now
+`JSON {t, v: SCROLLBACK_VERSION, lines}`, each line `{t, r}` where `r` is a
+list of `[len, fg, bg, attr]` runs tiling `t` (`fg`/`bg` = `#rrggbb` or
+`p<n>` palette index; `attr` = attribute bitmask). Capture walks
+`buffer.normal` newest→oldest under the 128 KB cap (run tuples count against
+the budget), re-joins `isWrapped` continuations (runs append), and restore
+rebuilds an SGR stream: per colored run a full reset then the run's SGR,
+plain runs inherit nothing, trailing `\x1b[0m` so the live shell inherits
+nothing from the last restored line. Marker line is dropped on re-restore so
+repeated restarts don't stack markers. Old `v`-less/plain entries still
+restore (lines without `r` emit plain).
+
+**The fossil bug — root cause was the current restore, not history.**
+Initial hypothesis ("an intermediate build wrote `${params}m`") was wrong.
+The live trace classified the literal runs as *literal* (parameter text not
+preceded by `ESC[`), and a buffer cell scan proved the restored prompt line
+stored `3`,`8`,`;`,`2`… as characters with default fg (`-1`). Cause:
+`restoreColoredLines` wrote `` `\x1b[0m${params}m` `` — the `0m` **terminates
+the CSI**, so what xterm received was reset + the literal text
+`38;2;243;174;53m`. Every colored restore produced fossils, and they were
+self-perpetuating (restore renders literal cells → capture re-records the
+text → entry re-saves the fossils). The merged fragment
+`38;2;38;43;68;48;2;243;174;53` is exactly `sgrParams` output for fg
+`#262b44` + bg `#f3ae35` (the prompt's colors). Fix:
+`` out += `\x1b[0m\x1b[${params}m` `` (line ~321).
+
+**Sanitizer for already-saved entries** (`sanitizeFossilLines`, restore-time,
+entry-gated). Gate: `FOSSIL_SIGNATURE_RE = /(?:^|\D)(?:38|48);[0-9]/`. Strip:
+`LITERAL_SGR_SEMI_RE = /[0-9;]*;[0-9;]*m/g` (no lookbehind — fossil runs can
+be glued onto words, e.g. `pwsh38;2;…m`)
+and `LITERAL_SGR_LONE_RE = /(?:(?<![A-Za-z0-9])|(?<=m))[0-9]{1,2}m(?=\s|$)/g`
+(boundary kept — lone `7m` has no `;` signal). Healed lines collapse to one
+default run; powerline glyphs are untouched. Self-healing: the healed restore
+is captured by the next flush, so the entry persists clean. Verified in node
+against the real 491-char fossil line (→157 chars, `38;`/`48;` gone, 8 glyphs
+kept) plus synthetic cases (glued-to-word run, `7m` banner remnant, quoted
+`"7m"` untouched, clean entries untouched).
+
+**Verification (all live, after removing every debug hook)**
+
+- Restores after restart keep content *and* colors: buffer cell scan found
+  197 colored cells (fg `#f3ae35`) on restored prompt lines; colored runs per
+  entry grew 36 → 57/54 across capture cycles (live output stacks on restored
+  colors).
+- Fossils: `literalLines: 0` in all three entries across four reload cycles;
+  healed log appeared once per affected entry (`healed 7 literal-SGR fossil
+  line(s)`), then never again — healed, not regenerated.
+- Liveness: enigo-typed markers captured per terminal (`LIVENESS-A`→…943,
+  `LIVENESS-E`→…570, `echo ZZQ7`→…943) and `ipc write_terminal` probes
+  (`echo PING943`/`PING570`) captured in both — keyboard path, PTY path and
+  capture/flush path all proven on both terminals.
+- `npm run build:react` OK; zero error-level logs; TEMP DEBUG instrumentation
+  (`dbgLog`/`dbgBuf`/`traceLiteral`/`origTermWrite`/`window.__terms`) fully
+  removed (grep: 0 matches).
+
+**Pitfall found: Vite transform-cache race broke the app while disk was clean.**
+Rapid successive edits left intermediate file states; Vite cached a transform
+of a state that parsed but was runtime-broken (`dataHandler` referenced the
+already-deleted `dbgChunkUntil`; an earlier state had a duplicated `dbgT0`
+declaration → "Identifier already declared" internal error at 19:10:39). The
+page kept re-fetching the stale `?t=<mtime>` module URL, so every PTY chunk
+threw `ReferenceError` and the terminal looked dead (no echo, stranded
+cursor) while the source on disk was provably clean. **If the app misbehaves
+in a way the source cannot explain and logs show a ReferenceError against a
+module URL, restart the dev server** — its in-memory cache is the suspect.
+Also: pilot log timestamps are UTC; local time is UTC+1. And the enigo
+`type` transposition quirk bit again (`LIVENESS-B` typed as `LIENESS-B`), so
+marker-based checks should tolerate transpositions or use `ipc write_terminal`
+instead of typing.
+
+---
+
+## 2026-12-12 — Terminal scrollback persistence across restarts
+
+Renderer-only, entirely in `src/components/TerminalComponent.jsx`
+(+254/−14 vs `e434492`, uncommitted). Each terminal tab's recent scrollback
+survives an app restart; the entry is dropped when the tab closes. Also
+ships the WebGL dev-gating that made terminal verification possible.
+
+**Mechanics**
+
+- Key `scrollback:<terminalId>`, value `JSON {t, text}` (timestamp drives
+  eviction order and staleness). Capture walks `buffer.normal`, **not**
+  `.active`: full-screen apps (vim/less) switch `active` to the alternate
+  screen, which is scratch space.
+- Cap 128 KB per terminal (`SCROLLBACK_MAX_TEXT`): walk the buffer
+  newest→oldest and stop when the next line would exceed the cap, so the
+  most recent content always survives. On `QuotaExceededError`
+  (`isQuotaError`), evict other terminals' entries oldest-first and retry;
+  give up quietly if the store stays full.
+- Flush = 5 s `setInterval` gated by a dirty flag set from
+  `terminal.onWriteParsed`, plus `pagehide` and `visibilitychange`-when-
+  hidden. Never per keystroke (localStorage is synchronous). An empty
+  buffer at flush time deletes the stale entry rather than keeping it.
+- Restore happens on mount, **before** `openTerminal()`/listener
+  registration/`createTerminal`: xterm's write buffer is FIFO, so restored
+  text is guaranteed to land ahead of any PTY output. Prefixed with the
+  `--- previous session ---` marker (`PREVIOUS_SESSION_MARKER`), written
+  with `\r\n` line endings.
+- Unmount = tab close (FlexLayout keeps inactive tabs mounted), so cleanup
+  removes the entry.
+- `SESSION_INIT_RE` strips ConPTY's init chunk (`ESC[2J` etc.) from the
+  first PTY chunk — otherwise it erases the restored viewport.
+
+**Three bugs found and fixed during live verification**
+
+1. *Staircase indent*: restore wrote bare `\n`; xterm LF does not reset
+   column 0. → `\r\n`.
+2. *Restored content erased*: ConPTY's init chunk contains `ESC[2J`. →
+   `SESSION_INIT_RE` strips it (above).
+3. *The fold bug* (user-reported: restored history renders at ~half width
+   and never re-widens): capture stored **physical** buffer lines. Content
+   wider than the terminal wraps into `isWrapped` continuation lines, so
+   it was stored fragmented. On restore the fragments become independent
+   short lines; xterm's widen path (`_reflowLarger`) can only merge lines
+   flagged `isWrapped`, and freshly written text is never flagged →
+   stuck narrow forever (narrowing re-wraps fragments, which made resize
+   look half-working). Fix: after the newest→oldest collection (cap
+   preserved), re-join wrapped continuations into logical lines before
+   joining with `\n`.
+
+**Verification**
+
+- Headless round-trip probe (`@xterm/xterm` under node): a 300-char line
+  at 125 cols — physical capture stores 125-char fragments (restore +
+  widen to 400 → maxLineW=125, broken); joined capture stores one
+  300-char logical line (→ maxLineW=300 ✓). Restore written at default
+  80 cols, then resize to 125/169/400: all reflow correctly — fill the
+  terminal width, or full content width when the terminal is wider.
+- Live: `curl wttr.in` in a 117-col pane → 27 wrapped segments in the
+  buffer; the stored entry held joined logical lines (longest 125 > 117
+  cols, box-drawing border intact). Close, restart → restored
+  `logicalMaxW=125`; screenshot shows the weather table rendering across
+  the full pane width, no fold.
+- `npm run build:react` OK. All `SBDBG` instrumentation removed; the final
+  diff touches only `TerminalComponent.jsx`.
+
+**Also in this diff**
+
+- WebGL renderer disabled in dev only (`ENABLE_WEBGL =
+  !import.meta.env.DEV`): without `preserveDrawingBuffer`,
+  `tauri-pilot screenshot` captures a blank terminal. Shipped builds keep
+  WebGL.
+
+**Findings (tauri-pilot / testing)**
+
+- `press` and `type` need OS window focus: `SetForegroundWindow`
+  P/Invoke on the app window first. Valid key names include literals
+  (`.` works); `period`/`dot`/`fullstop` are rejected.
+- With multiple tabs, target terminals via `window.__terms[<id>]` +
+  buffer reads (re-added as needed); `snapshot` "Terminal input" refs are
+  ambiguous across tabs — it is easy to type into one tab while reading
+  another's buffer.
+
+---
+
 ## 2026-12-12 — M2: IPC completeness (accepted)
 
 All 8 commands over Tauri IPC, both channels, `saveLayout`/`loadLayout` moved
@@ -407,9 +710,10 @@ The first three are the user's, all on 2026-12-10; the rest on 2026-12-12:
    to delete.
 4. **Terminal scrollback persists across restarts via localStorage**, for
    *alive* terminals only — the entry is removed when the tab is closed.
-   Restored history gets a `--- previous session ---` marker line; the user
-   agreed to keep it for now and remove it later if it ever annoys.
-   Renderer-only, no Rust changes. Full design in HANDOFF "Next steps" item 1.
+   Renderer-only, no Rust changes. *(Superseded 2026-12-12: the
+   `--- previous session ---` marker was removed at the user's request and the
+   v2 colored-run storage retired — v3 is plain text capped at 800 lines; see
+   the top entry.)*
 5. **Alt+Space → system menu is left working** (see "Window made immovable"
    above for the full rationale).
 
