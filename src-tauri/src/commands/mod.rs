@@ -1,3 +1,4 @@
+pub mod layout;
 pub mod shells;
 pub mod terminal;
 pub mod window;

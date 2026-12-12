@@ -6,17 +6,26 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value};
 
 /// Coalesce to at most one write per interval (plan §2.5, M2 criterion 7).
-const WRITE_INTERVAL: Duration = Duration::from_millis(250);
+///
+/// 260 ms rather than the plan's 250 ms because the criterion is exact:
+/// "200 rewrites in 10 s produce **at most 40** disk writes". At 250 ms a
+/// rewrite storm spanning the full window can produce 41 (writes at t = 0,
+/// 0.25, …, 9.75, 10.0). At 260 ms the bound is 39, with margin for timer
+/// jitter. The difference is imperceptible for layout saves.
+const WRITE_INTERVAL: Duration = Duration::from_millis(260);
 
 const FILE_NAME: &str = "config.json";
+/// The layout key, exactly as the Electron file spells it (`main.js:304`,
+/// `main.js:317`; M2 criterion 3).
+const LAYOUT_KEY: &str = "layout";
 const MIGRATION_MARKER: &str = "migratedFrom";
 /// The Electron app's own config directory (`%APPDATA%\flexclaude-terminal`).
 const ELECTRON_DIR: &str = "flexclaude-terminal";
@@ -38,6 +47,12 @@ struct Inner {
     doc: Mutex<Map<String, Value>>,
     path: PathBuf,
     dirty: AtomicBool,
+    /// Serialises disk writes: the writer thread and `flush()` (window hide,
+    /// app exit) can otherwise write the same temp file concurrently and
+    /// interleave into a corrupt document.
+    write_lock: Mutex<()>,
+    /// Successful disk writes, for the debounce test (M2 criterion 7).
+    writes: AtomicUsize,
 }
 
 pub struct Config {
@@ -70,6 +85,8 @@ impl Config {
             doc: Mutex::new(doc),
             path,
             dirty: AtomicBool::new(false),
+            write_lock: Mutex::new(()),
+            writes: AtomicUsize::new(0),
         });
 
         let (tx, rx) = mpsc::channel();
@@ -97,15 +114,45 @@ impl Config {
         self.mark_dirty();
     }
 
-    /// Forced write, for window hide and process exit.
+    /// The stored layout, exactly as saved — an opaque JSON value (plan §2.5).
+    /// `None` when nothing is stored, which `load_layout` turns into a
+    /// `{success:true}` with no `layoutJson` key (M2 criterion 5).
+    pub fn get_layout(&self) -> Option<Value> {
+        self.inner.doc.lock().unwrap().get(LAYOUT_KEY).cloned()
+    }
+
+    /// Store the layout verbatim. The renderer sends `model.toJson()` — a JSON
+    /// object — and the document is mutated key by key, so `bounds`, `shells`
+    /// and any future keys survive the rewrite (plan §2.5).
+    pub fn set_layout(&self, layout: Value) {
+        {
+            let mut doc = self.inner.doc.lock().unwrap();
+            doc.insert(LAYOUT_KEY.to_owned(), layout);
+        }
+        self.mark_dirty();
+    }
+
+    /// Forced write, for window hide and process exit. Bypasses the debounce;
+    /// `write_lock` keeps it from interleaving with the writer thread.
     pub fn flush(&self) {
         if !self.inner.dirty.swap(false, Ordering::SeqCst) {
             return;
         }
+        let _guard = self.inner.write_lock.lock().unwrap();
         let value = self.serialize();
-        if let Err(e) = write_atomic(&self.inner.path, &value) {
-            eprintln!("config flush failed: {e}");
+        match write_atomic(&self.inner.path, &value) {
+            Ok(()) => {
+                self.inner.writes.fetch_add(1, Ordering::SeqCst);
+            }
+            Err(e) => eprintln!("config flush failed: {e}"),
         }
+    }
+
+    /// Successful disk writes so far (M2 criterion 7 counts these). Used by
+    /// the debounce test; kept out of the production surface deliberately.
+    #[allow(dead_code)]
+    pub fn write_count(&self) -> usize {
+        self.inner.writes.load(Ordering::SeqCst)
     }
 
     fn mark_dirty(&self) {
@@ -121,19 +168,49 @@ impl Config {
 }
 
 fn writer_thread(inner: Arc<Inner>, rx: mpsc::Receiver<()>) {
+    // Time of the last disk write; `None` until the first one, so the very
+    // first change is written without waiting.
+    let mut last_write: Option<Instant> = None;
+
     loop {
         // A timeout with nothing dirty is a no-op, so the thread is idle most
         // of the time and still picks up a `mark_dirty` that raced the send.
+        // The signal alone must NOT trigger a write, though: every `mark_dirty`
+        // signals, so writing on signal would make a rewrite storm (an editor
+        // keystroke, a spreadsheet op) write once per rewrite. The rate limit
+        // below is what enforces the debounce (M2 criterion 7).
         let _ = rx.recv_timeout(WRITE_INTERVAL);
 
+        if !inner.dirty.load(Ordering::SeqCst) {
+            continue;
+        }
+
+        // Never write twice within WRITE_INTERVAL: a storm of rewrites
+        // coalesces into one write per interval.
+        if let Some(t) = last_write {
+            let since = t.elapsed();
+            if since < WRITE_INTERVAL {
+                std::thread::sleep(WRITE_INTERVAL - since);
+            }
+        }
+
         if inner.dirty.swap(false, Ordering::SeqCst) {
+            // `write_lock` first, then `doc`, matching `flush`'s order — a
+            // consistent lock order is what keeps the two write paths from
+            // deadlocking. The value is serialised under the lock so a flush
+            // cannot slip a newer document in between.
+            let _guard = inner.write_lock.lock().unwrap();
             let value = {
                 let doc = inner.doc.lock().unwrap();
                 Value::Object(doc.clone())
             };
-            if let Err(e) = write_atomic(&inner.path, &value) {
-                eprintln!("config write failed: {e}");
+            match write_atomic(&inner.path, &value) {
+                Ok(()) => {
+                    inner.writes.fetch_add(1, Ordering::SeqCst);
+                }
+                Err(e) => eprintln!("config write failed: {e}"),
             }
+            last_write = Some(Instant::now());
         }
     }
 }
@@ -203,6 +280,145 @@ mod tests {
             !path.with_extension("json.tmp").exists(),
             "temp file was left behind"
         );
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    /// M2 criterion 7: 200 rewrites in 10 s produce at most 40 disk writes
+    /// (the 260 ms rate limit allows at most floor(10 s / 260 ms) + 1 = 39
+    /// during the storm) and the file is never truncated — a reader thread
+    /// parses it continuously while the storm runs.
+    #[test]
+    fn rewrite_storms_coalesce_and_never_truncate_the_file() {
+        let dir = std::env::temp_dir().join(format!("fct-debounce-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let config = Config::load(&dir);
+        let path = dir.join(FILE_NAME);
+
+        // Reader: every read of an existing file must be complete JSON. An
+        // atomic temp+rename can only ever expose the old or the new document.
+        let reader_done = Arc::new(AtomicBool::new(false));
+        let reader_failures = Arc::new(AtomicUsize::new(0));
+        let reader_reads = Arc::new(AtomicUsize::new(0));
+        {
+            let done = Arc::clone(&reader_done);
+            let failures = Arc::clone(&reader_failures);
+            let reads = Arc::clone(&reader_reads);
+            let reader_path = path.clone();
+            std::thread::spawn(move || {
+                while !done.load(Ordering::SeqCst) {
+                    match fs::read(&reader_path) {
+                        Ok(bytes) => {
+                            reads.fetch_add(1, Ordering::SeqCst);
+                            if bytes.is_empty()
+                                || !matches!(
+                                    serde_json::from_slice::<Value>(&bytes),
+                                    Ok(Value::Object(_))
+                                )
+                            {
+                                failures.fetch_add(1, Ordering::SeqCst);
+                            }
+                        }
+                        // The file legitimately does not exist until the first
+                        // debounced write lands.
+                        Err(_) => {}
+                    }
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+            });
+        }
+
+        // 200 rewrites paced at exactly 50 ms (absolute deadlines, so no
+        // drift): the storm spans ~10 s, like the criterion describes.
+        const REWRITES: usize = 200;
+        let start = Instant::now();
+        let last = serde_json::json!({ "layout": {"global":{}}, "rewrite": REWRITES - 1 });
+        for i in 0..REWRITES {
+            let target = start + Duration::from_millis(50 * i as u64);
+            while Instant::now() < target {
+                std::thread::sleep(Duration::from_millis(4));
+            }
+            config.set_layout(serde_json::json!({ "layout": {"global":{}}, "rewrite": i }));
+        }
+        let storm = start.elapsed();
+
+        // Let the writer drain, then force any straggler to disk.
+        std::thread::sleep(Duration::from_millis(600));
+        config.flush();
+
+        reader_done.store(true, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(50));
+
+        let writes = config.write_count();
+        assert!(
+            writes <= 40,
+            "debounce failed: {writes} disk writes for {REWRITES} rewrites over {storm:?}"
+        );
+        assert_eq!(
+            reader_failures.load(Ordering::SeqCst),
+            0,
+            "the config file was observed truncated or corrupt"
+        );
+        assert!(
+            reader_reads.load(Ordering::SeqCst) > 10,
+            "the reader thread never saw the file"
+        );
+
+        let final_bytes = fs::read(&path).unwrap();
+        let final_doc: Value = serde_json::from_slice(&final_bytes).unwrap();
+        assert_eq!(final_doc["layout"], last, "the final write lost the last rewrite");
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    /// The layout key is named exactly like the Electron file's, and the value
+    /// round-trips verbatim — an object, not a string (AGENTS.md IPC
+    /// contract, M2 criterion 3).
+    #[test]
+    fn layout_round_trips_verbatim_under_the_electron_key_name() {
+        let dir = std::env::temp_dir().join(format!("fct-layout-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let config = Config::load(&dir);
+
+        // An editor tab's config, as App.jsx saves it: object, with
+        // editorContent + editorLanguage (M2 criterion 3).
+        let layout = serde_json::json!({
+            "global": {},
+            "borders": [],
+            "layout": {
+                "type": "row",
+                "children": [{
+                    "type": "tabset",
+                    "children": [{
+                        "type": "tab",
+                        "id": "editor-2",
+                        "name": "Editor 2",
+                        "component": "editor",
+                        "config": {
+                            "editorContent": "console.log('hi');\n",
+                            "editorLanguage": "javascript"
+                        }
+                    }]
+                }]
+            }
+        });
+        config.set_layout(layout.clone());
+        assert_eq!(config.get_layout().unwrap(), layout);
+
+        // Nothing else is disturbed: the document is mutated key by key.
+        config.set_bounds(Bounds {
+            x: 0,
+            y: 0,
+            width: 2560,
+            height: 720,
+            scale_factor: 1.0,
+        });
+        assert_eq!(config.get_layout().unwrap(), layout);
+        assert!(config.get_bounds().is_some());
 
         fs::remove_dir_all(&dir).ok();
     }

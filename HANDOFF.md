@@ -4,9 +4,18 @@ Last updated: 2026-12-12
 
 ## Current state
 
-**M1 code is complete, compiles clean, and has been smoke-tested.** `cargo check`
-and `cargo test` (5 tests) pass with no warnings; `npm run build:react`
-succeeds; icons are generated. `npm run dev` was run and the app came up:
+**M2 (IPC completeness) is complete and has passed acceptance** — unit tests
+(`cargo test`, 8/8, no warnings), `npm run build:react`, and a full live
+verification against `npm run dev` driven with tauri-pilot: all 8 commands
+over Tauri IPC, the wire contract, and every renderer flow (add
+terminal/editor/spreadsheet, type in the editor, edit a spreadsheet cell,
+drag a tab, restart-restore). Details and evidence in "M2: IPC
+completeness" below. The user's own config was restored from the pre-session
+backup afterwards; the dev instance and its chain were killed, no orphans.
+
+**M1 is complete and has passed acceptance** (manual pass by the user,
+2026-12-12, all green; tauri-pilot contract checks, same day — see "Next
+steps"). `npm run dev` brings up the app:
 frameless window at 2560×720 (the resolved default bounds), a live
 `cmd.exe /k` + `conhost.exe` pair, and the config written to
 `%APPDATA%\com.example.flexclaude-terminal\config.json` with the Electron
@@ -27,10 +36,86 @@ What exists:
 | Piece | State |
 |---|---|
 | Renderer (`src/`) | copied verbatim from the Electron app; differs in `main.jsx` (+2 imports), `src/platform/`, and `TopBar.jsx`/`App.jsx`/`app.scss` where the window drag regions were removed (see "Window made immovable & unresizable" below) |
-| `src/platform/electronAPICompat.js` | `window.electronAPI` over `invoke()`/`Channel`; `saveLayout`/`loadLayout` resolve locally until M2 |
+| `src/platform/electronAPICompat.js` | `window.electronAPI` over `invoke()`/`Channel`; all 8 commands, including `saveLayout`/`loadLayout` (real commands since M2) |
 | `src/platform/dragDropGuard.js` | file-drop navigation guard |
 | `src-tauri` | `lib.rs`, `state.rs`, `commands/`, `pty/`, `shells.rs`, `config.rs`, `window/` |
 | Vendored PTY | `portable-pty` 0.9.0 + P1/P2, documented in `PATCHES.md` |
+
+## M2: IPC completeness — 2026-12-12
+
+All 8 commands over Tauri IPC, both channels, `saveLayout`/`loadLayout` moved
+off the local shim, the wire contract satisfied, the debounce fixed, and the
+in-flight spawn race hardened. Plan §7 M2 criteria — the evidence tables are
+below.
+
+**What changed**
+
+- **`commands/layout.rs` (new)**: `save_layout` / `load_layout`. The layout is
+  an opaque JSON **object** stored verbatim under the `layout` key — the same
+  name the Electron file uses. `load_layout` on an empty store resolves to
+  `{success:true}` with **no** `layoutJson` key; that absence is load-bearing
+  (`App.jsx:93` falls through to the default layout). Neither command can
+  reject — `App.jsx` calls `saveLayout` without a `.catch` in four places.
+- **`config.rs`**: `get_layout`/`set_layout` (document mutated key by key, so
+  `bounds`/`shells`/`migratedFrom` survive). The debounce was **broken** and
+  is fixed: `mark_dirty` signals on every rewrite, and the writer thread used
+  to wake on the signal and write immediately — one disk write per editor
+  keystroke. Now a real rate limit (260 ms — the criterion is "at most 40
+  writes per 10 s", and 250 ms admits 41 with timer jitter). A `write_lock`
+  serialises the writer thread against `flush()` (window hide / app exit),
+  which could otherwise interleave writes into the same temp file.
+  `write_count()` feeds the acceptance test.
+- **Spawn race (plan §3.3.1, HANDOFF "Known rough edges")**: `Slot::Starting`
+  now carries a shared `SinksHolder` (`Arc<Mutex<Option<Sinks>>>`), and
+  `session::spawn` writes through the same holder, so a recreate landing
+  mid-spawn swaps the Channels and the coalescer picks them up on its next
+  flush. `Manager::reserve` returns `Reserve::Reserved | Ready(terminal) |
+  Starting(holder)`; `create_terminal` swaps sinks in both existing cases and
+  returns `existed:true` without spawning. Regression test:
+  `sinks_swapped_mid_spawn_are_what_the_terminal_streams_to` (the swapped-in
+  channel receives the output; the superseded one never sees the marker).
+  Note: with today's synchronous commands this hole is unreachable from the
+  renderer (tauri-macros `body_blocking` runs non-async commands inline on
+  the IPC-delivery thread, serial on Windows), but the hardening is what the
+  plan asks for and removes the trap before any async change.
+- **`electronAPICompat.js`**: `saveLayout: (layoutJson) => invoke('save_layout',
+  { layoutJson })`, `loadLayout: () => invoke('load_layout')` — the local
+  stubs are gone.
+
+**Wire contract, verified live** (`tauri-pilot ipc`, `--json` for raw output —
+text mode misrenders a command's own `error` key as "✗ unknown error"):
+
+| Check | Result |
+|---|---|
+| `load_layout`, empty store | `{"success":true}` — no `layoutJson` key |
+| `save_layout` → `load_layout` | object round-trips verbatim; editor tab keeps `editorContent` + `editorLanguage`, terminal tab keeps `shellId` |
+| `window_control` unknown action | `{"success":false,"error":"Unknown action"}` |
+| `window_control` minimize/maximize/close | all work; close goes through the graceful path, no orphans |
+| config keys on disk | `bounds`, `layout`, `migratedFrom` — never truncated under write storms (unit test: reader thread parses every read during a 200-rewrite storm, 0 failures, ≤40 writes) |
+
+**Renderer flows, verified live** (tauri-pilot; see "tauri-pilot" section for
+the input caveats that make this possible):
+
+- Ctrl+T shows/hides the top bar; its buttons add tabs: **terminal** (new
+  tab + a second `cmd.exe /k` child), **spreadsheet** (fortune-sheet renders).
+- **Editor**: typed into Monaco with OS-level keys; the buffer updated and the
+  edit landed in `config.json` (`editorContent`, debounced).
+- **Spreadsheet**: clicked cell A1 on the canvas overlay (`.fortune-cell-area`
+  carries the handlers, not the canvas), typed, Enter → `spreadsheetData`
+  persisted with both `celldata` and `data`.
+- **Tab drag**: pilot `drag` moved "Terminal 9" before "Editor 9" — FlexLayout
+  uses mouse-event drags, and both PTYs survived the reorder.
+- **Restart-restore**: after a graceful `window_control("close")` and restart,
+  all four tabs came back in the dragged order, the editor content verbatim,
+  and the spreadsheet cell read "m2" in the formula bar.
+- **Terminal write path**: typed `echo hi>C:\Users\chm2\m2.txt` + Enter into
+  the restored terminal; the file appeared — trusted keys → xterm →
+  `write_terminal` → PTY → shell, end to end.
+
+**Unit tests**: `cargo test` 8/8 — the three new ones are
+`rewrite_storms_coalesce_and_never_truncate_the_file` (M2 criterion 7),
+`layout_round_trips_verbatim_under_the_electron_key_name` (criterion 3), and
+`sinks_swapped_mid_spawn_are_what_the_terminal_streams_to` (§3.3.1).
 
 ## Window made immovable & unresizable — 2026-12-12
 
@@ -186,37 +271,44 @@ throughput test ever disagrees). Also silenced the dev-only
 
 ## Next steps
 
-1. **Manual testing of M1 (plan §7).** Everything below needs a human at the
-keyboard; nothing is blocked on code. No app instance is running. For a
-self-contained run use `target\release\flexclaude-terminal.exe` (or the NSIS
-installer); for development use `npm run dev` (remember the
-`custom-protocol` pitfall — never judge the app by the debug exe alone).
+1. **M2 is accepted — start M3** (plan §7): Quake hardening and lifecycle.
+   (The M2 evidence record is the "M2: IPC completeness" section above; the
+   M1 one follows below.)
+2. Then M4 (perf + platform parity) – M6 (cutover) as in plan §7.
 
-Criteria 7 and 10 are already covered by unit tests
-(`config::tests::rename_overwrites_an_existing_file`,
-`pty::session::tests::clone_killer_kill_succeeds_and_terminates_the_child`),
-and criterion 1's geometry was confirmed programmatically (window visible at
-2560×720, frameless, no console). What is left is all observational:
+### M1 acceptance evidence (2026-12-12)
 
-1. Criteria 1–5, 8, 9, 11 of plan §7 — window look (no white flash, no
-   taskbar entry), echo/ANSI, resize refit, `exit` closes the tab, no orphan
-   `cmd.exe`/`OpenConsole.exe`/`conhost.exe` on the *graceful* path, four
-   shells across 20 opens, `start /b ping -t localhost`, dragging with the top
-   bar shown and hidden.
-2. Then M2–M6 as in plan §7.
+- **Manual pass (user): all observational criteria green** — window look,
+  echo/ANSI, resize refit, `exit` closes the tab, no orphans on the graceful
+  path, four shells across 20 opens, `start /b ping -t localhost`. Criterion
+  11 (dragging) is obsolete: the window is immovable by user decision.
+  Criteria 7 and 10 were already covered by unit tests.
+- **tauri-pilot contract checks** against a live `npm run dev`: `ping`
+  (0.8.2 both sides), `state` (2560×720, `readyState: complete`),
+  `logs --level error` (empty), `eval` (0 `data-tauri-drag-region`, one
+  `.xterm`), and the wire contract: `get_available_shells` →
+  `{success:true, shells:[cmd, powershell, wps, wsl]}` as an ordered array
+  with full `ShellDef` fields; `window_control` unknown action →
+  `{success:false, error:"Unknown action"}`; `write_terminal` /
+  `resize_terminal` / `close_terminal` on a missing id →
+  `{success:false, error:"Terminal not found"}`. Screenshot: top bar with all
+  four shell buttons, Monaco editor rendering; the terminal canvas reads
+  black, the known WebGL-capture limitation.
+- **Not testable via pilot, deferred to M2**: `create_terminal` `existed:true`
+  (needs real `Channel`s, i.e. a renderer remount) and layout save/load
+  (renderer-local until M2).
 
 ### Git state
 
-Nothing from M1 is committed. `git status` shows `.gitignore`,
-`PORTING_PLAN.md` modified, `NEXT_SESSION_PROMPT.md` deleted, and `AGENTS.md`,
-`HANDOFF.md`, `PATCHES.md`, `index.html`, `package*.json`, `src/`, `src-tauri/`,
-`vite.config.js` untracked. Commits are left to the user (AGENTS.md).
-
-`NEXT_SESSION_PROMPT.md` was the first session's bootstrap prompt; it is fully
-superseded by `AGENTS.md` + `PORTING_PLAN.md` + this file, so its deletion
-looks intentional — but it is a tracked file and I did not make that change,
-so it is left as found. Restore it with
-`git checkout -- NEXT_SESSION_PROMPT.md` if you would rather keep it.
+The M2 work is **uncommitted** (commits are the user's, AGENTS.md): modified
+`HANDOFF.md`, `src/platform/electronAPICompat.js`, and in `src-tauri/src/`:
+`config.rs`, `lib.rs`, `commands/mod.rs`, `commands/terminal.rs`,
+`pty/manager.rs`, `pty/session.rs`; new file `commands/layout.rs`. HEAD is
+`6327150` (window immovability), which also carries the M1 acceptance record
+in this file's earlier drafts. Before M2, everything was committed and the
+tree was clean; `NEXT_SESSION_PROMPT.md` is gone, committed as a deletion —
+it was the first session's bootstrap prompt, fully superseded by
+`AGENTS.md` + `PORTING_PLAN.md` + this file.
 
 ## tauri-pilot (debug-only UI automation)
 
@@ -238,8 +330,28 @@ MCP server, for wiring into the agent harness).
 * Debug builds only. In release the plugin compiles to a no-op init (0.8.x);
   the permission stays in the capability file, harmlessly.
 * Terminal *content* is ConPTY, not DOM: `snapshot`/`eval` see the xterm DOM,
-  but synthetic keystrokes (`press`) are not a reliable way to type into the
-  shell. PTY behaviour still needs the timed-harness tests from M1.
+  but the buffer itself is canvas-rendered. To verify a shell end-to-end,
+  type a command with a filesystem side effect (e.g.
+  `echo hi>C:\Users\chm2\m2.txt`) and check the file — done in M2, works.
+* **`press` and uppercase: a known enigo 0.6.1 trap.** A bare `press "X"`
+  (or any shifted character: `>`, `:`, uppercase) is silently dropped:
+  enigo's Windows `Key::Unicode` path (`keycodes.rs`, `TryFrom<Key> for
+  VIRTUAL_KEY`) passes `VkKeyScanExW`'s raw `SHORT` through as the virtual
+  key — but the high byte holds the shift state, so shifted characters get
+  an invalid VK, Chrome reports `key="Unidentified"`, and nothing is typed.
+  Unshifted characters (`a`, `\`, `-`, digits, `enter`, `space`, `ctrl+t`)
+  are fine. **Workaround: `press "shift+x"`** — the lowercase base key maps
+  to the correct VK and the held Shift yields the character. With this,
+  `press` reliably drives Monaco, fortune-sheet's cell input and xterm
+  (verified in M2).
+* FlexLayout's tab drag is **mouse-event based** (`DragDrop.ts`: mousedown →
+  document mousemove/mouseup, not HTML5 DnD), and pilot's `drag` emits both
+  families — verified: it reorders tabs for real. A bare synthetic
+  `MouseEvent('click')` via `eval` does *not* switch FlexLayout tabs; use
+  pilot's `click` (full pointer/mouse sequence).
+* Commands whose envelope contains an `error` key (`{success:false, error}`)
+  print as "✗ unknown error" in the CLI's text mode — the key collides with
+  the RPC-error shape. Use `ipc --json` for the raw response.
 * `cargo check` and `cargo test` (4 tests) pass with the wiring in place.
   Runtime smoke-tested against a live `npm run dev` instance (twice): `ping`
   connects (CLI + plugin both 0.8.2), `state` reports the window, `ipc
@@ -262,15 +374,20 @@ anyway, which is the R4 mitigation working as designed.
   drag region any more — the window is immovable by design (see "Window made
   immovable & unresizable" above).
 * `pwsh`, `powershell` and `wsl` have never been run under this code.
-* M1 does not persist the layout, so every start shows the default tab.
+* Minimizing the window persists the *minimized* rect (`-32000,-32000,
+  160×28`) as `bounds`: `bounds::save` guards only `is_maximized`, and tao
+  reports the minimized rect through `Moved`/`Resized`. Harmless in practice —
+  `resolve` rejects a rect whose centre is off-screen and falls back to the
+  defaults — and it is parity with the Electron source, which guards only
+  `isMaximized` too (`main.js:131-141`). An `is_minimized()` guard would be a
+  one-liner if it ever bothers anyone.
+* The in-flight spawn race (create for an id whose spawn is still starting)
+  is **fixed** in M2: shared `SinksHolder` + `Reserve::Starting` swap, with a
+  regression test. See "M2: IPC completeness" above.
 * `npm run dev` prints a wall of Dart Sass `global-builtin` deprecation
   warnings from the copied SCSS (`scale_color`/`scale` in
   `src/scss/colors.module.scss`). Cosmetic, inherited from the Electron app,
   and not worth touching until a milestone that owns the styles.
-* If `create_terminal` is called for an id whose spawn is still in flight, the
-  new Channels are dropped and the remounted component gets no output. It
-  cannot happen in M1 (one fixed default tab, no layout reload), but tab
-  dragging in M2 can produce it — revisit then.
 
 ## Decisions taken since the plan was written
 

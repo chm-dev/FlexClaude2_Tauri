@@ -8,18 +8,38 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use super::session::Terminal;
+use super::session::{Sinks, Terminal};
+
+/// Shared sink holder: the Channels a terminal pushes into. Created by the
+/// `create_terminal` that spawns, and reachable from the `Starting` slot so a
+/// recreate that arrives mid-spawn can swap in its own Channels instead of
+/// having them dropped (plan §3.3.1, HANDOFF "Known rough edges").
+pub type SinksHolder = Arc<Mutex<Option<Sinks>>>;
 
 enum Slot {
     /// Reserved by a `create_terminal` that has not finished spawning.
     Starting {
         generation: u64,
         close_on_start: AtomicBool,
+        /// The same holder the in-flight `session::spawn` writes through.
+        sinks: SinksHolder,
     },
     Ready {
         generation: u64,
         terminal: Arc<Terminal>,
     },
+}
+
+/// Result of [`Manager::reserve`].
+pub enum Reserve {
+    /// The slot was created; the caller must spawn and `install`.
+    Reserved,
+    /// A live terminal already owns the id; the caller swaps its sinks and
+    /// must not spawn (`main.js:222-225`).
+    Ready(Arc<Terminal>),
+    /// A spawn is in flight; the caller swaps the sinks in the returned
+    /// holder so the finished terminal streams to the new Channels.
+    Starting(SinksHolder),
 }
 
 /// Cheap to clone (an `Arc`); the waiter thread holds a copy so it can remove
@@ -50,22 +70,30 @@ impl Manager {
         self.inner.generation.fetch_add(1, Ordering::SeqCst) + 1
     }
 
-    /// Reserves `id`. Returns `false` if a terminal (or a spawn) already owns
-    /// it — the caller must then swap sinks instead of spawning again, which is
-    /// what makes tab moves survivable (`main.js:222-225`).
-    pub fn reserve(&self, id: &str, generation: u64) -> bool {
+    /// Reserves `id`, recording `sinks` so a concurrent recreate can reach the
+    /// in-flight spawn's Channels.
+    ///
+    /// Returns [`Reserve::Reserved`] when the slot was created (the caller must
+    /// spawn and `install`), or tells the caller an id is already owned so it
+    /// can swap sinks instead of spawning again — which is what makes tab
+    /// moves survivable (`main.js:222-225`, plan §3.3).
+    pub fn reserve(&self, id: &str, generation: u64, sinks: SinksHolder) -> Reserve {
         let mut slots = self.inner.slots.lock().unwrap();
-        if slots.contains_key(id) {
-            return false;
+        match slots.get(id) {
+            Some(Slot::Ready { terminal, .. }) => Reserve::Ready(Arc::clone(terminal)),
+            Some(Slot::Starting { sinks, .. }) => Reserve::Starting(Arc::clone(sinks)),
+            None => {
+                slots.insert(
+                    id.to_owned(),
+                    Slot::Starting {
+                        generation,
+                        close_on_start: AtomicBool::new(false),
+                        sinks,
+                    },
+                );
+                Reserve::Reserved
+            }
         }
-        slots.insert(
-            id.to_owned(),
-            Slot::Starting {
-                generation,
-                close_on_start: AtomicBool::new(false),
-            },
-        );
-        true
     }
 
     pub fn ready(&self, id: &str) -> Option<Arc<Terminal>> {

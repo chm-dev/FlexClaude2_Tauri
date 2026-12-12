@@ -11,12 +11,15 @@
 //! event. Opening a ConPTY is tens of milliseconds; the webview's JS thread is
 //! unaffected either way.
 
+use std::sync::{Arc, Mutex};
+
 use serde_json::{json, Value};
 use tauri::ipc::Channel;
 use tauri::State;
 use portable_pty::PtySize;
 
 use super::{err, ok};
+use crate::pty::manager::{Reserve, SinksHolder};
 use crate::pty::session::{self, ExitEvent, Sinks};
 use crate::shells;
 use crate::state::AppState;
@@ -33,19 +36,33 @@ pub fn create_terminal(
     on_data: Channel<String>,
     on_exit: Channel<ExitEvent>,
 ) -> Value {
-    let sinks = Sinks {
+    // The Channels live in a shared holder from the start, so a recreate that
+    // lands while this spawn is still in flight can swap them in instead of
+    // having them dropped (plan §3.3.1, HANDOFF "Known rough edges").
+    let holder: SinksHolder = Arc::new(Mutex::new(Some(Sinks {
         data: on_data,
         exit: on_exit,
-    };
+    })));
 
     let generation = state.terminals.next_generation();
-    if !state.terminals.reserve(&terminal_id, generation) {
+    match state.terminals.reserve(&terminal_id, generation, Arc::clone(&holder)) {
+        Reserve::Reserved => {}
         // Already exists: repoint it at the new Channels and do not spawn
         // again (`main.js:222-225`).
-        if let Some(terminal) = state.terminals.ready(&terminal_id) {
-            terminal.set_sinks(sinks);
+        Reserve::Ready(terminal) => {
+            if let Some(sinks) = holder.lock().unwrap().take() {
+                terminal.set_sinks(sinks);
+            }
+            return ok(&[("existed", json!(true))]);
         }
-        return ok(&[("existed", json!(true))]);
+        // A spawn for this id is in flight: hand it the new Channels so the
+        // finished terminal streams to the remounted component.
+        Reserve::Starting(in_flight) => {
+            if let Some(sinks) = holder.lock().unwrap().take() {
+                *in_flight.lock().unwrap() = Some(sinks);
+            }
+            return ok(&[("existed", json!(true))]);
+        }
     }
 
     let Some(shell) = shells::get(shell_id.as_deref()) else {
@@ -64,7 +81,7 @@ pub fn create_terminal(
         terminal_id.clone(),
         generation,
         &shell,
-        sinks,
+        holder,
         initial,
         state.terminals.clone(),
     ) {

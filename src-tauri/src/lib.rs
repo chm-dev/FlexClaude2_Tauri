@@ -127,6 +127,8 @@ pub fn run() {
             commands::terminal::resize_terminal,
             commands::terminal::close_terminal,
             commands::shells::get_available_shells,
+            commands::layout::save_layout,
+            commands::layout::load_layout,
             commands::window::window_control,
         ]);
 

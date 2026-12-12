@@ -118,7 +118,10 @@ pub fn spawn(
     id: String,
     generation: u64,
     shell: &ShellDef,
-    sinks: Sinks,
+    // Shared sink holder — the same `Arc` the manager's `Starting` slot holds,
+    // so a recreate landing mid-spawn swaps the Channels and the coalescer
+    // below picks them up on its next flush (plan §3.3.1).
+    sinks: super::manager::SinksHolder,
     initial: PtySize,
     manager: Manager,
 ) -> Result<Arc<Terminal>, String> {
@@ -168,7 +171,8 @@ pub fn spawn(
     let (chunk_tx, chunk_rx) = sync_channel::<Vec<u8>>(64);
     let exit_code: Arc<Mutex<Option<i32>>> = Arc::new(Mutex::new(None));
     let closing = Arc::new(AtomicBool::new(false));
-    let sinks: Arc<Mutex<Option<Sinks>>> = Arc::new(Mutex::new(Some(sinks)));
+    // `sinks` is the caller's shared holder, used as-is: a mid-spawn swap by a
+    // recreate is visible to the coalescer without any further plumbing.
 
     // ── owner: the only thread that touches the master and the writer ──────
     {
@@ -338,6 +342,8 @@ fn emit_exit(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pty::manager::{Reserve, SinksHolder};
+    use tauri::ipc::InvokeResponseBody;
     use std::time::{Duration, Instant};
 
     fn size() -> PtySize {
@@ -444,6 +450,116 @@ mod tests {
             "no output from `echo hello`: {events:?}"
         );
         let _ = child.wait();
+    }
+
+    /// Plan §3.3.1 regression: a recreate that lands while a spawn is in
+    /// flight must hand the finished terminal the *new* Channels. Before the
+    /// shared `SinksHolder` existed, the second `create_terminal` saw a
+    /// `Starting` slot, found no `Ready` terminal, and silently dropped its
+    /// Channels — the remounted component (e.g. after a tab drag) would show
+    /// a blank terminal forever.
+    #[test]
+    fn sinks_swapped_mid_spawn_are_what_the_terminal_streams_to() {
+        use std::sync::mpsc;
+
+        let (tx_a, rx_a) = mpsc::channel::<InvokeResponseBody>();
+        let (tx_b, rx_b) = mpsc::channel::<InvokeResponseBody>();
+        let sinks_a = Sinks {
+            data: Channel::new(move |body| {
+                let _ = tx_a.send(body);
+                Ok(())
+            }),
+            exit: Channel::new(|_| Ok(())),
+        };
+        let sinks_b = Sinks {
+            data: Channel::new(move |body| {
+                let _ = tx_b.send(body);
+                Ok(())
+            }),
+            exit: Channel::new(|_| Ok(())),
+        };
+
+        let manager = Manager::new();
+        let generation = manager.next_generation();
+        let holder: SinksHolder = Arc::new(Mutex::new(Some(sinks_a)));
+        assert!(matches!(
+            manager.reserve("race-test", generation, Arc::clone(&holder)),
+            Reserve::Reserved
+        ));
+
+        // A shell that stays silent for ~2 s (ping's output suppressed) and
+        // then prints, so the swap below lands long before the first byte.
+        let shell = ShellDef {
+            id: "cmd".to_owned(),
+            name: "Command Prompt".to_owned(),
+            executable: "cmd.exe".to_owned(),
+            args: vec![
+                "/c".to_owned(),
+                "ping -n 3 127.0.0.1 >nul & echo RACED".to_owned(),
+            ],
+            cwd: String::new(),
+            env: Default::default(),
+            icon: "cmd".to_owned(),
+        };
+        let terminal = spawn(
+            "race-test".to_owned(),
+            generation,
+            &shell,
+            Arc::clone(&holder),
+            size(),
+            manager.clone(),
+        )
+        .expect("spawn");
+
+        // The remounted component (tab drag) swaps its Channels in while the
+        // first one is still "mounted".
+        *holder.lock().unwrap() = Some(sinks_b);
+        assert!(
+            manager.install("race-test", generation, terminal).is_none(),
+            "the swapped-in terminal must install cleanly"
+        );
+
+        // The marker must arrive on the new channel ...
+        let decoded = |json: &str| -> String {
+            let encoded = json.trim_matches('"');
+            BASE64_STANDARD
+                .decode(encoded)
+                .map(|b| String::from_utf8_lossy(&b).into_owned())
+                .unwrap_or_default()
+        };
+        let deadline = Instant::now() + Duration::from_secs(15);
+        let mut got_raced = false;
+        while Instant::now() < deadline && !got_raced {
+            match rx_b.recv_timeout(Duration::from_millis(250)) {
+                Ok(InvokeResponseBody::Json(json)) => {
+                    if decoded(&json).contains("RACED") {
+                        got_raced = true;
+                    }
+                }
+                Ok(_) => {}
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(_) => break,
+            }
+        }
+        assert!(
+            got_raced,
+            "the remounted channel never received the terminal output"
+        );
+
+        // ... and never on the superseded one. The old channel may legitimately
+        // carry startup noise (`cmd.exe` autoruns Clink on this machine), so we
+        // only assert the marker is absent — a broken swap would send RACED to
+        // A or drop it entirely.
+        let mut a_saw_marker = false;
+        while let Ok(InvokeResponseBody::Json(json)) = rx_a.try_recv() {
+            if decoded(&json).contains("RACED") {
+                a_saw_marker = true;
+            }
+        }
+        assert!(
+            !a_saw_marker,
+            "the superseded channel received the terminal output"
+        );
     }
 
     /// The renderer decodes every data message as base64

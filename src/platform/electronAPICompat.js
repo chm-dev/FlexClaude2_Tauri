@@ -49,11 +49,13 @@ window.electronAPI = {
   removeAllListeners(channel) { listeners[channel]?.clear(); },
   windowControl: (action) => invoke('window_control', { action }),
 
-  // M2 — not ported yet. Resolving rather than invoking keeps `App.jsx`'s
-  // un-caught `saveLayout` calls from turning into unhandled rejections, and
-  // an empty `loadLayout` makes App fall through to its default layout.
-  // Contract when M2 lands: `layoutJson` is a JSON *object*, and a missing
-  // stored layout means the key is simply absent from the result.
-  saveLayout: () => Promise.resolve({ success: true }),
-  loadLayout: () => Promise.resolve({ success: true }),
+  // Layout persistence (plan §3.1 rows 6-7). The layout is a JSON *object*:
+  // `App.jsx` passes `model.toJson()` straight through and Rust stores it
+  // verbatim under the Electron `layout` key, debouncing the disk write.
+  // Commands never reject, so `App.jsx`'s un-caught `saveLayout` calls stay
+  // safe. `loadLayout` resolves to `{success:true}` with **no** `layoutJson`
+  // key when nothing is stored — that absence is what drives App's
+  // default-layout fallback (App.jsx:93).
+  saveLayout: (layoutJson) => invoke('save_layout', { layoutJson }),
+  loadLayout: () => invoke('load_layout'),
 };
