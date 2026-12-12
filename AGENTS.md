@@ -4,15 +4,17 @@ Port of the Electron app **flexclaude-terminal** (`C:\dev\AI\FlexClaude2`) to **
 
 ## Workflow
 
-1. **Read `HANDOFF.md` first.** It holds the current state, progress and next steps.
-2. **Update `HANDOFF.md`** when you finish a step and before ending a session.
-3. Keep this file for information that stays true across sessions. Progress and status do not belong here.
+1. **Read `HANDOFF.md` first.** Small by design (keep it under 100–120 lines): current state, next steps, known edges — only what the next session needs. It is forward-looking, not an archive.
+2. **Log progress in `PROGRESS.md`** — the big chronological record (newest first): evidence, implementation mechanics, verified records, findings. This is the only place history is written. Sessions read it only when they need the why or the proof.
+3. **Update both when you finish a step**, before ending a session: write the detail of what was done into `PROGRESS.md`, then rewrite `HANDOFF.md` to reflect the new current state and next steps. Superseded or redundant information is simply removed from HANDOFF — PROGRESS.md already holds the history, so nothing has to be carried over.
+4. Keep this file for information that stays true across sessions. Progress and status do not belong here.
 
 ## Documents
 
 | File | Use |
 |---|---|
-| `HANDOFF.md` | Current state and next steps |
+| `HANDOFF.md` | Small: current state + next steps only. Keep ≤ ~120 lines |
+| `PROGRESS.md` | Full chronological log — evidence, mechanics, findings. Read on demand |
 | `PORTING_PLAN.md` | **The plan. Follow it.** Design: §2, §3; milestones: §7; risks: §8; layout: §9 |
 
 
@@ -98,9 +100,11 @@ to a no-op.
   `existed:true`) with no clicking. e.g. `tauri-pilot ipc get_available_shells`.
 - **MCP**: `tauri-pilot mcp` serves the same tools over stdio (namespaced `pilot.*`)
   for agents with native MCP support.
-- **Limitation**: terminal *content* is ConPTY, not DOM. `snapshot`/`eval` see the
-  xterm DOM, but synthetic keystrokes (`press`) are not a reliable way to type into
-  the shell — PTY behaviour still needs the timed-harness tests.
+- **Limitation**: terminal *content* is ConPTY, not DOM — `snapshot`/`eval` see
+  the xterm DOM, not the buffer. Verify a shell end-to-end by typing a command
+  with a filesystem side effect (`echo hi>...`) and checking the file.
+  `press` drops standalone shifted characters (enigo 0.6.1 bug): use
+  `press "shift+x"` for `X`; unshifted keys and combos are fine.
 - Full command reference: `tauri-pilot --help` or the
   [README](https://github.com/mpiton/tauri-pilot).
 
