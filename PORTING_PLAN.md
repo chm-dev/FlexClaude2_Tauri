@@ -252,6 +252,8 @@ on Alt+`: if !visible -> show() + focus(); else if focused -> hide() + flush con
   ported; the toggle is a plain `hide()` / `show()`. This also removes the need
   for the `AtomicBool` animation guard originally proposed here — there is no
   frame loop to race — and the 250 ms `toggleTimeout` debounce goes with it.
+  *Deferred, not abandoned* (user, 2026-12-12): a slide animation is a
+  post-cutover backlog item — §7 "After M6".
 * **Alt+Shift+` (reset to full-width/half-height) is dropped from scope.**
 
 The `WindowEvent::Resized` / `Moved` row below no longer needs an "not
@@ -619,6 +621,22 @@ Pass criteria:
 2. Delete `src/main.js`, `src/preload.js`, `src/globalShortcuts.js`, `src/toggleAnimation.js`, `src/windowUtils.js`, `src/shellConfig.js`, remove `electron`, `electron-builder`, `ws`, `@lydell/node-pty`, `electron-store`, `concurrently`, `wait-on` from `package.json`.
 3. Keep `TestDragButton.jsx` deletion as a separate, clearly-labelled commit (it is unreferenced).
 
+### After M6 — deferred features (post-cutover backlog)
+
+Not milestones: additive, post-parity work deferred by user decision. What is
+actually scheduled next lives in `HANDOFF.md` "Next steps".
+
+1. **Quake toggle slide animation** (deferred 2026-12-12; the original cut on
+   2026-12-10, §2.4). The Electron app slides the window in/out over ~150 ms
+   (`src/toggleAnimation.js`, 9 frames); the Tauri app does a plain
+   `hide()`/`show()`. The later version would animate the window rect in Rust
+   (tao `set_outer_position`/`set_inner_size` per frame, or a short timer
+   chain) — no renderer involvement, and *not* a port of `toggleAnimation.js`
+   (M6 deletes that file). Consequences to re-open when implementing: an
+   `animating` flag of the kind §2.2 removed, so `Resized`/`Moved` bounds
+   saves don't fire a write storm during the animation; and the 250 ms
+   `toggleTimeout` debounce that went with it.
+
 ---
 
 ## 8. Risks and mitigations
@@ -800,6 +818,7 @@ Non-blocking nits also corrected in the plan but not counted above: the repo's o
 | D18 | `ws` dependency | delete at cutover | unused in `src/` | High |
 | D19 | Error convention | always `Ok(envelope)`, never `Err` | `saveLayout` call sites have no `.catch()` (`App.jsx:409,446,483,535`) | High |
 | D20 | Windows child reaping | close ConPTY + `killer.kill()`; Job Object only if grandchildren survive | tested for the direct shell (§2.6); grandchildren untested | Medium |
+| D21 | Toggle slide animation | deferred to post-cutover backlog (§7 "After M6"); port stays plain `hide()`/`show()` | user decisions 2026-12-10 (cut) and 2026-12-12 (deferred, not abandoned) | High |
 
 ---
 

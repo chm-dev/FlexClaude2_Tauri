@@ -21,6 +21,3 @@ desktop.ini
 .DS_Store
 .vscode/
 .idea/
-
-# System-repair backups (not project code — kept locally only)
-_orphan_backup/

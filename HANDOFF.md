@@ -74,27 +74,6 @@ self-contained builds (`npm run build`) were verified by the user.
 * Terminal scrollback does not survive restarts (same as Electron) — that is
   Next step 1.
 * `npm run dev` prints Dart Sass deprecation warnings. Cosmetic, inherited.
-* The in-flight spawn race is fixed (M2 `SinksHolder`, regression test).
-
-## Decisions (full versions in PROGRESS.md)
-
-User: quake toggle has no slide animation; Alt+Shift+` dropped; opaque window
-(no acrylic/Mica); Alt+Space system menu stays working; terminal scrollback
-persists via localStorage, alive-terminals only, with marker line.
-Implementation (mine): `create_terminal` synchronous; window built in setup.
-
-## Testing notes
-
-* `tauri-pilot` drives debug builds (`npm run dev` + a second shell). Traps:
-  `press "X"` is silently dropped — use `press "shift+x"` (enigo 0.6.1 bug);
-  `ipc --json` for raw envelopes (text mode mangles `error` keys); pilot
-  `click`/`drag` dispatch the full pointer sequence (eval-synthetic clicks do
-  not switch FlexLayout tabs); FlexLayout drag is mouse-event based.
-* Terminal content is ConPTY, not DOM: verify a shell end-to-end by typing a
-  command with a filesystem side effect (`echo hi>...`) and checking the file.
-* The user's Electron app may hold the global ``Alt+` `` hotkey — quit it
-  before testing the toggle.
-* `npm run dev` needs `%USERPROFILE%\.cargo\bin` on `PATH`.
 
 ## Git state
 

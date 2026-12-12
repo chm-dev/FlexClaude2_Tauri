@@ -14,22 +14,14 @@ Port of the Electron app **flexclaude-terminal** (`C:\dev\AI\FlexClaude2`) to **
 | File | Use |
 |---|---|
 | `HANDOFF.md` | Small: current state + next steps only. Keep ≤ ~120 lines |
-| `PROGRESS.md` | Full chronological log — evidence, mechanics, findings. Read on demand |
-| `PORTING_PLAN.md` | **The plan. Follow it.** Design: §2, §3; milestones: §7; risks: §8; layout: §9 |
-
+| `PROGRESS.md` | Full chronological log — evidence, mechanics, findings, decision records. Read on demand |
+| `PORTING_PLAN.md` | **The plan. Follow it.** Design: §2, §3; milestones: §7; risks: §8; layout: §9; decision log: §11 |
 
 ## Rules
 
 - Treat `C:\dev\AI\FlexClaude2` as **read-only**. Where a document disagrees with its source, the source wins.
 - The user's packaged Electron app (`FlexClaude Terminal.exe`) may be running, with its own `cmd.exe`/`conhost.exe` children. Stop only processes you started, by process id.
 - Do not commit: committing is left to the user.
-- `_orphan_backup\` holds system-repair backups: keep, never commit.
-
-## Decisions
-
-- Tauri v2; reuse the React renderer. IPC goes through a shim that recreates `window.electronAPI` (plan §3.2).
-- **Opaque window, no acrylic or Mica** (user decision). The Electron app's `acrylic: true` never did anything.
-- PTY: `portable-pty` 0.9.0, **vendored and patched** (below).
 
 ## Pitfalls
 
@@ -98,6 +90,12 @@ to a no-op.
 - **`ipc <command>` is the standout**: it calls a Tauri command directly, so you can
   verify the IPC contract (`{success,...}`, layout as an object, shell order,
   `existed:true`) with no clicking. e.g. `tauri-pilot ipc get_available_shells`.
+  Use `ipc --json` for raw output: the text mode renders a command's own
+  `error` key (`{success:false, error}`) as "✗ unknown error".
+- FlexLayout's tab drag is mouse-event based (`DragDrop.ts`), and pilot's
+  `drag` emits both the mouse and HTML5 DnD families — it reorders tabs for
+  real. A bare `MouseEvent('click')` via `eval` does *not* switch tabs; use
+  pilot's `click` (full pointer/mouse sequence).
 - **MCP**: `tauri-pilot mcp` serves the same tools over stdio (namespaced `pilot.*`)
   for agents with native MCP support.
 - **Limitation**: terminal *content* is ConPTY, not DOM — `snapshot`/`eval` see
@@ -119,3 +117,4 @@ to a no-op.
 - `cmd.exe` autoruns Clink here, so its startup output is noisy.
 - Run PTY test programs with a time limit and redirect output to a file; a hung one piped to `Out-String` shows nothing.
 - The user's existing Electron settings and layout are in `%APPDATA%\flexclaude-terminal\config.json`.
+- The user's packaged Electron app owns the global ``Alt+` `` hotkey while it runs, so the Tauri app logs a registration failure and the toggle does nothing there. Quit `FlexClaude Terminal.exe` before testing the quake toggle.
