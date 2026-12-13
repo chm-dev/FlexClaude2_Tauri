@@ -60,8 +60,12 @@ Port of the Electron app **flexclaude-terminal** (`C:\dev\AI\FlexClaude2`) to **
   embeds **no** frontend, and navigates to `build.devUrl` → blank window
   (`chrome-error://chromewebdata/`) when Vite is not running. Build shippable
   binaries with `npm run build` (`tauri build`) or
-  `cargo build --release --features custom-protocol`. Never hardcode the
-  feature in Cargo.toml — it would break `tauri dev`/HMR.
+  `cargo build --release --features tauri/custom-protocol` — the bare
+  `--features custom-protocol` fails ("the package does not contain this
+  feature"): the feature lives on the `tauri` package, and cargo only
+  accepts `package/feature` syntax for direct dependencies (verified
+  2026-12-13). Never hardcode the feature in Cargo.toml — it would break
+  `tauri dev`/HMR.
 
 ### Vite dev server
 

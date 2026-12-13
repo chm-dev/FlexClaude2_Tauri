@@ -7,89 +7,90 @@ or the proof. The plan, design and decision log live in `PORTING_PLAN.md`.
 
 ## Current state
 
-**Parity with the Electron app is dropped (user decision, D22).** The Tauri
-app carries new features/fixes and is the product going forward; focus is
-general performance and robustness. The five parity-enabled improvements are
-**complete and live-verified** (committed as `47501d6`):
+**The §7 "After M6" backlog is complete** (user instruction 2026-12-13: build
+all three deferred features without pausing). All live-verified;
+`cargo test` **34/34**; frontend builds clean. Uncommitted — committing is
+left to the user:
 
-1. **Renderer edits allowed** — debounced layout saves (250 ms trailing,
-   `pagehide`/unmount flush, structural saves immediate), event-driven
-   focus-manager re-traversal (1 s poll gone), `TestDragButton.jsx` deleted.
-2. **Replay buffer** (R12 closed) — per-terminal `ReplayBuf` (256 KiB) records
-   every flushed batch; `create_terminal` takes `since_ms` (persisted
-   scrollback time) and replays only the missed gap on reattach.
-3. **Job Object** (D20 reopened, adopted) — `job.rs`, `KILL_ON_JOB_CLOSE`,
-   every spawned child assigned; detached grandchildren now die with the app.
-4. **`is_minimized()` bounds guard** — minimizing never persists the
-   minimized rect.
-5. **M6 simplified** — no side-by-side parity soak.
+1. **Quake slide animation** (`window/quake.rs`, D21 superseded): 9 frames /
+   150 ms, 250 ms debounce, `animating` guard on bounds saves (D24),
+   `generation` supersede counter; slide + focus-only + plain paths all
+   observed live via `GetWindowRect` sampling; final bounds persisted.
+2. **Application preferences** (D23): `settings` key in `config.json`
+   (`settings.rs`, strict `apply_patch`, `normalize`); commands
+   `get_settings` / `save_settings` / `set_quake_shortcut` (register-new-first,
+   persists only on success); `SettingsModal.jsx` (Appearance / Shell /
+   Shortcuts, shortcut capture, conflict detection, reset); themes apply to
+   xterm live; gear button in TopBar; `Ctrl+,` opens settings.
+3. **Keyboard shortcuts**: global quake shortcut rebindable at runtime with
+   occupied-shortcut feedback; in-app bindings (Ctrl+Tab family, Ctrl+T,
+   Ctrl+F, Ctrl+,) rebindable via the same modal; `platform/shortcuts.js`
+   shared matcher; modal keyboard-isolated.
 
-`cargo test` **22/22**. Verified live this session: debounced save timing +
-persisted `config.json`; reload mid-stream with zero missing/duplicate ticks;
-detached `ping` killed by app `taskkill /F`; bounds untouched across minimize.
-Evidence: PROGRESS.md → "Parity dropped (D22): five improvements". Plan
-refreshed same day (D22 added; D2/D5/D20 revised; §2.3/§3/§4/§6/§7/§8/§9/§11
-and A14 updated). M3 is committed (`90d6286`); M1/M2 were complete and
-accepted before it.
+Plan updated same day: §2.4 note, §3.1 rows 9–11, §7 backlog marks, D21
+revised, **D23/D24 added**. Evidence and live-verification details:
+PROGRESS.md → "After-M6 backlog implemented".
 
 | Piece | State |
 |---|---|
-| Renderer (`src/`) | copied verbatim, then edited under D22: `App.jsx` (debounced saves), `TerminalComponent.jsx` (replay `sinceMs`), `useFocusManager.js` (event-driven), `platform/`; `TestDragButton.jsx` deleted; drag-region removal from earlier milestones |
-| `src/platform/electronAPICompat.js` | `window.electronAPI` over `invoke()`/`Channel`; all 8 commands incl. real `saveLayout`/`loadLayout`; `createTerminal` passes `sinceMs` |
-| `src-tauri` | `lib.rs`, `state.rs`, `commands/`, `pty/`, `shells.rs`, `config.rs`, `window/`, `log.rs`, new `job.rs`; `windows` 0.62 dep gained `Win32_System_JobObjects` |
-| Vendored PTY | `portable-pty` 0.9.0 + P1/P2, documented in `PATCHES.md` |
+| Renderer (`src/`) | D22 edits + new: `SettingsModal.jsx`, `useSettings.jsx`, `settings/themes.js`, `platform/shortcuts.js`; `App.jsx`, `TopBar.jsx`, `TerminalComponent.jsx`, `useFocusManager.js`, `main.jsx`, `app.scss`, `electronAPICompat.js` edited |
+| `src-tauri` | new `settings.rs`, `commands/settings.rs`; `quake.rs` rewritten (slide); `config.rs`, `state.rs`, `lib.rs`, `commands/mod.rs` extended |
+| Vendored PTY | unchanged: `portable-pty` 0.9.0 + P1/P2, `PATCHES.md` |
 
 ## Next steps
 
-- **M4 perf battery deferred (user decision 2026-12-13)** — do not block on
-  it; return when the app nears release. M3 B1/B2/B6 likewise deferred.
-- **M5 packaging**: release build (`npm run build` — `custom-protocol` is
-  required for embed, see AGENTS.md), icons, updater story if any.
-- **M6 cutover**: delete Electron remnants from `package.json`
-  (`electron`, `electron-builder`, `ws`, `@lydell/node-pty`,
-  `electron-store`, `concurrently`, `wait-on`) per plan §7.
+- **M6 cutover is the next task** (user decision 2026-12-13; plan §7).
+  Scope is now just six file deletions — everything else is already done:
+  1. `git rm` these (they reference only each other; the renderer imports
+     none of them — verified by repo-wide grep, `index.html` loads
+     `src/main.jsx`): `src/main.js`, `src/preload.js`,
+     `src/globalShortcuts.js`, `src/toggleAnimation.js`,
+     `src/windowUtils.js`, `src/shellConfig.js`.
+  2. `package.json` / `package-lock.json` are already Electron-free —
+     nothing to remove (verified 2026-12-13).
+  3. Do **not** touch `C:\dev\AI\FlexClaude2` (read-only rule; the user's
+     packaged Electron app stays independent).
+  4. Verify: `npm run build:react`, `npm run dev` (app + toggle + settings
+     still work), `cargo test` (34/34). Then log in PROGRESS.md.
+- **M5 packaging deferred in full** (user decision 2026-12-13) — icons,
+  installer, updater story all parked. The release binary already builds and
+  runs (`cargo build --release --features tauri/custom-protocol`,
+  smoke-tested 2026-12-13), so nothing blocks on it.
+- **M4 perf battery deferred** (user decision 2026-12-13) — return near
+  release. M3 B1/B2/B6 likewise deferred.
 
 ## Known rough edges, expected and not bugs
 
-* Top bar hidden by default (Ctrl+T shows it); the window is immovable by
-  design (mechanics in PROGRESS.md → "Window made immovable").
-* **A restored terminal's viewport is blank — by design.** The history is
-  above it; scroll up to reveal it.
-* A ` > ` fragment was seen below the prompt in restored PowerShell history;
-  the user reports all works — uninvestigated.
-* Shells verified end-to-end under Tauri: `cmd`, `pwsh`
-  (`shellId: "powershell"`) and `wps` (restored tab driven via IPC). `wsl`
-  has never been run under this code.
-* Debounced saves lose at most ~250 ms of content on an abrupt kill
-  (accepted; `pagehide`/unmount flush covers graceful exits). Focus-order
-  re-traversal is event-driven now; the old 1 s poll is gone.
+* **Settings gear lives in the TopBar, which is hidden by default** — with the
+  bar hidden, settings are reachable only via `Ctrl+,`. Deliberate for now;
+  revisit if users miss it.
+* Top bar hidden by default (Ctrl+T shows it); window immovable by design.
+* **A restored terminal's viewport is blank — by design** (history above).
+* Shells verified end-to-end: `cmd`, `pwsh` (`powershell`), `wps`. `wsl` never
+  run under this code.
+* Quake shortcut registration failure is fatal (modal + exit(1), D14/D22).
+  The user's packaged Electron app owns `` Alt+` `` while running — quit it
+  before testing the toggle.
+* Dev-loop hygiene: launch only via `npm run dev`; killing the app exits
+  `tauri dev` code 1 (expected). Vite transform-cache corruption symptom +
+  fix in PROGRESS.md.
+* `tauri-pilot ipc create_terminal` can't be driven from the CLI (Channel
+  arg); use restored-layout ids with `write_terminal`/`close_terminal`.
+* `press`/`type` need OS focus; when the window is hidden, fire the global
+  hotkey via `keybd_event` with correct scan codes (Alt=0x38, `` ` ``=0x29;
+  scan code 0 does **not** fire `RegisterHotKey`).
+* Debounced saves lose ≤ ~250 ms on abrupt kill (accepted).
 * `npm run dev` prints Dart Sass deprecation warnings. Cosmetic, inherited.
-* **Dev-loop hygiene**: launch the app only via `npm run dev` (`tauri dev`).
-  A shadow `vite` on port 5173 makes `tauri dev`'s own vite die
-  (`strictPort: true`) and aborts the loop. Killing the app exits `tauri dev`
-  (code 1) — expected; restart per test run.
-* If the app ever misbehaves in a way the source cannot explain (e.g. a
-  `ReferenceError` against a `TerminalComponent.jsx?t=…` URL in the logs),
-  restart the dev server: Vite's in-memory transform cache can hold a broken
-  intermediate transform from rapid successive edits while disk is clean.
-  Detail in PROGRESS.md → same-named section, pitfalls paragraph.
-* `tauri-pilot ipc create_terminal` cannot be driven from the CLI (it needs a
-  `Channel<String>` arg the CLI can't synthesize). Use restored-layout
-  terminal ids with `write_terminal` / `close_terminal`.
-* `pilot type`/`press` need OS window focus (blocked in this environment);
-  `pilot select` and `ipc` work without it — use those to drive the UI.
-* The debug app is currently **stopped** (killed by the Job Object test);
-  restart via background `npm run dev` when live testing is needed.
+* Debug app currently **stopped**; restart via background `npm run dev`.
 
 ## Git state
 
-HEAD `47501d6` (feat: drop Electron parity (D22) — replay buffer, job
-object, renderer improvements; M3 at `90d6286`, scrollback at `7e5e9df`,
-M1/M2 at `e434492`). Working tree clean. Committing is left to the user —
-ask before committing.
+HEAD `2d70d4a` (docs sync; `47501d6` = D22 improvements, `90d6286` = M3).
+Working tree **dirty** with the uncommitted After-M6 feature work + doc
+updates (list via `git status`). Committing is left to the user.
 
 ## Open questions
 
-* M5 packaging specifics (icons, release-channel story) — not yet discussed.
-* The plan has not had a start-to-finish consistency read since the D22
-  revisions.
+* Whether the settings gear should be reachable with the TopBar hidden.
+* The plan has not had a start-to-finish consistency read since D22.
+* M5 packaging specifics (icons, installer, updater) — parked with M5.

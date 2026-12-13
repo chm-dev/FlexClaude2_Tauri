@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value};
 
+use crate::settings::Settings;
+
 /// Coalesce to at most one write per interval (plan §2.5, M2 criterion 7).
 ///
 /// 260 ms rather than the plan's 250 ms because the criterion is exact:
@@ -26,6 +28,9 @@ const FILE_NAME: &str = "config.json";
 /// The layout key, exactly as the Electron file spells it (`main.js:304`,
 /// `main.js:317`; M2 criterion 3).
 const LAYOUT_KEY: &str = "layout";
+/// Application preferences (plan §7 backlog): theme, font, default shell,
+/// shortcut bindings — `settings.rs`.
+const SETTINGS_KEY: &str = "settings";
 const MIGRATION_MARKER: &str = "migratedFrom";
 /// The Electron app's own config directory (`%APPDATA%\flexclaude-terminal`).
 const ELECTRON_DIR: &str = "flexclaude-terminal";
@@ -58,6 +63,18 @@ struct Inner {
 pub struct Config {
     inner: Arc<Inner>,
     tx: mpsc::Sender<()>,
+}
+
+// Both fields are shared handles (`Arc` / `mpsc::Sender`), so cloning a
+// `Config` shares the document and the writer — the quake animation thread
+// needs one to flush bounds at the end of a hide slide.
+impl Clone for Config {
+    fn clone(&self) -> Self {
+        Self {
+            inner: Arc::clone(&self.inner),
+            tx: self.tx.clone(),
+        }
+    }
 }
 
 impl Config {
@@ -128,6 +145,29 @@ impl Config {
         {
             let mut doc = self.inner.doc.lock().unwrap();
             doc.insert(LAYOUT_KEY.to_owned(), layout);
+        }
+        self.mark_dirty();
+    }
+
+    /// The application preferences, with defaults for anything missing (plan
+    /// §7 backlog, D23). A corrupt `settings` value degrades to defaults
+    /// rather than breaking the app.
+    pub fn get_settings(&self) -> Settings {
+        let doc = self.inner.doc.lock().unwrap();
+        doc.get(SETTINGS_KEY)
+            .and_then(|v| serde_json::from_value::<Settings>(v.clone()).ok())
+            .map(Settings::normalize)
+            .unwrap_or_default()
+    }
+
+    /// Store the full settings document. Persisted through the same debounced
+    /// writer as `layout`/`bounds` — one atomic file, three keys.
+    pub fn set_settings(&self, settings: &Settings) {
+        {
+            let mut doc = self.inner.doc.lock().unwrap();
+            if let Ok(value) = serde_json::to_value(settings) {
+                doc.insert(SETTINGS_KEY.to_owned(), value);
+            }
         }
         self.mark_dirty();
     }
@@ -441,5 +481,57 @@ mod tests {
 
         // The key name on the wire is the Electron one.
         assert!(doc["bounds"].get("scaleFactor").is_some());
+    }
+
+    /// Settings live under their own key of the same opaque document
+    /// (D23): they round-trip through the atomic writer and never disturb
+    /// `layout`/`bounds`. A corrupt value degrades to defaults.
+    #[test]
+    fn settings_round_trip_and_leave_other_keys_alone() {
+        let dir = std::env::temp_dir().join(format!("fct-settings-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let config = Config::load(&dir);
+
+        // Fresh document: defaults.
+        let settings = config.get_settings();
+        assert_eq!(settings.font_size, 14);
+        assert_eq!(settings.quake_shortcut, "alt+`");
+
+        // Change one field, persist, re-read.
+        let mut patched = settings.clone();
+        patched.font_size = 18;
+        patched.default_shell = Some("powershell".to_owned());
+        config.set_settings(&patched);
+
+        let restored = config.get_settings();
+        assert_eq!(restored.font_size, 18);
+        assert_eq!(restored.default_shell.as_deref(), Some("powershell"));
+        assert_eq!(restored.theme, settings.theme);
+
+        // The debounced writer plus flush lands it on disk under `settings`.
+        config.flush();
+        let bytes = fs::read(dir.join(FILE_NAME)).unwrap();
+        let doc: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(doc[SETTINGS_KEY]["fontSize"], 18);
+
+        // A fresh load (app restart) sees the persisted settings.
+        let reopened = Config::load(&dir);
+        assert_eq!(reopened.get_settings().font_size, 18);
+
+        // A corrupt value degrades to defaults instead of breaking startup.
+        {
+            let mut doc = config.inner.doc.lock().unwrap();
+            doc.insert(
+                SETTINGS_KEY.to_owned(),
+                serde_json::json!({ "fontFamily": 42, "font_size": "big" }),
+            );
+        }
+        let degraded = config.get_settings();
+        assert_eq!(degraded.font_family, Settings::default().font_family);
+        assert_eq!(degraded.font_size, 14);
+
+        fs::remove_dir_all(&dir).ok();
     }
 }

@@ -7,6 +7,138 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-13 — After-M6 backlog implemented: quake slide, settings, shortcut rebinding (uncommitted)
+
+The three deferred features from PORTING_PLAN §7 "After M6" are implemented and
+live-verified on top of HEAD `2d70d4a` (uncommitted, per instruction).
+`cargo test` **34/34** (22 prior + 7 settings + 3 quake + 2 net). `vite
+build` clean; release binary built and smoke-tested same session (below).
+Design decisions recorded as **D23** (settings/preferences design) and **D24**
+(animating-guard for bounds saves) in PORTING_PLAN §11.
+
+**1. Quake toggle slide animation** (backlog #1; supersedes D21's deferral).
+
+- New `src-tauri/src/window/quake.rs`, Electron-parity with
+  `C:\dev\AI\FlexClaude2\src\toggleAnimation.js`: 150 ms at 60 fps →
+  `FRAMES = 9`, `FRAME_DELAY ≈ 16.67 ms`; `TOGGLE_DEBOUNCE_MS = 250`
+  (`toggle_due` uses saturating math so a backwards clock stays blocked).
+- `QuakeCtl { animating: AtomicBool, generation: AtomicU64,
+  last_toggle_ms: AtomicU64 }`. `toggle()`: debounce → visible+focused →
+  hide-slide (9 frames interpolating y up off-screen, then `hide()` +
+  flush); visible+unfocused → focus only, no animation; hidden → show-slide
+  (park at `monitor.position().y - height` above the screen, `show()` + focus,
+  per-frame `set_position` with floor-linear interpolation; final bounds
+  persisted after `animating` clears). Maximized or no monitor → plain
+  show/hide fallback.
+- `generation` lets a superseded slide thread exit without touching
+  `animating` (only the newest thread owns the flag).
+- **D24**: the `run()` loop's `Resized`/`Moved` bounds saves are gated on
+  `!quake.animating` — the slide no longer writes a bounds storm to
+  config.json; the show path persists the final rect once, explicitly.
+- `quake::register(app, &shortcut)` in `setup()`; registration failure stays
+  fatal (startup modal + `exit(1)`, D14/D22). `AppState` gained
+  `quake: Arc<QuakeCtl>` and `registered_shortcut: Mutex<String>`.
+- Live verification (app window focused, `` Alt+` `` via pilot `press`):
+  hide slide sampled with `GetWindowRect` — top 0 → −240 → −400 → −560 →
+  −720, then `IsWindowVisible` false; a tap from hidden produced the show
+  slide — top −480 → −320 → −240 → −80 → 0, settling at (0,0)–(2560,720);
+  a tap while visible-but-unfocused changed no rect (focus-only path);
+  config.json `bounds` equal the final rect after the slides.
+  Pilot note: `press` needs OS focus, impossible while hidden, so the
+  hidden-state taps were sent with `keybd_event` (VK 0x12/0xC0 with scan
+  codes 0x38/0x29 — **scan code 0 does not fire `RegisterHotKey`**; that
+  first attempt looked like a dead hotkey).
+- 3 unit tests (`slide_y` interpolation, debounce, due-calc).
+
+**2. Application preferences** (backlog #2; new work — Electron has none).
+
+- `src-tauri/src/settings.rs`: `Settings { schema_version, theme,
+  font_family, font_size, cursor_blink, default_shell, quake_shortcut,
+  shortcuts }` + `Shortcuts { toggle_top_bar = "ctrl+t", focus_next =
+  "ctrl+tab", focus_previous = "ctrl+shift+tab", terminal_search = "ctrl+f",
+  open_settings = "ctrl+," }` (camelCase on the wire). `normalize()` clamps
+  and repairs; `apply_patch()` is strict: unknown key → error;
+  `quakeShortcut`/`schemaVersion` rejected (the quake shortcut has its own
+  command); `fontSize` rounds and clamps to 8..=32; `defaultShell: null` →
+  None. 7 unit tests.
+- `config.rs`: the doc stays an opaque `serde_json::Map`; `settings` joins
+  `layout`/`bounds`/`migratedFrom` with `get_settings()`/`set_settings()`;
+  test asserts sibling keys survive a settings write.
+- `commands/settings.rs`: `get_settings`; `save_settings(patch)` —
+  object-only, `default_shell` validated against `shells::available()`;
+  `set_quake_shortcut(shortcut)` — **registers the new binding first**, so a
+  taken combination never leaves the app without a hotkey; old binding
+  unregistered after; state + config updated only on success; unchanged
+  shortcut is an early ok.
+- Renderer: `src/settings/themes.js` (four terminal themes — default, light,
+  high-contrast, solarized-dark — each with an ANSI palette);
+  `src/hooks/useSettings.jsx` (context provider: load on mount, optimistic
+  patch merge replaced by the server echo, never throws);
+  `src/components/SettingsModal.jsx` (Appearance / Shell / Shortcuts;
+  `ShortcutCapture` = click-to-capture, capture-phase window keydown, Esc
+  cancels; `CommittedInput` commits on blur/Enter; per-action conflict
+  detection via `conflictingBindings`; Reset to defaults); TopBar gear button;
+  `App.jsx` lazy-loads the modal and disables app-level key handling while it
+  is open; `TerminalComponent.jsx` applies theme/font-family/font-size/
+  cursor-blink **live** (`terminal.options.*`, `fit()` + `refresh()` on size
+  change) without recreating the terminal.
+- **D23**: themes apply to xterm only (UI chrome stays dark); bindings are
+  accelerator strings shared by the in-app matcher and the Rust plugin; the
+  modal commits immediately (steppers/select/checkbox) except free-text
+  fields (blur/Enter).
+- Live verification: `ipc get_settings` returns defaults; `save_settings`
+  echoes; unknown key → `unknown setting 'bogusKey'`; bad shell →
+  `unknown shell 'nope'`; `quakeShortcut` in a patch rejected; `fontSize` 99
+  → clamped to 32; valid shell persisted; config.json `settings` key written
+  with `layout`/`bounds`/`migratedFrom` untouched. UI: `` Ctrl+, `` opens the
+  modal (3 sections, 11 rows, screenshot reviewed); the theme select switched
+  xterm live (viewport `rgb(255,255,255)`, rows `rgb(30,30,30)`) and
+  persisted; Escape closes; all test values reset to defaults afterwards.
+
+**3. Keyboard navigation & shortcut settings** (backlog #3).
+
+- `src/platform/shortcuts.js`: `parseBinding`/`matchesBinding` (exact
+  modifier match; bare modifiers never match)/`eventToBinding`/
+  `bindingToLabel`/`conflictingBindings` — the same accelerator-string
+  vocabulary the Rust `Shortcut` parser accepts.
+- `useFocusManager(model, revision, {shortcuts, enabled})` rebinds
+  Ctrl+Tab/Ctrl+Shift+Tab; `App.jsx`'s top-bar/settings handler is
+  binding-driven and inert while the modal is open; `TerminalComponent`'s
+  Ctrl+F reads its binding from a ref (live rebind) and skips while
+  `.settings-overlay` is mounted.
+- Live verification of the global path: `` set_quake_shortcut ``
+  `ctrl+alt+k` → success + `app.log` `quake: rebinding 'alt+`' ->
+  'ctrl+alt+k'`; same value again → early ok; `'not a shortcut'` →
+  `{success:false}` with the old binding still live; back to `` alt+` `` →
+  success. In-app rebinds round-trip through `save_settings` (per-key merge,
+  unit-tested) and reach the UI through the settings context.
+- Modal keyboard isolation verified live: `` Ctrl+, `` opens, Escape closes,
+  and while open the app-level handlers early-return (no double-fire).
+
+**Production build + smoke test** (same session). `vite build` output in
+`build/` (frontendDist) contains the new chunks (`SettingsModal-*.js`,
+`themes-*.js`, updated `TopBar`/`TerminalComponent`/`index`). Release binary
+built with `cargo build --release --features tauri/custom-protocol` from
+`src-tauri/` → exit 0 (1 m 17 s; only our crate recompiled). The binary
+contains `get_settings`/`save_settings`/`set_quake_shortcut`/
+`quake: rebinding` (embedded frontend assets are compressed, so renderer
+strings are not greppable — the asset manifest is). Smoke test: the release
+exe starts, stays responsive, and shows the `FlexClaude Terminal` window
+(`MainWindowHandle` + `EnumWindows`, `IsWindowVisible` true) — the frontend
+is genuinely embedded, not a blank `chrome-error` window. Killed by PID
+afterwards. Two findings recorded:
+
+* **AGENTS.md's cargo command was wrong** — bare
+  `--features custom-protocol` fails ("the package does not contain this
+  feature"); the feature lives on the `tauri` package (`custom-protocol =
+  ["tauri-macros/custom-protocol"]`, tauri 2.13.0 Cargo.toml:77), so the
+  app must use `--features tauri/custom-protocol`. AGENTS.md corrected.
+* Release builds emit a pre-existing `cargo::unused_dependencies` warning
+  for `tauri-plugin-pilot` (debug-only plugin, no-op in release) — expected,
+  not new.
+
+---
+
 ## 2026-12-13 — Parity dropped (D22): five improvements, all live-verified (uncommitted)
 
 User decision: **the Tauri app carries new features/fixes over the Electron

@@ -1,9 +1,11 @@
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
 
 use crate::config::Config;
 use crate::job::Job;
 use crate::pty::Manager;
+use crate::window::quake::QuakeCtl;
 
 /// Owned by Tauri and shared by every command and by the run loop.
 pub struct AppState {
@@ -21,4 +23,11 @@ pub struct AppState {
     /// deep call sites (e.g. `pty::session`) can log without plumbing the
     /// Tauri app handle.
     pub log_dir: PathBuf,
+    /// Quake toggle state (slide-animation guard + 250 ms debounce), shared
+    /// with the animation threads (`window::quake`).
+    pub quake: Arc<QuakeCtl>,
+    /// The accelerator string currently registered with the global-shortcut
+    /// plugin, so `set_quake_shortcut` can unregister it before re-registering
+    /// (decision D23). Initialised from `settings.quakeShortcut` at startup.
+    pub registered_shortcut: Mutex<String>,
 }

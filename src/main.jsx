@@ -3,6 +3,7 @@ import './platform/dragDropGuard.js';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App.jsx';
+import { SettingsProvider } from './hooks/useSettings.jsx';
 
 // Suppress Monaco Editor web-worker fallback warnings – these are informational only;
 // main-thread fallback still provides full editor functionality.
@@ -30,5 +31,7 @@ console.warn = (...args) => {
 };
 
 ReactDOM.createRoot(document.getElementById('root')).render(
-  <App />
+  <SettingsProvider>
+    <App />
+  </SettingsProvider>
 );

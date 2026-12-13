@@ -256,11 +256,15 @@ on Alt+`: if !visible -> show() + focus(); else if focused -> hide() + flush con
   for the `AtomicBool` animation guard originally proposed here — there is no
   frame loop to race — and the 250 ms `toggleTimeout` debounce goes with it.
   *Deferred, not abandoned* (user, 2026-12-12): a slide animation is a
-  post-cutover backlog item — §7 "After M6".
+  post-cutover backlog item — §7 "After M6". **Implemented 2026-12-13**
+  (`window/quake.rs`, D21 superseded by D23-era work; evidence in PROGRESS.md):
+  the Rust slide re-introduces both things this cut removed — the `animating`
+  guard (D24: `Resized`/`Moved` bounds saves gated on `!animating`) and the
+  250 ms debounce.
 * **Alt+Shift+` (reset to full-width/half-height) is dropped from scope.**
 
-The `WindowEvent::Resized` / `Moved` row below no longer needs an "not
-animating" condition for the same reason.
+The `WindowEvent::Resized` / `Moved` row below regains an "not animating"
+condition (D24) now that the slide is implemented.
 
 Lifecycle:
 
@@ -343,6 +347,9 @@ All Rust command names are the snake_case form of the Electron channel; the JS s
 | 6 | `save-layout` | `App.jsx:409,446,483,535` | `save_layout` | `layoutJson: Value` | `{success:true}` / `{success:false,error}` |
 | 7 | `load-layout` | `App.jsx:92` | `load_layout` | – | `{success:true, layoutJson?: Value}` / `{success:false,error}` |
 | 8 | `window-control` | `TopBar.jsx:46-49` | `window_control` | `action: String` | `{success:true}` / `{success:false,error}` (unknown action → `{success:false,error:"Unknown action"}`) |
+| 9 | — (new, post-M6) | `SettingsModal.jsx`, `useSettings.jsx` | `get_settings` | – | `{success:true, settings}` / `{success:false,error}` |
+| 10 | — (new, post-M6) | `SettingsModal.jsx`, `useSettings.jsx` | `save_settings` | `patch: Value` (strict object; unknown keys error) | `{success:true, settings}` / `{success:false,error}` |
+| 11 | — (new, post-M6) | `SettingsModal.jsx` | `set_quake_shortcut` | `shortcut: String` | `{success:true, shortcut}` / `{success:false,error}` (old binding stays live on failure) |
 | E1 | event `terminal-data` (id, data) | `TerminalComponent.jsx:168` | `Channel<String>` `onData` | base64 of the PTY batch (§6.3) | shim decodes with `Uint8Array.fromBase64` |
 | E2 | event `terminal-exit` (id) | `TerminalComponent.jsx:169` | `Channel<ExitEvent>` `onExit` | `{exitCode?:i32}` | shim invokes callbacks with the id only |
 
@@ -617,7 +624,13 @@ Pass criteria (parked):
 
 ### M5 — Packaging
 
-Pass criteria:
+**Deferred in full (user decision 2026-12-13, after the After-M6 backlog
+completed): packaging is parked; M6 is the next task.** The release binary
+already builds and runs (`cargo build --release --features
+tauri/custom-protocol`, smoke-tested 2026-12-13); what remains is the
+installer/icon/updater story below.
+
+Pass criteria (parked):
 
 1. `tauri build` produces an NSIS installer with `productName` "FlexClaude Terminal", the same icon, and per-user install.
 2. Fresh Windows 11 VM without WebView2 → installer bootstraps/installs the runtime (choose `webviewInstallMode` deliberately; default is a silent bootstrapper download ⚠️).
@@ -633,15 +646,28 @@ features/fixes and is the product going forward.
 1. ~~Run both apps side by side for a week~~ — cut. Config import
    (`%APPDATA%\flexclaude-terminal\config.json` → Tauri dir) is kept as-is.
 2. Delete `src/main.js`, `src/preload.js`, `src/globalShortcuts.js`, `src/toggleAnimation.js`, `src/windowUtils.js`, `src/shellConfig.js`, remove `electron`, `electron-builder`, `ws`, `@lydell/node-pty`, `electron-store`, `concurrently`, `wait-on` from `package.json`.
+   **Status 2026-12-13: only the six file deletions remain.** `package.json`
+   and `package-lock.json` are already Electron-free (verified: no
+   electron/electron-builder/node-pty/electron-store/ws/concurrently/
+   wait-on entries); the six files reference only each other and nothing in
+   the renderer imports them (`index.html` loads `src/main.jsx`; repo-wide
+   grep clean). The Electron repo `C:\dev\AI\FlexClaude2` stays untouched
+   (read-only rule) — the user's packaged app keeps working independently.
+   After deletion: `npm run build:react` + `npm run dev` + `cargo test` as
+   the verification pass.
 3. ~~Keep `TestDragButton.jsx` deletion as a separate, clearly-labelled commit (it is unreferenced).~~ **Done 2026-12-13** — deleted with the parity-improvements batch (zero references; renderer edits are no longer forbidden).
 
 ### After M6 — deferred features (post-cutover backlog)
 
-Not milestones: additive, post-parity work deferred by user decision. What is
-actually scheduled next lives in `HANDOFF.md` "Next steps".
+Not milestones: additive, post-parity work deferred by user decision.
+**All three items were implemented and live-verified 2026-12-13** (uncommitted
+at the time of writing; evidence in PROGRESS.md, decisions D23/D24 in §11).
+The backlog is now empty; what is scheduled next lives in `HANDOFF.md`
+"Next steps".
 
-1. **Quake toggle slide animation** (deferred 2026-12-12; the original cut on
-   2026-12-10, §2.4). The Electron app slides the window in/out over ~150 ms
+1. **Quake toggle slide animation — implemented 2026-12-13** (evidence:
+   PROGRESS.md). (deferred 2026-12-12; the original cut on 2026-12-10, §2.4).
+   The Electron app slides the window in/out over ~150 ms
    (`src/toggleAnimation.js`, 9 frames); the Tauri app does a plain
    `hide()`/`show()`. The later version would animate the window rect in Rust
    (tao `set_outer_position`/`set_inner_size` per frame, or a short timer
@@ -650,7 +676,8 @@ actually scheduled next lives in `HANDOFF.md` "Next steps".
    `animating` flag of the kind §2.2 removed, so `Resized`/`Moved` bounds
    saves don't fire a write storm during the animation; and the 250 ms
    `toggleTimeout` debounce that went with it.
-2. **Application preferences** (user, 2026-12-13). A settings surface —
+2. **Application preferences — implemented 2026-12-13** (evidence:
+   PROGRESS.md; design = D23). (user, 2026-12-13). A settings surface —
    high-level, no design yet — for terminal/shell configs (default shell,
    shell args/profiles), fonts (family, size) and color themes, plus similar
    per-app settings. New work, not a port: the Electron app has no settings
@@ -658,7 +685,8 @@ actually scheduled next lives in `HANDOFF.md` "Next steps".
    Electron `config.json` keys must survive — M2.3), live-apply vs
    restart for font/theme changes, and interaction with the scrollback
    storage (`scrollback:<id>` entries are keyed per terminal id).
-3. **Keyboard navigation and shortcut settings** (user, 2026-12-13).
+3. **Keyboard navigation and shortcut settings — implemented 2026-12-13**
+   (evidence: PROGRESS.md; design = D23). (user, 2026-12-13).
    User-configurable global shortcuts (e.g. the quake toggle) and
    in-app keyboard navigation, with the settings UI living inside the
    preferences surface above. Re-open when designing: today's shortcuts are
@@ -847,8 +875,10 @@ Non-blocking nits also corrected in the plan but not counted above: the repo's o
 | D18 | `ws` dependency | delete at cutover | unused in `src/` | High |
 | D19 | Error convention | always `Ok(envelope)`, never `Err` | `saveLayout` call sites have no `.catch()` (`App.jsx:409,446,483,535`) | High |
 | D20 | Windows child reaping | close ConPTY + `killer.kill()`; Job Object only if grandchildren survive — **reopened and superseded by D22** | M3.7 + M1.9 crit 9 verified (R5): detached grandchildren survived, parity with Electron (C6), Job Object declined *for parity*. D22 drops parity; Job Object now implemented (`job.rs`) and verified live (detached `ping` dies on app `taskkill /F`) | High |
-| D21 | Toggle slide animation | deferred to post-cutover backlog (§7 "After M6"); port stays plain `hide()`/`show()` | user decisions 2026-12-10 (cut) and 2026-12-12 (deferred, not abandoned) | High |
+| D21 | Toggle slide animation | ~~deferred to post-cutover backlog~~ **superseded: implemented 2026-12-13** (`window/quake.rs`, 9 frames / 150 ms, 250 ms debounce, D24 guard) | user decisions 2026-12-10 (cut) and 2026-12-12 (deferred, not abandoned); implementation + live slide sampling in PROGRESS.md | High |
 | D22 | Parity with the Electron app | **Dropped (user decision 2026-12-13).** The Tauri app carries new features/fixes over the Electron one and is the product going forward. Focus: general performance and robustness. Consequences: (a) renderer edits allowed (D2 superseded) — debounce layout saves, event-driven focus-manager re-traversal, dead-code removal (`TestDragButton.jsx` deleted); (b) replay buffer for output produced during page reload (R12 rough edge closed); (c) Job Object reopens D20; (d) `is_minimized()` bounds guard; (e) M6 cutover simplified — no side-by-side parity soak; (f) M3 B1/B2/B6 and the M4 perf battery deferred (user decision, same day). Implemented and live-verified 2026-12-13; evidence in PROGRESS.md | High |
+| D23 | Settings / preferences design | **New surface, not a port (user, 2026-12-13).** `settings` key in `config.json` with `schema_version`; opaque doc otherwise untouched. Strict `apply_patch` (unknown keys error; `quakeShortcut`/`schemaVersion` rejected — the quake shortcut travels through `set_quake_shortcut`, so a taken combination never leaves the app without a hotkey and config never describes an inactive binding). Bindings are accelerator strings shared by the in-app matcher (`src/platform/shortcuts.js`) and the Rust plugin. Themes apply to **xterm only** (UI chrome stays dark); live-apply via `terminal.options.*` without recreating terminals; font family/size commit on blur/Enter, steppers/select/checkbox immediately. In-app binding conflicts are blocked with a message; the global quake shortcut may legitimately overlap in-app bindings. Modal keyboard-isolated (app handlers inert while open). Implemented + live-verified 2026-12-13; evidence in PROGRESS.md | High |
+| D24 | Bounds saves during the slide | **`animating` guard revived.** The slide thread owns `QuakeCtl::animating`; `Resized`/`Moved` handlers skip `bounds` writes while it is set, and the show path persists the final rect once after clearing it. `generation` lets superseded threads exit without touching the flag. Supersedes the §2.4 cut that removed both the guard and the 250 ms debounce. Implemented + live-verified 2026-12-13 (config `bounds` equal the post-slide rect; no write storm observed) | High |
 
 ---
 

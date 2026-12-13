@@ -62,4 +62,13 @@ window.electronAPI = {
   // default-layout fallback (App.jsx:93).
   saveLayout: (layoutJson) => invoke('save_layout', { layoutJson }),
   loadLayout: () => invoke('load_layout'),
+
+  // Application preferences (plan §7 backlog, D23). All three resolve to
+  // `{success:true, settings}` / `{success:true, shortcut}` or
+  // `{success:false, error}` and never reject. `saveSettings` takes a partial
+  // (camelCase) patch; `setQuakeShortcut` re-registers the global hotkey and
+  // only persists once the new binding is live.
+  getSettings: () => invoke('get_settings'),
+  saveSettings: (patch) => invoke('save_settings', { patch }),
+  setQuakeShortcut: (shortcut) => invoke('set_quake_shortcut', { shortcut }),
 };

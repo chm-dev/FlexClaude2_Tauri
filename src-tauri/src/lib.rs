@@ -3,34 +3,29 @@ mod config;
 mod job;
 mod log;
 mod pty;
+mod settings;
 mod shells;
 mod state;
 mod window;
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use tauri::{
     Manager, PhysicalPosition, PhysicalSize, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent,
     window::Color,
 };
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use crate::state::AppState;
 
-const WINDOW_LABEL: &str = "main";
-
-/// The quake toggle. `global-hotkey`'s accelerator parser maps a literal
-/// backtick to `Key::Backquote`, so this is the same combination the Electron
-/// app registers (`globalShortcuts.js:17`). Alt+Shift+` is deliberately absent
-/// — see `window/quake.rs`.
-const SHORTCUT_TOGGLE: &str = "alt+`";
+pub const WINDOW_LABEL: &str = "main";
 
 /// Modal alert for a fatal startup problem (user decision 2026-12-13): the
 /// global shortcut could not be registered, so the instance is closed before
 /// the window is ever rendered. Blocks until the user dismisses the dialog;
 /// the log path is shown so the detail is findable afterwards.
 #[cfg(windows)]
-fn show_startup_error(detail: &str, log_path: &std::path::Path) {
+fn show_startup_error(detail: &str, shortcut: &str, log_path: &std::path::Path) {
     use windows::Win32::UI::WindowsAndMessaging::{
         MessageBoxW, MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MB_TOPMOST,
     };
@@ -40,7 +35,7 @@ fn show_startup_error(detail: &str, log_path: &std::path::Path) {
     let text = format!(
         "FlexClaude Terminal could not start.\r\n\r\n\
          {detail}\r\n\r\n\
-         Another application is probably already using {SHORTCUT_TOGGLE}.\r\n\r\n\
+         Another application is probably already using {shortcut}.\r\n\r\n\
          Close the conflicting application and start FlexClaude Terminal again.\r\n\r\n\
          Details were written to:\r\n{log}"
     );
@@ -64,7 +59,7 @@ fn show_startup_error(detail: &str, log_path: &std::path::Path) {
 /// only. The project is Windows-only in practice (`main.rs` is
 /// `windows_subsystem = "windows"`); this keeps the crate portable-shaped.
 #[cfg(not(windows))]
-fn show_startup_error(detail: &str, _log_path: &std::path::Path) {
+fn show_startup_error(detail: &str, _shortcut: &str, _log_path: &std::path::Path) {
     eprintln!("FATAL: {detail}");
 }
 
@@ -104,12 +99,25 @@ pub fn run() {
                 }
             };
 
+            // Config first: the quake shortcut is user-configurable now
+            // (D23), so the stored `settings.quakeShortcut` decides what gets
+            // registered below.
+            let config = config::Config::load(&config_dir);
+            let settings = config.get_settings();
+            let quake_shortcut = settings.quake_shortcut.clone();
+            log::line(
+                &config_dir,
+                &format!("config: loaded from {}", config_dir.display()),
+            );
+
             app.manage(AppState {
                 terminals: pty::Manager::new(),
-                config: config::Config::load(&config_dir),
+                config,
                 focused: AtomicBool::new(false),
                 job,
                 log_dir: config_dir.clone(),
+                quake: Arc::new(window::quake::QuakeCtl::new()),
+                registered_shortcut: Mutex::new(quake_shortcut.clone()),
             });
 
             // The shortcut is registered BEFORE the window is built, and a
@@ -118,27 +126,10 @@ pub fn run() {
             // `skip_taskbar` + the top bar hidden by default, a dead shortcut
             // makes the app unreachable, so instead of carrying on we alert
             // the user and exit. Nothing has been spawned at this point.
-            let handle = app.handle().clone();
-            if let Err(e) = app.global_shortcut().on_shortcut(
-                SHORTCUT_TOGGLE,
-                move |_app, _shortcut, event| {
-                    if event.state != ShortcutState::Pressed {
-                        return;
-                    }
-                    let Some(window) = handle.get_webview_window(WINDOW_LABEL) else {
-                        return;
-                    };
-                    let state = handle.state::<AppState>();
-                    window::quake::toggle(
-                        &window,
-                        state.focused.load(Ordering::SeqCst),
-                        &state.config,
-                    );
-                },
-            ) {
-                let detail = format!("could not register {SHORTCUT_TOGGLE}: {e}");
+            if let Err(e) = window::quake::register(app.handle(), &quake_shortcut) {
+                let detail = format!("could not register {quake_shortcut}: {e}");
                 log::line(&config_dir, &format!("FATAL: {detail}"));
-                show_startup_error(&detail, &config_dir.join("app.log"));
+                show_startup_error(&detail, &quake_shortcut, &config_dir.join("app.log"));
                 // Persist a possible first-run migration before the abrupt
                 // end; no PTYs exist yet, so there is nothing else to tear
                 // down. Exit code 1: startup failed, the user must act.
@@ -215,6 +206,9 @@ pub fn run() {
             commands::shells::get_available_shells,
             commands::layout::save_layout,
             commands::layout::load_layout,
+            commands::settings::get_settings,
+            commands::settings::save_settings,
+            commands::settings::set_quake_shortcut,
             commands::window::window_control,
         ]);
 
@@ -240,8 +234,14 @@ pub fn run() {
                             state.focused.store(focused, Ordering::SeqCst);
                         }
                         WindowEvent::Resized(_) | WindowEvent::Moved(_) => {
-                            if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
-                                window::bounds::save(&window, &state.config);
+                            // Mid-slide geometry must not reach config.json
+                            // (D24): the quake animation moves the window
+                            // ~9 times in 150 ms, and the final position is
+                            // saved by the animation thread itself.
+                            if !state.quake.animating.load(Ordering::SeqCst) {
+                                if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
+                                    window::bounds::save(&window, &state.config);
+                                }
                             }
                         }
                         WindowEvent::Destroyed => {

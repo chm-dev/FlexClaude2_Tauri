@@ -1,4 +1,5 @@
 import { useRef, useEffect, useCallback } from 'react';
+import { matchesBinding, DEFAULT_SHORTCUTS } from '../platform/shortcuts';
 
 /**
  * Hook to manage focus cycling between components
@@ -6,9 +7,20 @@ import { useRef, useEffect, useCallback } from 'react';
  * @param {number} [revision] - Bumped by the caller on every FlexLayout
  *   structural change; re-traverses the layout when it changes. Replaces
  *   the old 1 s `setInterval` poll.
+ * @param {Object} [options] - `{ shortcuts: {focusNext, focusPrevious},
+ *   enabled }`. Bindings are accelerator strings (default `ctrl+tab` /
+ *   `ctrl+shift+tab`); `enabled:false` detaches the listeners while a modal
+ *   owns the keyboard.
  * @returns {Object} Focus management functions and state
  */
-export const useFocusManager = (model, revision = 0) => {
+export const useFocusManager = (model, revision = 0, options = {}) => {
+  const {
+    shortcuts = {
+      focusNext: DEFAULT_SHORTCUTS.focusNext,
+      focusPrevious: DEFAULT_SHORTCUTS.focusPrevious,
+    },
+    enabled = true,
+  } = options;
   const focusableComponents = useRef(new Map());
   const currentFocusIndex = useRef(-1);
   const componentOrder = useRef([]);
@@ -135,17 +147,17 @@ export const useFocusManager = (model, revision = 0) => {
     }
   }, [getVisibleComponents]);
 
-  // Handle keyboard shortcuts
+  // Handle keyboard shortcuts. Bindings come from settings; `enabled` is
+  // false while the settings modal is open so its own key handling is not
+  // stolen by the focus cycle.
   useEffect(() => {
+    if (!enabled) return undefined;
     const handleKeyDown = (event) => {
-      // Ctrl+Tab - focus next component
-      if (event.ctrlKey && event.key === 'Tab' && !event.shiftKey) {
+      if (matchesBinding(event, shortcuts.focusNext)) {
         event.preventDefault();
         event.stopPropagation();
         focusNext();
-      }
-      // Ctrl+Shift+Tab - focus previous component
-      else if (event.ctrlKey && event.key === 'Tab' && event.shiftKey) {
+      } else if (matchesBinding(event, shortcuts.focusPrevious)) {
         event.preventDefault();
         event.stopPropagation();
         focusPrevious();
@@ -157,7 +169,7 @@ export const useFocusManager = (model, revision = 0) => {
     return () => {
       document.removeEventListener('keydown', handleKeyDown, true);
     };
-  }, [focusNext, focusPrevious]);
+  }, [focusNext, focusPrevious, shortcuts.focusNext, shortcuts.focusPrevious, enabled]);
 
   // Re-traverse the layout when FlexLayout reports a structural change.
   // Component registration also re-traverses (register/unregister call

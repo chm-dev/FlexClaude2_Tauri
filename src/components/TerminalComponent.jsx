@@ -4,6 +4,9 @@ import { FitAddon } from '@xterm/addon-fit';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { SearchAddon } from '@xterm/addon-search';
 import TerminalSearch from './TerminalSearch.jsx';
+import { useSettings } from '../hooks/useSettings.jsx';
+import { getTheme } from '../settings/themes.js';
+import { matchesBinding } from '../platform/shortcuts';
 import '@xterm/xterm/css/xterm.css';
 
 // Highlight colours for the search decorations. These mirror the editor's
@@ -309,6 +312,16 @@ const TerminalComponent = ({ terminalId, shellId, onResize, onProcessExit, regis
   const fitAddonRef = useRef(null);
   const containerRef = useRef(null);
   const [isReady, setIsReady] = useState(false);
+  const { settings } = useSettings();
+
+  // Latest search binding for the (mount-once) document key handler, plus a
+  // handle to the debounced resize flow so the live-apply effect can refit
+  // and re-sync the PTY size after a font change.
+  const searchBindingRef = useRef(settings.shortcuts.terminalSearch);
+  const handleResizeRef = useRef(null);
+  useEffect(() => {
+    searchBindingRef.current = settings.shortcuts.terminalSearch;
+  }, [settings.shortcuts.terminalSearch]);
 
   // Terminal search (Monaco-style find widget)
   const searchAddonRef = useRef(null);
@@ -493,21 +506,20 @@ const TerminalComponent = ({ terminalId, shellId, onResize, onProcessExit, regis
     }
   }, [searchOpen]);
 
-  // Ctrl+F opens the find widget. The listener is document-level (so it works
-  // regardless of how xterm routes keystrokes) but only acts when this terminal
-  // or its own search box holds focus, so multiple terminals never fight.
+  // The configured search binding (default Ctrl+F) opens the find widget. The
+  // listener is document-level (so it works regardless of how xterm routes
+  // keystrokes) but only acts when this terminal or its own search box holds
+  // focus, so multiple terminals never fight. The settings modal owns the
+  // keyboard while open, so the binding stands down then.
   useEffect(() => {
     const handleKeyDown = (event) => {
       if (!containerRef.current || !containerRef.current.contains(document.activeElement)) {
         return;
       }
-      if (
-        event.ctrlKey &&
-        !event.shiftKey &&
-        !event.altKey &&
-        !event.metaKey &&
-        (event.key === 'f' || event.key === 'F')
-      ) {
+      if (document.querySelector('.settings-overlay')) {
+        return;
+      }
+      if (matchesBinding(event, searchBindingRef.current)) {
         event.preventDefault();
         event.stopPropagation();
         openSearchRef.current?.();
@@ -522,20 +534,39 @@ const TerminalComponent = ({ terminalId, shellId, onResize, onProcessExit, regis
     };
   }, []);
 
+  // Live-apply appearance settings (D23): theme / font / size / blink changes
+  // from the settings UI reach open terminals immediately. A font-size change
+  // alters the character grid, so refit and re-run the debounced resize flow
+  // (it no-ops when the PTY dimensions did not actually change).
+  useEffect(() => {
+    const terminal = xtermRef.current;
+    if (!terminal) return;
+    try {
+      terminal.options.theme = getTheme(settings.theme).theme;
+      terminal.options.fontFamily = settings.fontFamily;
+      terminal.options.cursorBlink = settings.cursorBlink;
+      if (terminal.options.fontSize !== settings.fontSize) {
+        terminal.options.fontSize = settings.fontSize;
+        fitAddonRef.current?.fit();
+      }
+      terminal.refresh(0, Math.max(0, terminal.rows - 1));
+      handleResizeRef.current?.();
+    } catch (e) {
+      // Container may be gone (tab closing); nothing to apply to.
+      console.warn('Live-apply terminal options failed:', e);
+    }
+  }, [settings.theme, settings.fontFamily, settings.fontSize, settings.cursorBlink]);
+
   useEffect(() => {
     if (!terminalRef.current) return;
 
-    // Create terminal instance
+    // Create terminal instance. Appearance comes from settings (D23); the
+    // live-apply effect below keeps it in sync when the user changes it.
     const terminal = new Terminal({
-      theme: {
-        background: '#1e1e1e',
-        foreground: '#cccccc',
-        cursor: '#ffffff',
-        selection: '#ffffff20'
-      },
-      fontFamily: '"FiraCode Nerd Font",Consolas, "Courier New", monospace',
-      fontSize: 14,
-      cursorBlink: true,
+      theme: getTheme(settings.theme).theme,
+      fontFamily: settings.fontFamily,
+      fontSize: settings.fontSize,
+      cursorBlink: settings.cursorBlink,
       allowProposedApi: true,
       scrollback: SCROLLBACK_LINES
     });
@@ -693,6 +724,7 @@ const TerminalComponent = ({ terminalId, shellId, onResize, onProcessExit, regis
     xtermRef.current = terminal;
 
     fitAddonRef.current = fitAddon;
+    handleResizeRef.current = handleResize;
 
     // Set up event handlers
     let dataHandler = null;

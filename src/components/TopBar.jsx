@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import ShellButton from './ShellButton.jsx';
 
-const TopBar = ({ onAddTerminal, onAddEditor, onAddSpreadsheet, onAddSplitTerminal, layoutRef, terminalCounter, editorCounter, spreadsheetCounter, onUpdateCounters, onStartDrag, onShellDragStart }) => {
+const TopBar = ({ onAddTerminal, onAddEditor, onAddSpreadsheet, onAddSplitTerminal, onOpenSettings, layoutRef, terminalCounter, editorCounter, spreadsheetCounter, onUpdateCounters, onStartDrag, onShellDragStart }) => {
   const [draggedComponent, setDraggedComponent] = useState(null);
   const [availableShells, setAvailableShells] = useState([]);
   const lastDragEventRef = useRef(null);
@@ -152,6 +152,14 @@ const TopBar = ({ onAddTerminal, onAddEditor, onAddSpreadsheet, onAddSplitTermin
       </div>
       
       <div className="top-bar-right">
+        <button
+          className="settings-button"
+          onClick={onOpenSettings}
+          title="Settings (Ctrl+,)"
+          aria-label="Open settings"
+        >
+          ⚙
+        </button>
         <div className="window-controls">
           <button 
             className="window-control minimize"

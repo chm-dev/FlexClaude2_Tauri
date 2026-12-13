@@ -1,12 +1,15 @@
 import React, { useState, useRef, useEffect, useCallback, lazy, Suspense } from 'react';
 import { Layout, Model, TabNode, Actions } from 'flexlayout-react';
 import { useFocusManager } from './hooks/useFocusManager.js';
+import { useSettings } from './hooks/useSettings.jsx';
+import { matchesBinding } from './platform/shortcuts';
 import './scss/style.scss';
 
 const TerminalComponent = lazy(() => import('./components/TerminalComponent.jsx'));
 const EditorComponent = lazy(() => import('./components/EditorComponent.jsx'));
 const SpreadsheetComponent = lazy(() => import('./components/SpreadsheetComponent.jsx'));
 const TopBar = lazy(() => import('./components/TopBar.jsx'));
+const SettingsModal = lazy(() => import('./components/SettingsModal.jsx'));
 
 const normalizeSpreadsheetData = (rawData) => {
   if (!Array.isArray(rawData) || rawData.length === 0) {
@@ -34,6 +37,8 @@ const App = () => {
   const [editorStates, setEditorStates] = useState({}); // To store { editorId: { content: '', language: '' } }
   const [spreadsheetStates, setSpreadsheetStates] = useState({}); // To store { spreadsheetId: { data: [] } }
   const [isTopBarVisible, setIsTopBarVisible] = useState(false); // Top bar hidden by default
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const { settings } = useSettings();
 
   // Default layout configuration
   const defaultJson = {
@@ -85,8 +90,12 @@ const App = () => {
 
   // Initialize focus manager. `layoutRevision` bumps on every FlexLayout
   // structural change; the hook re-traverses the layout on that signal
-  // instead of polling with a 1 s interval.
-  const { registerFocusable, unregisterFocusable } = useFocusManager(model, layoutRevision);
+  // instead of polling with a 1 s interval. Cycle bindings come from
+  // settings; the listeners detach while the settings modal is open.
+  const { registerFocusable, unregisterFocusable } = useFocusManager(model, layoutRevision, {
+    shortcuts: settings.shortcuts,
+    enabled: !settingsOpen,
+  });
 
   useEffect(() => {
     const loadLayout = async () => {
@@ -176,22 +185,30 @@ const App = () => {
     loadLayout();
   }, []); // Empty dependency array ensures this runs only once on mount
 
-// Keyboard shortcut handler for Ctrl+T to toggle top bar
+  // App-level keyboard shortcuts, bindings from settings (D23): the top-bar
+  // toggle and opening the settings modal. Document-level capture phase so
+  // the events never reach xterm or the layout. While the settings modal is
+  // open the modal owns the keyboard and these bindings stand down.
   useEffect(() => {
     const handleKeyDown = (event) => {
-      if (event.ctrlKey && event.key === 't') {
+      if (settingsOpen) return;
+      if (matchesBinding(event, settings.shortcuts.toggleTopBar)) {
         event.preventDefault();
         event.stopPropagation();
-        setIsTopBarVisible(prev => !prev);
+        setIsTopBarVisible((prev) => !prev);
+      } else if (matchesBinding(event, settings.shortcuts.openSettings)) {
+        event.preventDefault();
+        event.stopPropagation();
+        setSettingsOpen(true);
       }
     };
 
     document.addEventListener('keydown', handleKeyDown, true);
-    
+
     return () => {
       document.removeEventListener('keydown', handleKeyDown, true);
     };
-  }, []); // Empty dependency array ensures this runs only once on mount
+  }, [settings.shortcuts, settingsOpen]);
 
   const factory = node => {
     if (!model) return null; // Model might not be ready yet
@@ -325,12 +342,19 @@ const App = () => {
     const newCounter = terminalCounter + 1;
     setTerminalCounter(newCounter);
 
-    layoutRef.current.addTabToActiveTabSet({
+    const tab = {
       type: 'tab',
       name: `Terminal ${newCounter}`,
       component: 'terminal',
       id: `terminal-${newCounter}`
-    });
+    };
+    // Honour the configured default shell (D23); no config means the backend
+    // picks the first available shell, as before.
+    if (settings.defaultShell) {
+      tab.config = { shellId: settings.defaultShell };
+    }
+
+    layoutRef.current.addTabToActiveTabSet(tab);
   };
 
   const addNewEditor = () => {
@@ -529,6 +553,7 @@ const App = () => {
             onAddEditor={addNewEditor}
             onAddSpreadsheet={addNewSpreadsheet}
             onAddSplitTerminal={addSplitTerminal}
+            onOpenSettings={() => setSettingsOpen(true)}
             layoutRef={layoutRef}
             terminalCounter={terminalCounter}
             editorCounter={editorCounter}
@@ -550,6 +575,11 @@ const App = () => {
           />
         )}
       </div>
+      {settingsOpen && (
+        <Suspense fallback={null}>
+          <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+        </Suspense>
+      )}
     </div>
   );
 };

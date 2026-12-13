@@ -1,0 +1,334 @@
+import { useEffect, useRef, useState } from 'react';
+import { useSettings, DEFAULT_SETTINGS } from '../hooks/useSettings';
+import { TERMINAL_THEMES } from '../settings/themes';
+import {
+  SHORTCUT_ACTIONS,
+  DEFAULT_SHORTCUTS,
+  eventToBinding,
+  bindingToLabel,
+  conflictingBindings,
+} from '../platform/shortcuts';
+
+function actionLabel(id) {
+  return SHORTCUT_ACTIONS.find((a) => a.id === id)?.label ?? id;
+}
+
+/**
+ * Click-to-capture accelerator field. Clicking starts listening; the next
+ * non-modifier key commits (the parent decides validity), Escape cancels.
+ * `onCommit` is async and may resolve to `{ok:false, error}` — the error is
+ * shown under the field.
+ */
+function ShortcutCapture({ value, onCommit }) {
+  const [capturing, setCapturing] = useState(false);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    if (!capturing) return undefined;
+    const handler = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === 'Escape') {
+        setCapturing(false);
+        return;
+      }
+      const binding = eventToBinding(e);
+      if (!binding) return; // modifier-only press: keep listening
+      setCapturing(false);
+      Promise.resolve(onCommit(binding)).then((result) => {
+        setError(result && !result.ok ? result.error : null);
+      });
+    };
+    // Capture phase, so the app-wide handlers never see the key.
+    window.addEventListener('keydown', handler, true);
+    return () => window.removeEventListener('keydown', handler, true);
+  }, [capturing, onCommit]);
+
+  return (
+    <div className="shortcut-capture">
+      <button
+        type="button"
+        className={`shortcut-capture__button${capturing ? ' is-capturing' : ''}`}
+        onClick={() => {
+          setError(null);
+          setCapturing(true);
+        }}
+      >
+        {capturing ? 'Press a key…' : bindingToLabel(value)}
+      </button>
+      {capturing && <span className="shortcut-capture__hint">Esc cancels</span>}
+      {error && <span className="shortcut-capture__error">{error}</span>}
+    </div>
+  );
+}
+
+/** Text input that commits on blur / Enter; syncs with external changes. */
+function CommittedInput({ value, onCommit, ...rest }) {
+  const [draft, setDraft] = useState(value);
+  const focused = useRef(false);
+
+  // External change (reset button, server echo): adopt it unless the field
+  // is being edited right now.
+  useEffect(() => {
+    if (!focused.current) setDraft(value);
+  }, [value]);
+
+  const commit = () => {
+    focused.current = false;
+    const trimmed = draft.trim();
+    if (trimmed && trimmed !== value) onCommit(trimmed);
+    else setDraft(value);
+  };
+
+  return (
+    <input
+      {...rest}
+      className="settings-input"
+      value={draft}
+      onFocus={() => {
+        focused.current = true;
+      }}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') e.target.blur();
+      }}
+    />
+  );
+}
+
+/**
+ * The preferences surface (plan §7 backlog, D23). Every control commits
+ * immediately through `applyPatch` (theme select, checkbox, steppers) or on
+ * blur/Enter (font family), so there is no Save button. The quake shortcut
+ * goes through `applyQuakeShortcut`, which re-registers the global hotkey in
+ * Rust first and only persists on success.
+ */
+export default function SettingsModal({ open, onClose }) {
+  const { settings, applyPatch, applyQuakeShortcut } = useSettings();
+  const [shells, setShells] = useState([]);
+  const modalRef = useRef(null);
+
+  // Shell list for the default-shell selector (fresh on every open: shells
+  // are detected at backend startup).
+  useEffect(() => {
+    if (!open) return undefined;
+    window.electronAPI?.getAvailableShells?.().then((result) => {
+      if (result?.success) setShells(result.shells ?? []);
+    });
+    modalRef.current?.focus();
+    return undefined;
+  }, [open]);
+
+  // Escape closes — but only when no capture field is listening (its own
+  // window-level capture handler stops the event before it bubbles here).
+  useEffect(() => {
+    if (!open) return undefined;
+    const handler = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  const setField = (patch) => applyPatch(patch);
+
+  const resetDefaults = async () => {
+    await applyPatch({
+      theme: DEFAULT_SETTINGS.theme,
+      fontFamily: DEFAULT_SETTINGS.fontFamily,
+      fontSize: DEFAULT_SETTINGS.fontSize,
+      cursorBlink: DEFAULT_SETTINGS.cursorBlink,
+      defaultShell: null,
+      shortcuts: { ...DEFAULT_SHORTCUTS },
+    });
+    await applyQuakeShortcut(DEFAULT_SETTINGS.quakeShortcut);
+  };
+
+  return (
+    <div
+      className="settings-overlay"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="settings-modal"
+        ref={modalRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-label="Settings"
+      >
+        <div className="settings-header">
+          <h2>Settings</h2>
+          <button
+            type="button"
+            className="settings-close"
+            onClick={onClose}
+            aria-label="Close settings"
+          >
+            ×
+          </button>
+        </div>
+
+        <div className="settings-body">
+          <section className="settings-section">
+            <h3>Appearance</h3>
+            <div className="settings-row">
+              <label className="settings-label" htmlFor="settings-theme">
+                Terminal theme
+              </label>
+              <select
+                id="settings-theme"
+                className="settings-select"
+                value={settings.theme}
+                onChange={(e) => setField({ theme: e.target.value })}
+              >
+                {TERMINAL_THEMES.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="settings-row">
+              <label className="settings-label" htmlFor="settings-font">
+                Font family
+              </label>
+              <CommittedInput
+                id="settings-font"
+                type="text"
+                spellCheck={false}
+                value={settings.fontFamily}
+                onCommit={(fontFamily) => setField({ fontFamily })}
+              />
+            </div>
+            <div className="settings-row">
+              <label className="settings-label" htmlFor="settings-fontsize">
+                Font size
+              </label>
+              <div className="settings-stepper">
+                <button
+                  type="button"
+                  aria-label="Decrease font size"
+                  onClick={() =>
+                    setField({ fontSize: Math.max(8, settings.fontSize - 1) })
+                  }
+                >
+                  −
+                </button>
+                <input
+                  id="settings-fontsize"
+                  className="settings-input settings-input--number"
+                  type="number"
+                  min="8"
+                  max="32"
+                  defaultValue={settings.fontSize}
+                  onBlur={(e) => {
+                    const v = parseInt(e.target.value, 10);
+                    if (!Number.isNaN(v) && v !== settings.fontSize) {
+                      setField({ fontSize: v });
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') e.target.blur();
+                  }}
+                />
+                <button
+                  type="button"
+                  aria-label="Increase font size"
+                  onClick={() =>
+                    setField({ fontSize: Math.min(32, settings.fontSize + 1) })
+                  }
+                >
+                  +
+                </button>
+              </div>
+            </div>
+            <div className="settings-row">
+              <label className="settings-label" htmlFor="settings-cursor">
+                Cursor blink
+              </label>
+              <input
+                id="settings-cursor"
+                type="checkbox"
+                checked={settings.cursorBlink}
+                onChange={(e) => setField({ cursorBlink: e.target.checked })}
+              />
+            </div>
+          </section>
+
+          <section className="settings-section">
+            <h3>Shell</h3>
+            <div className="settings-row">
+              <label className="settings-label" htmlFor="settings-shell">
+                Default shell for new terminals
+              </label>
+              <select
+                id="settings-shell"
+                className="settings-select"
+                value={settings.defaultShell ?? ''}
+                onChange={(e) =>
+                  setField({ defaultShell: e.target.value || null })
+                }
+              >
+                <option value="">Auto (first available)</option>
+                {shells.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </section>
+
+          <section className="settings-section">
+            <h3>Shortcuts</h3>
+            <div className="settings-row">
+              <label className="settings-label">Global quake toggle</label>
+              <ShortcutCapture
+                value={settings.quakeShortcut}
+                onCommit={(binding) => applyQuakeShortcut(binding)}
+              />
+            </div>
+            {SHORTCUT_ACTIONS.map((action) => (
+              <div className="settings-row" key={action.id}>
+                <label className="settings-label">{action.label}</label>
+                <ShortcutCapture
+                  value={settings.shortcuts[action.id] ?? ''}
+                  onCommit={async (binding) => {
+                    const conflicts = conflictingBindings(
+                      settings.shortcuts,
+                      binding,
+                      action.id
+                    );
+                    if (conflicts.length > 0) {
+                      return {
+                        ok: false,
+                        error: `Already used by ${conflicts
+                          .map(actionLabel)
+                          .join(', ')}`,
+                      };
+                    }
+                    return applyPatch({ shortcuts: { [action.id]: binding } });
+                  }}
+                />
+              </div>
+            ))}
+          </section>
+        </div>
+
+        <div className="settings-footer">
+          <button type="button" className="settings-reset" onClick={resetDefaults}>
+            Reset to defaults
+          </button>
+          <button type="button" className="settings-done" onClick={onClose}>
+            Done
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
