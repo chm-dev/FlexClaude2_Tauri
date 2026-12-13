@@ -7,7 +7,81 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
-## 2026-12-13 — Release-build editor fix: tauri-codegen asset-cache poisoning (uncommitted)
+## 2026-12-13 — Settings bugfixes: font-size input sync + default-shell drag path (uncommitted)
+
+Both user-reported settings bugs (reported 2026-12-13, listed top-priority in
+HANDOFF) are resolved and live-verified on top of the uncommitted backlog work.
+No Rust changes; JS-only.
+
+**1. Font size: input and terminal were decoupled (fixed).**
+`SettingsModal.jsx`'s font-size field was uncontrolled (`defaultValue` +
+`onBlur` parseInt) and never re-synced after mount: stepper clicks and "Reset
+to defaults" changed the terminal font but the input kept the stale number
+until the modal reopened. Replaced with a new `FontSizeInput` component —
+local `draft` state + `focused` ref; adopts the external `settings.fontSize`
+whenever the field is not focused; commits on blur/Enter (trim → `Number` →
+empty/NaN reverts the display → clamp to 8..=32 → `setDraft(String(clamped))`
+→ `onCommit(clamped)` only when the value changed). Live verification via
+tauri-pilot (synthetic `Ctrl+,` opens the modal; `click` on the refs): "+"
+stepper took the input 14 → 15 → 16 immediately with the terminal font
+following (computed style confirmed); typing `20` + blur committed to the
+input, the terminal (20 px) and the backend (`get_settings` → `fontSize: 20`);
+restored to 14 the same way. The optimistic-merge + echo path in
+`useSettings.applyPatch` needed no change.
+
+**2. Default terminal button "always opens cmd" (click path verified; drag
+path fixed).** Static audit of the click chain found it correct end-to-end:
+`addNewTerminal` sets `tab.config = { shellId: settings.defaultShell }`,
+FlexLayout preserves `config` (registered attribute in `TabNode.js`), the
+factory passes it as the `shellId` prop, and `TerminalComponent`'s mount
+effect (`deps [terminalId, shellId]`) calls
+`createTerminal(terminalId, shellId, sinceMs)`. Live check: with
+`defaultShell: "wps"` persisted, clicking 🖥️ spawned
+`powershell.exe -NoExit` (Windows PowerShell) and the new layout node carried
+`config: { shellId: "wps" }`.
+
+The real gap was the **drag** path: `TopBar.handleDragStart` builds its tab
+JSON without a `config`, and `App.onExternalDrag` returned it verbatim — so a
+dragged terminal always fell back to the backend's first-available shell
+(cmd), regardless of the setting. Fixed in `onExternalDrag`'s `text/plain`
+branch: when the dragged component is `terminal`, has no `config.shellId`, and
+`settings.defaultShell` is set, inject the config — the same value the click
+path uses. `onExternalDrag` is re-created each render, so its closure sees
+fresh `settings`. Pilot `drag` (mouse + HTML5 DnD families) did not reproduce
+a real external drag from the custom draggable div (no tab was created — an
+automation limitation, not an app bug), so the fix stands on the static audit
+plus the re-verified click path after HMR. User confirmed to stop drag-testing
+("you can just click on the button").
+
+**Findings & pitfalls recorded**
+
+- Pilot `ipc save_settings` persists to backend + disk but does **not** update
+  the running app's React state (settings load once on mount) — a settings
+  change made this way only takes effect after restart. The first bug-2 repro
+  attempt was invalid for exactly this reason.
+- Pilot `click` takes a positional ref (`tauri-pilot click e2`) and works
+  without OS focus; `press`/`type` lose a focus race even with the
+  AttachThreadInput trick. In-app bindings are plain DOM `keydown` listeners
+  (no `isTrusted` check), so dispatching synthetic events via `eval` works:
+  `document.dispatchEvent(new KeyboardEvent('keydown', {key:'t', ctrlKey:true,
+  bubbles:true, cancelable:true}))` (Ctrl+T top bar, Ctrl+, settings).
+- React-controlled inputs ignore programmatic `.value` assignment; to drive
+  one from `eval`, use the native setter plus an `input` event:
+  `Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,
+  'value').set.call(input, v)` → `dispatchEvent(new Event('input',
+  {bubbles:true}))` (+ `focusout` to commit).
+- First `npm run dev` start of the session raced the SettingsModal edit and
+  Vite's startup watcher died on EBUSY, orphaning the app process; killed the
+  orphan and restarted the dev job after edits were complete.
+- `cargo test` must run from `src-tauri/` (repo root has no Cargo.toml).
+
+**State left behind:** `defaultShell` remains `"wps"` in config (it was `null`
+at session start — the user's own setting had never persisted; left set so the
+default-terminal behaviour can be checked immediately). Font size restored to
+14. Test terminals remain in the saved layout (user's plus one from the click
+verification). User can change or reset the shell in Settings → Shell.
+
+---
 
 Release builds rendered editor tabs as "Error rendering component" with
 `SyntaxError: Unexpected token '<'`: an interrupted build left a 0-byte entry

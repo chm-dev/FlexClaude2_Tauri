@@ -311,9 +311,28 @@ const App = () => {
       // Set the drop effect
       e.dataTransfer.dropEffect = 'copy';
 
+      // Honour the configured default shell (D23) for dragged terminal
+      // components — same as the click path in `addNewTerminal`. The top bar
+      // builds the tab JSON without a shellId, so without this a dragged
+      // terminal always fell back to cmd regardless of the setting.
+      let json = currentDragData;
+      if (
+        json.component === 'terminal' &&
+        !json.config?.shellId &&
+        settings.defaultShell
+      ) {
+        json = {
+          ...json,
+          config: {
+            ...(json.config ?? {}),
+            shellId: settings.defaultShell,
+          },
+        };
+      }
+
       // Return the configuration for FlexLayout
       return {
-        json: currentDragData,
+        json,
         onDrop: (node, event) => {
           console.log('External drag completed:', node);
           setCurrentDragData(null); // Clear the drag data

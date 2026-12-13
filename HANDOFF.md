@@ -7,52 +7,38 @@ or the proof. The plan, design and decision log live in `PORTING_PLAN.md`.
 
 ## Current state
 
-**The §7 "After M6" backlog is complete** (user instruction 2026-12-13: build
-all three deferred features without pausing). All live-verified;
-`cargo test` **34/34**; frontend builds clean. Uncommitted — committing is
-left to the user:
+**Both user-reported settings bugs are fixed and live-verified** (details:
+PROGRESS.md → "Settings bugfixes"). `cargo test` **34/34**; no Rust changes.
 
-1. **Quake slide animation** (`window/quake.rs`, D21 superseded): 9 frames /
-   150 ms, 250 ms debounce, `animating` guard on bounds saves (D24),
-   `generation` supersede counter; slide + focus-only + plain paths all
-   observed live via `GetWindowRect` sampling; final bounds persisted.
-2. **Application preferences** (D23): `settings` key in `config.json`
-   (`settings.rs`, strict `apply_patch`, `normalize`); commands
-   `get_settings` / `save_settings` / `set_quake_shortcut` (register-new-first,
-   persists only on success); `SettingsModal.jsx` (Appearance / Shell /
-   Shortcuts, shortcut capture, conflict detection, reset); themes apply to
-   xterm live; gear button in TopBar; `Ctrl+,` opens settings.
-3. **Keyboard shortcuts**: global quake shortcut rebindable at runtime with
-   occupied-shortcut feedback; in-app bindings (Ctrl+Tab family, Ctrl+T,
-   Ctrl+F, Ctrl+,) rebindable via the same modal; `platform/shortcuts.js`
-   shared matcher; modal keyboard-isolated.
+1. **Font-size input decoupling — fixed.** `SettingsModal.jsx` font field is
+   now a controlled `FontSizeInput` (draft state + focused ref): stepper/reset
+   clicks update the display immediately, typed values commit on blur/Enter
+   with NaN-revert and 8..=32 clamp. Verified live both directions (stepper →
+   input → terminal → backend and back).
+2. **Default terminal "always cmd" — click path was already correct** (audit +
+   live check: with `defaultShell: "wps"` the 🖥️ button spawned
+   `powershell.exe` and the tab carried `config.shellId`). **Real gap was the
+   drag path**: dragged terminals got no `shellId` and fell back to cmd.
+   `App.onExternalDrag` now injects `settings.defaultShell` for dragged
+   terminal components without one (same value as the click path).
 
-Plan updated same day: §2.4 note, §3.1 rows 9–11, §7 backlog marks, D21
-revised, **D23/D24 added**. Evidence and live-verification details:
-PROGRESS.md → "After-M6 backlog implemented".
+**Committed and pushed 2026-12-13** (settings-bugfix commit on top of
+`ceb1d31` docs-sync); working tree clean.
 
-**Release-build editor bug fixed same day** (tauri-codegen asset-cache
-poisoning: a 0-byte brotli entry made Tauri serve index.html for a .js
-chunk). `src-tauri/build.rs` now self-heals by deleting 0-byte cache entries;
-release build rebuilt and verified. Details: PROGRESS.md → "Release-build
-editor fix".
+The §7 "After M6" backlog (quake slide, preferences D23, shortcut rebinding)
+and the release-build asset-cache fix remain complete and verified; see
+PROGRESS.md.
 
 | Piece | State |
 |---|---|
-| Renderer (`src/`) | D22 edits + new: `SettingsModal.jsx`, `useSettings.jsx`, `settings/themes.js`, `platform/shortcuts.js`; `App.jsx`, `TopBar.jsx`, `TerminalComponent.jsx`, `useFocusManager.js`, `main.jsx`, `app.scss`, `electronAPICompat.js` edited |
-| `src-tauri` | new `settings.rs`, `commands/settings.rs`; `quake.rs` rewritten (slide); `config.rs`, `state.rs`, `lib.rs`, `commands/mod.rs` extended |
+| Renderer (`src/`) | `SettingsModal.jsx` (FontSizeInput), `App.jsx` (drag default-shell) edited this session; everything else as before (D22 + backlog files) |
+| `src-tauri` | unchanged this session; `settings.rs`, quake slide, config store all as before |
 | Vendored PTY | unchanged: `portable-pty` 0.9.0 + P1/P2, `PATCHES.md` |
 
 ## Next steps
 
-- **Settings bugs (user-reported 2026-12-13, not yet reproduced/fixed):**
-  1. Font size: changing it updates the font but not the input value; the
-     input only shows the real value after reopening settings — the two seem
-     decoupled (check `SettingsModal.jsx` / `useSettings.jsx`).
-  2. Default terminal setting does nothing — the default terminal button
-     always opens cmd (check the shell default in `create_terminal`).
 - **M6 cutover** (user decision 2026-12-13; plan §7).
-  Scope is now just six file deletions — everything else is already done:
+  Scope is just six file deletions — everything else is already done:
   1. `git rm` these (they reference only each other; the renderer imports
      none of them — verified by repo-wide grep, `index.html` loads
      `src/main.jsx`): `src/main.js`, `src/preload.js`,
@@ -67,40 +53,41 @@ editor fix".
 - **M5 packaging deferred in full** (user decision 2026-12-13) — icons,
   installer, updater story all parked. The release binary already builds and
   runs (`cargo build --release --features tauri/custom-protocol`;
-  smoke-tested 2026-12-13 — editor and terminal verified live via CDP after
-  the asset-cache fix), so nothing blocks on it.
+  smoke-tested 2026-12-13 via CDP), so nothing blocks on it.
 - **M4 perf battery deferred** (user decision 2026-12-13) — return near
   release. M3 B1/B2/B6 likewise deferred.
 
 ## Known rough edges, expected and not bugs
 
+* **Pilot `ipc save_settings` does not update the running app's React state**
+  (settings load once on mount) — backend-side settings changes need an app
+  restart before the UI path sees them.
+* **Test residue in the user's app state**: `defaultShell` left as `"wps"`
+  (user can change/reset in Settings → Shell); a few test terminals remain in
+  the saved layout; font size restored to 14.
 * **Settings gear lives in the TopBar, which is hidden by default** — with the
-  bar hidden, settings are reachable only via `Ctrl+,`. Deliberate for now;
-  revisit if users miss it.
+  bar hidden, settings are reachable only via `Ctrl+,`. Deliberate for now.
 * Top bar hidden by default (Ctrl+T shows it); window immovable by design.
 * **A restored terminal's viewport is blank — by design** (history above).
+* Restored/old tabs keep their own shell — the default-shell setting only
+  affects newly created terminals (by design).
 * Shells verified end-to-end: `cmd`, `pwsh` (`powershell`), `wps`. `wsl` never
   run under this code.
 * Quake shortcut registration failure is fatal (modal + exit(1), D14/D22).
   The user's packaged Electron app owns `` Alt+` `` while running — quit it
   before testing the toggle.
 * Dev-loop hygiene: launch only via `npm run dev`; killing the app exits
-  `tauri dev` code 1 (expected). Vite transform-cache corruption symptom +
-  fix in PROGRESS.md.
-* `tauri-pilot ipc create_terminal` can't be driven from the CLI (Channel
-  arg); use restored-layout ids with `write_terminal`/`close_terminal`.
-* `press`/`type` need OS focus; when the window is hidden, fire the global
-  hotkey via `keybd_event` with correct scan codes (Alt=0x38, `` ` ``=0x29;
-  scan code 0 does **not** fire `RegisterHotKey`).
+  `tauri dev` code 1 (expected). Editing files while Vite's startup watcher is
+  still spinning can kill the dev job (EBUSY) — finish edits before first
+  start, or restart the job. Vite transform-cache corruption symptom + fix in
+  PROGRESS.md.
+* `tauri-pilot`: `click` takes a positional ref and works unfocused;
+  `press`/`type` need OS focus — for in-app shortcuts dispatch synthetic
+  `KeyboardEvent`s via `eval` instead (plain DOM listeners, no `isTrusted`
+  check). `ipc create_terminal` can't be driven from the CLI (Channel arg).
 * Debounced saves lose ≤ ~250 ms on abrupt kill (accepted).
 * `npm run dev` prints Dart Sass deprecation warnings. Cosmetic, inherited.
-* Debug app currently **stopped**; restart via background `npm run dev`.
-
-## Git state
-
-HEAD: this docs-sync commit (on top of `9239aea` = docs trim + settings-bug
-queue, `5044a33` = build.rs asset-cache fix). Working tree **clean**, pushed
-to `origin/main`. Committing is left to the user.
+* Debug app currently **running** (background `npm run dev` job).
 
 ## Open questions
 

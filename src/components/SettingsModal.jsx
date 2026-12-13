@@ -98,6 +98,56 @@ function CommittedInput({ value, onCommit, ...rest }) {
 }
 
 /**
+ * Font-size number field (stepper). Commits on blur/Enter like the
+ * font-family field, but — unlike the old uncontrolled `defaultValue`
+ * version — tracks external `value` changes while the user is not typing,
+ * so stepper clicks, reset and the server echo all show up in the field
+ * (the reported "font size decoupled from the input" bug). Out-of-range
+ * values are clamped here for immediate feedback; the backend clamps too
+ * and its echo is authoritative.
+ */
+function FontSizeInput({ value, min, max, onCommit, ...rest }) {
+  const [draft, setDraft] = useState(String(value));
+  const focused = useRef(false);
+
+  useEffect(() => {
+    if (!focused.current) setDraft(String(value));
+  }, [value]);
+
+  const commit = () => {
+    focused.current = false;
+    const trimmed = draft.trim();
+    const v = trimmed === '' ? Number.NaN : Number(trimmed);
+    if (Number.isNaN(v)) {
+      setDraft(String(value)); // empty or garbage: revert to the live value
+      return;
+    }
+    const clamped = Math.min(max, Math.max(min, v));
+    setDraft(String(clamped));
+    if (clamped !== value) onCommit(clamped);
+  };
+
+  return (
+    <input
+      {...rest}
+      className="settings-input settings-input--number"
+      type="number"
+      min={min}
+      max={max}
+      value={draft}
+      onFocus={() => {
+        focused.current = true;
+      }}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') e.target.blur();
+      }}
+    />
+  );
+}
+
+/**
  * The preferences surface (plan §7 backlog, D23). Every control commits
  * immediately through `applyPatch` (theme select, checkbox, steppers) or on
  * blur/Enter (font family), so there is no Save button. The quake shortcut
@@ -219,22 +269,12 @@ export default function SettingsModal({ open, onClose }) {
                 >
                   −
                 </button>
-                <input
+                <FontSizeInput
                   id="settings-fontsize"
-                  className="settings-input settings-input--number"
-                  type="number"
-                  min="8"
-                  max="32"
-                  defaultValue={settings.fontSize}
-                  onBlur={(e) => {
-                    const v = parseInt(e.target.value, 10);
-                    if (!Number.isNaN(v) && v !== settings.fontSize) {
-                      setField({ fontSize: v });
-                    }
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') e.target.blur();
-                  }}
+                  value={settings.fontSize}
+                  min={8}
+                  max={32}
+                  onCommit={(fontSize) => setField({ fontSize })}
                 />
                 <button
                   type="button"
