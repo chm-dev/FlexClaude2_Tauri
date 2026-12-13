@@ -1,5 +1,6 @@
 mod commands;
 mod config;
+mod log;
 mod pty;
 mod shells;
 mod state;
@@ -23,6 +24,49 @@ const WINDOW_LABEL: &str = "main";
 /// — see `window/quake.rs`.
 const SHORTCUT_TOGGLE: &str = "alt+`";
 
+/// Modal alert for a fatal startup problem (user decision 2026-12-13): the
+/// global shortcut could not be registered, so the instance is closed before
+/// the window is ever rendered. Blocks until the user dismisses the dialog;
+/// the log path is shown so the detail is findable afterwards.
+#[cfg(windows)]
+fn show_startup_error(detail: &str, log_path: &std::path::Path) {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        MessageBoxW, MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MB_TOPMOST,
+    };
+    use windows::core::PCWSTR;
+
+    let log = log_path.display().to_string();
+    let text = format!(
+        "FlexClaude Terminal could not start.\r\n\r\n\
+         {detail}\r\n\r\n\
+         Another application is probably already using {SHORTCUT_TOGGLE}.\r\n\r\n\
+         Close the conflicting application and start FlexClaude Terminal again.\r\n\r\n\
+         Details were written to:\r\n{log}"
+    );
+    let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    let caption: Vec<u16> = "FlexClaude Terminal"
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+
+    unsafe {
+        MessageBoxW(
+            None,
+            PCWSTR(wide.as_ptr()),
+            PCWSTR(caption.as_ptr()),
+            MB_OK | MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST,
+        );
+    }
+}
+
+/// Non-Windows fallback: the alert has nowhere to go, so it lands in the log
+/// only. The project is Windows-only in practice (`main.rs` is
+/// `windows_subsystem = "windows"`); this keeps the crate portable-shaped.
+#[cfg(not(windows))]
+fn show_startup_error(detail: &str, _log_path: &std::path::Path) {
+    eprintln!("FATAL: {detail}");
+}
+
 pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -32,11 +76,53 @@ pub fn run() {
                 .app_config_dir()
                 .unwrap_or_else(|_| std::env::temp_dir());
 
+            // `--hidden` start (parity with `main.js:173-176`): build the
+            // window without ever showing it; Alt+` reveals it later. The
+            // flag only takes effect when the shortcut registered cleanly —
+            // a hidden window whose shortcut is dead would be unreachable.
+            let argv: Vec<String> = std::env::args().skip(1).collect();
+            let hidden = argv.iter().any(|a| a == "--hidden");
+            log::line(&config_dir, &format!("startup: hidden={hidden}, args={argv:?}"));
+
             app.manage(AppState {
                 terminals: pty::Manager::new(),
                 config: config::Config::load(&config_dir),
                 focused: AtomicBool::new(false),
             });
+
+            // The shortcut is registered BEFORE the window is built, and a
+            // failure aborts startup before anything is rendered (user
+            // decision 2026-12-13, overrides plan D14/R4): with
+            // `skip_taskbar` + the top bar hidden by default, a dead shortcut
+            // makes the app unreachable, so instead of carrying on we alert
+            // the user and exit. Nothing has been spawned at this point.
+            let handle = app.handle().clone();
+            if let Err(e) = app.global_shortcut().on_shortcut(
+                SHORTCUT_TOGGLE,
+                move |_app, _shortcut, event| {
+                    if event.state != ShortcutState::Pressed {
+                        return;
+                    }
+                    let Some(window) = handle.get_webview_window(WINDOW_LABEL) else {
+                        return;
+                    };
+                    let state = handle.state::<AppState>();
+                    window::quake::toggle(
+                        &window,
+                        state.focused.load(Ordering::SeqCst),
+                        &state.config,
+                    );
+                },
+            ) {
+                let detail = format!("could not register {SHORTCUT_TOGGLE}: {e}");
+                log::line(&config_dir, &format!("FATAL: {detail}"));
+                show_startup_error(&detail, &config_dir.join("app.log"));
+                // Persist a possible first-run migration before the abrupt
+                // end; no PTYs exist yet, so there is nothing else to tear
+                // down. Exit code 1: startup failed, the user must act.
+                app.state::<AppState>().config.flush();
+                std::process::exit(1);
+            }
 
             // The window is built here rather than declared in
             // `tauri.conf.json`: config windows are created *after* the setup
@@ -92,31 +178,9 @@ pub fn run() {
             let _ = window.set_size(PhysicalSize::new(bounds.width, bounds.height));
             let _ = window.set_position(PhysicalPosition::new(bounds.x, bounds.y));
 
-            let _ = window.show();
-            let _ = window.set_focus();
-
-            let handle = app.handle().clone();
-            if let Err(e) = app.global_shortcut().on_shortcut(
-                SHORTCUT_TOGGLE,
-                move |_app, _shortcut, event| {
-                    if event.state != ShortcutState::Pressed {
-                        return;
-                    }
-                    let Some(window) = handle.get_webview_window(WINDOW_LABEL) else {
-                        return;
-                    };
-                    let state = handle.state::<AppState>();
-                    window::quake::toggle(
-                        &window,
-                        state.focused.load(Ordering::SeqCst),
-                        &state.config,
-                    );
-                },
-            ) {
-                // R4: the window has no taskbar entry and the top bar is hidden
-                // by default, so a dead shortcut would make the app
-                // unreachable. It is already on screen, so log and carry on.
-                eprintln!("FATAL: could not register {SHORTCUT_TOGGLE}: {e}");
+            if !hidden {
+                let _ = window.show();
+                let _ = window.set_focus();
             }
 
             Ok(())

@@ -231,14 +231,17 @@ Why threads instead of `tokio` tasks: the reader is a blocking Win32 pipe read; 
 
 ### 2.4 Window and lifecycle
 
-Startup sequence in `setup`:
+Startup sequence in `setup` (as implemented):
 
-1. Read config (with one-time migration, §2.5).
-2. `WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))`
+1. Read config (with one-time migration, §2.5); parse `--hidden` from argv; log startup to `app.log`.
+2. Register the Alt+` shortcut **before creating the window**. Registration failure is fatal:
+   FATAL log line → modal error dialog (`MessageBoxW`) → config flush → `std::process::exit(1)`;
+   the window is never created (user decision 2026-12-13, supersedes the earlier
+   "log loudly and show the window anyway"; see R4, D14).
+3. `WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))`
    `.decorations(false).transparent(false).shadow(false).skip_taskbar(true).visible(false).resizable(true).disable_drag_drop_handler()`
    `.background_color(#1a181a)` (verified config key `backgroundColor`; `set_background_color` also exists) to kill the white flash.
-3. Resolve bounds (§2.5), `set_size(PhysicalSize)` then `set_position(PhysicalPosition)` (order matters: sizing first avoids a visible reflow), `set_focus()`.
-4. Register the Alt+` shortcut; if registration fails, log loudly and show the window anyway (see R4).
+4. Resolve bounds (§2.5), `set_size(PhysicalSize)` then `set_position(PhysicalPosition)` (order matters: sizing first avoids a visible reflow); `show()` + `set_focus()` only when not `--hidden`.
 
 Quake toggle logic (port of `src/globalShortcuts.js:17-36`):
 
@@ -583,7 +586,7 @@ Pass criteria:
 
 ### M3 — Quake hardening and lifecycle
 
-Build: monitor-aware bounds with scale factor, `--hidden`, shortcut-failure fallback, teardown kill, hidden-window test.
+Build: monitor-aware bounds with scale factor, `--hidden`, shortcut-failure fail-fast (error dialog + exit), teardown kill, hidden-window test.
 
 Pass criteria:
 
@@ -591,7 +594,7 @@ Pass criteria:
 2. Unplug the monitor the window is on, restart → window appears on the primary monitor at full width × half height.
 3. Save a bounds rect whose centre is off-screen → rejected (default used). This is stricter than `windowUtils.js:25-30`, which only tests the top-left point.
 4. Start with `--hidden` → nothing visible, no taskbar entry; `Alt+`` reveals it.
-5. Occupy `Alt+`` with another app, start normally → window is **visible**, and the log contains the registration failure.
+5. Occupy `Alt+`` with another app, start normally → modal error dialog, process exits (code 1), the window is never rendered (user decision 2026-12-13; supersedes the original "window visible" criterion).
 6. Hide for 10 minutes with a `for /L` job emitting ~50 MB → on show, `Ctrl+End` scrollback shows the tail and the terminal is responsive within 500 ms.
 7. `taskkill /F` on the app process leaves no orphan shell or `conhost.exe` (add the Job Object if it does).
 
@@ -672,11 +675,11 @@ Mitigation: `dragDropEnabled:false`; add the file-drop navigation guard; M2.2 an
 
 **R4 — Global shortcut failure creates an unreachable app (M).**
 Evidence: `show:false` + `skipTaskbar:true` + TopBar hidden by default; source only logs the failure (`globalShortcuts.js:38-45`).
-Mitigation: always show on startup unless `--hidden` **and** both shortcuts registered; log to a file; document a `--show` escape hatch; consider a tray icon in M5 if this bites.
+Mitigation (implemented, user decision 2026-12-13): **fail fast** — registration failure → FATAL log + modal error dialog naming the shortcut + config flush + `exit(1)`, before the window is created. The dialog makes the cause visible to the user, so no tray icon or `--show` escape hatch is needed; `--hidden` does not bypass the check. Supersedes the earlier "always show unless `--hidden`" design.
 
 **R5 — Orphaned shell/conhost processes on Windows (M).**
 Evidence: in tests, closing the ConPTY ended a running shell, and force-killing the host left nothing behind (§2.6). Grandchildren are untested. The Electron app's "force kill" only terminates one PID (`src/main.js:184-190`).
-Mitigation: close the ConPTY + `killer.kill()` (§2.3). If M1.9 or M3.7 finds survivors, add a Job Object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` ⚠️.
+Mitigation: close the ConPTY + `killer.kill()` (§2.3). If M1.9 or M3.7 finds survivors, add a Job Object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` ⚠️. **M3 result (2026-12-13)**: `taskkill /F` left no orphan shell/conhost; a console-attached grandchild died with its tab (`CTRL_CLOSE_EVENT`); a *detached* grandchild (own console, `Start-Process`) survives app kill — identical to Electron's single-PID kill (C6), so the Job Object condition was judged not met; recorded as a known edge, not adopted.
 
 **R6 — `portable-pty` behavioural differences vs `node-pty` (H).**
 Known differences (§2.6): no reader EOF on shell exit; a startup cursor handshake (patched, P1); inverted `kill()` result (patched, P2). Remaining unknowns: `TERM` must be set manually (no `name` option); Ctrl+C/`\x03` delivery to `cmd.exe` depends on ConPTY input mode; `wsl.exe` interop with a Windows `cwd`; `-NoExit` behaviour is shell-side and unchanged.
@@ -826,13 +829,13 @@ Non-blocking nits also corrected in the plan but not counted above: the repo's o
 | D11 | Window effects | opaque window, no effects | user decision 2026-12-10; `acrylic` in the source is a no-op | High |
 | D12 | Drag & drop | `dragDropEnabled:false` | verified doc: required for HTML5 DnD on Windows | High |
 | D13 | Window geometry | physical px + stored scale factor + rect validation | source's DIP/top-left-only check is insufficient | Medium-High |
-| D14 | Global shortcuts | plugin registered in Rust; press-only; failure → show window | `ShortcutState::Pressed` verified; lockout risk §1.8 | High |
+| D14 | Global shortcuts | plugin registered in Rust, before window creation; press-only; failure → error dialog + exit(1) | `ShortcutState::Pressed` verified; user decision 2026-12-13 supersedes "failure → show window"; verified live (dialog + exit code 1) | High |
 | D15 | `"Alt+\`"` spelling | `"Alt+\`"` parses (also `"Alt+Backquote"`) | `global-hotkey` 0.11.0 source: `parse_hotkey` splits on `+`, `parse_key` maps `` "`" `` → `Backquote` | High |
 | D16 | Tokio | not added | blocking ConPTY reads need threads, not tasks | Medium |
 | D17 | Single instance | not implemented in M1 | Electron has none; adding it changes behaviour (second launch becomes a no-op) | Medium |
 | D18 | `ws` dependency | delete at cutover | unused in `src/` | High |
 | D19 | Error convention | always `Ok(envelope)`, never `Err` | `saveLayout` call sites have no `.catch()` (`App.jsx:409,446,483,535`) | High |
-| D20 | Windows child reaping | close ConPTY + `killer.kill()`; Job Object only if grandchildren survive | tested for the direct shell (§2.6); grandchildren untested | Medium |
+| D20 | Windows child reaping | close ConPTY + `killer.kill()`; Job Object only if grandchildren survive | M3.7 + M1.9 crit 9 verified (R5); detached grandchildren survive — parity with Electron (C6); Job Object declined | Medium |
 | D21 | Toggle slide animation | deferred to post-cutover backlog (§7 "After M6"); port stays plain `hide()`/`show()` | user decisions 2026-12-10 (cut) and 2026-12-12 (deferred, not abandoned) | High |
 
 ---

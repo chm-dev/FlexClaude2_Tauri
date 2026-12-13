@@ -1,69 +1,50 @@
 # Handoff
 
-Last updated: 2026-12-12. This file is small on purpose — only what the next
+Last updated: 2026-12-13. This file is small on purpose — only what the next
 session needs. All history, evidence and implementation detail lives in
 `PROGRESS.md` (chronological, newest first); consult it when you need the why
 or the proof.
 
 ## Current state
 
-**M2 (IPC completeness) is complete and accepted**: all 8 commands over Tauri
-IPC, wire contract verified live, every renderer flow driven with tauri-pilot.
-**M1 is complete and accepted** too. `cargo test` 8/8, `npm run build:react`
-OK. The app runs via `npm run dev`; self-contained builds were verified by the
-user.
+**M3 (Quake hardening and lifecycle) is complete** (uncommitted, on top of
+HEAD `2f92c37`): monitor-aware bounds with scale factor + 9 unit tests,
+`--hidden` start, file logging (`app.log`, new `log.rs`), shortcut-failure
+**fail-fast** — error dialog + `exit(1)` before the window is created (user
+decision 2026-12-13, supersedes "show window anyway"; plan §2.4/§7-M3.5/R4/
+D14 updated to match), teardown kill verified. `cargo test` 20/20.
+Verified live: B3 bogus-bounds rejection, B4 hidden start + toggle, B5
+dialog + exit code 1, B7 no orphan shell/conhost after `taskkill /F` + tab
+close kills console-attached grandchildren. Evidence: PROGRESS.md → "M3:
+Quake hardening and lifecycle — complete".
 
-**Terminal scrollback persistence is complete, finalized and user-tested**
-(2026-12-12, uncommitted). Renderer-only, `localStorage` `scrollback:<id>`;
-storage is **v3 = plain text** (`{t, v:3, lines:[string]}`) — the v2 colored-run
-design is retired (fragile: SGR fossils, marker stacking, escape-state desync;
-the user opted for robustness over color); v2/v1 entries are still read and
-upgraded on the next flush. Restore writes the history lines, then blank-line
-filler (`rows` CRLFs) + cursor-up so the history sits **entirely above the
-viewport**: shells redraw with absolute CUPs, which are viewport-relative in
-xterm, so they must land on blank filler, never on history. A restored
-terminal therefore shows a **blank viewport — by design; scroll up reveals the
-history** (user-confirmed). No `--- previous session ---` marker (stripped
-from old entries on read). **History is capped at 800 lines**
-(`SCROLLBACK_LINES` ≈ 20 screens at the fixed 40 rows) — the xterm `scrollback`
-option bounds live scrolling and persisted history together;
-`SCROLLBACK_MAX_TEXT` (128 KB) remains as a quota safety net. Flush: 5 s
-dirty-gated + `pagehide`/`visibilitychange`; the entry is dropped 1.5 s after
-tab close (HMR-safe grace). All debug instrumentation is stripped;
-`vite build` ✓; end-to-end verified (`ipc write_terminal` → shell →
-filesystem). Mechanics + evidence: PROGRESS.md → "Scrollback: v3 plain-text
-restore, 800-line cap, finalized".
+Remaining M3 criteria are user-dependent or deferred: B1 (100 %→150 %
+scaling), B2 (unplug monitor), B6 (10-min hidden soak, R2).
+
+**M1 and M2 are complete and accepted**; scrollback persistence is complete,
+finalized and user-tested (v3 plain text, 800-line cap, blank viewport by
+design).
 
 | Piece | State |
 |---|---|
 | Renderer (`src/`) | copied verbatim from the Electron app; differs in `main.jsx` (+2 imports), `src/platform/`, and drag-region removal in `TopBar.jsx`/`App.jsx`/`app.scss` |
 | `src/platform/electronAPICompat.js` | `window.electronAPI` over `invoke()`/`Channel`; all 8 commands incl. real `saveLayout`/`loadLayout` |
-| `src-tauri` | `lib.rs`, `state.rs`, `commands/`, `pty/`, `shells.rs`, `config.rs`, `window/` |
+| `src-tauri` | `lib.rs`, `state.rs`, `commands/`, `pty/`, `shells.rs`, `config.rs`, `window/` (+ new `log.rs`) |
 | Vendored PTY | `portable-pty` 0.9.0 + P1/P2, documented in `PATCHES.md` |
 
 ## Next steps
 
-1. **Next up: M3 — Quake hardening and lifecycle** (plan §7). Build:
-   monitor-aware bounds with scale factor, `--hidden` start,
-   shortcut-failure fallback, teardown kill, hidden-window test.
-   Pass criteria:
-   - 100 % → 150 % display scaling between runs: apparent window size
-     unchanged (a `scaleFactor` is already saved in `bounds` — verify the
-     correction works).
-   - Unplug the window's monitor, restart → it appears on the primary
-     monitor, full width × half height.
-   - Bounds rect whose centre is off-screen → rejected, defaults used
-     (stricter than Electron's top-left-only check). *Already implemented —
-     verify against the criterion.*
-   - `--hidden` start → nothing visible, no taskbar entry; Alt+` reveals.
-   - Alt+` occupied by another app → window still visible, log contains the
-     registration failure. *R4 fallback believed already working — verify.*
-   - Hide 10 min under ~50 MB of output (`for /L` job) → on show, Ctrl+End
-     shows the tail, terminal responsive < 500 ms (the R2 WebView2
-     throttling test).
-   - `taskkill /F` leaves no orphan shell or conhost (add a Job Object if it
-     does). *A hard Stop-Process already left no orphans — verify.*
-2. Then M4 (perf + platform parity) – M6 (cutover) as in plan §7.
+1. **User-dependent M3 criteria**: B1 (switch 100 %→150 % scaling, relaunch —
+   apparent window size unchanged), B2 (unplug the window's monitor, restart
+   → primary monitor, full width × half height), B6 (hide 10 min under ~50 MB
+   output → on show, tail visible and responsive < 500 ms; the R2 WebView2
+   throttling test).
+2. **Then M4 — Perf + platform parity** (plan §7): 20 MB type-in, 8
+   concurrent emitters with checksum, drag/drop splits, WebGL renderer,
+   Monaco languages, spreadsheet persist.
+3. Optional hardening (not adopted for Electron parity): Job Object
+   (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) to reap detached grandchildren;
+   R11 startup WebView2-version logging.
 
 ## Known rough edges, expected and not bugs
 
@@ -75,27 +56,39 @@ restore, 800-line cap, finalized".
   re-attach, but there is no replay buffer for the gap yet).
 * A ` > ` fragment was seen below the prompt in restored PowerShell history;
   the user reports all works — uninvestigated.
-* Shells verified end-to-end under Tauri: `cmd` and `pwsh`
-  (`shellId: "powershell"` — commands, output, scrollback restore). `wps` and
-  `wsl` have never been run under this code.
+* Shells verified end-to-end under Tauri: `cmd`, `pwsh`
+  (`shellId: "powershell"`) and `wps` (restored tab driven via IPC). `wsl`
+  has never been run under this code.
+* **Detached grandchildren survive app kill** (`Start-Process` with its own
+  console). Parity with Electron's single-PID kill (C6); the Job Object was
+  declined (D20/R5). Console-attached children die with the tab.
 * Minimizing persists the *minimized* rect as `bounds`; `resolve` rejects an
   off-screen centre → defaults on restart. Parity with Electron; an
   `is_minimized()` guard is a one-liner if it ever bothers anyone.
 * `npm run dev` prints Dart Sass deprecation warnings. Cosmetic, inherited.
+* **Dev-loop hygiene**: launch the app only via `npm run dev` (`tauri dev`).
+  A shadow `vite` on port 5173 makes `tauri dev`'s own vite die
+  (`strictPort: true`) and aborts the loop. Killing the app exits `tauri dev`
+  (code 1) — expected; restart per test run.
 * If the app ever misbehaves in a way the source cannot explain (e.g. a
   `ReferenceError` against a `TerminalComponent.jsx?t=…` URL in the logs),
   restart the dev server: Vite's in-memory transform cache can hold a broken
   intermediate transform from rapid successive edits while disk is clean.
   Detail in PROGRESS.md → same-named section, pitfalls paragraph.
+* `tauri-pilot ipc create_terminal` cannot be driven from the CLI (it needs a
+  `Channel<String>` arg the CLI can't synthesize). Use restored-layout
+  terminal ids with `write_terminal` / `close_terminal`.
 
 ## Git state
 
-HEAD `7e5e9df` (scrollback persistence committed; M1/M2 at `e434492`).
-Working tree clean, in sync with `origin/main`.
+HEAD `2f92c37` (Docs update; scrollback at `7e5e9df`, M1/M2 at `e434492`).
+Working tree: M3 changes uncommitted — `src-tauri/src/lib.rs` and
+`src-tauri/src/window/bounds.rs` modified, `src-tauri/src/log.rs` new.
+**Do not commit** (user instruction; committing is left to the user).
 
 ## Open questions
 
-* Whether programs started inside a shell survive closing it (plan R5,
-  criterion 9).
-* WebView2 throttling of the hidden quake window (R2) — M3 concern.
+* B6 (WebView2 throttling of the hidden window, R2) — deferred, not run.
+* Whether detached-grandchild survival (Job Object, D20) should be revisited
+  for release builds.
 * The revised plan has not had a start-to-finish consistency read.

@@ -7,6 +7,85 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-13 — M3: Quake hardening and lifecycle — complete (uncommitted)
+
+M3 (plan §7) implemented and verified live, on top of HEAD `2f92c37`
+(working tree: `lib.rs` + `window/bounds.rs` modified, `log.rs` new — not
+committed, per user instruction). `cargo test` 20/20 (8 pre-existing + 3
+`log` + 9 `bounds`), `cargo build` debug OK.
+
+**Shortcut failure is now fatal (user decision, supersedes plan §2.4 / M3.5).**
+The user rejected the "show the window anyway" fallback: if the global
+shortcut registration fails, the app must show an error and close *before the
+window is rendered*. Implemented in `setup()`: the shortcut is registered
+**before** window creation; on `Err` → FATAL line in `app.log` → modal error
+dialog (`MessageBoxW`, `MB_OK|MB_ICONERROR|MB_SETFOREGROUND|MB_TOPMOST`,
+caption naming `` Alt+` ``) → `config.flush()` → `std::process::exit(1)`.
+Verified live with the packaged Electron app holding `` Alt+` ``: dialog
+appeared, window never created, exit code 1 (B5). Plan §2.4, §7-M3.5, R4 and
+D14 updated to match.
+
+**`--hidden` start.** `argv` is parsed for `--hidden` before window creation;
+the window is created hidden (`visible(false)` in the builder) and
+`show()` + focus happen only when not hidden. Verified (B4): nothing visible,
+no taskbar entry; `` Alt+` `` reveals it.
+
+**File logging.** `src-tauri/src/log.rs` (new): append-only `app.log` in the
+config dir; `line(dir, message)` + UTC stamp (`utc_stamp` /
+`civil_from_days`; 3 unit tests). Motivation: `#![windows_subsystem =
+"windows"]` means `eprintln!` goes nowhere in release. Startup is logged.
+
+**Bounds refactor + tests.** `window/bounds.rs` split into pure helpers —
+`rescaled_size(width, height, saved_scale, current_scale)` (ratio 1.0 when
+`saved_scale <= 0`, i.e. corrupt/missing scale keeps the size as-is) and
+`centre_on_screen(x, y, w, h, monitors)` (empty list → true; centre inside any
+monitor rect, half-open) — plus 9 unit tests. `resolve()` keeps the saved
+position (A4 decision) and rejects a rect whose **centre** is off-screen →
+default bounds (primary monitor, full width × half height).
+
+**Verified live this session:**
+
+- B3 (M3.3): bogus bounds `x=5000` (centre off-screen) written to
+  `config.json` → app resolved to default 2560×720 @ (0,0) (measured via
+  `GetWindowRect` on the app window; pilot viewport agreed). Config restored
+  afterwards — **bounds reverted only; layout kept as-is** (the user may have
+  changed it manually). Pre-test backup at
+  `%APPDATA%\com.example.flexclaude-terminal\config.json.m3-backup`.
+- B4 (M3.4): `--hidden` + toggle — verified live.
+- B5 (M3.5, revised criterion): shortcut-failure dialog + exit(1) —
+  verified live.
+- B7 (M3.7 + M1.9 crit 9): `taskkill /F` on the app left no orphan
+  shell/conhost (whole tree died); `close_terminal` (tab close) killed a
+  console-attached `ping` grandchild (`CTRL_CLOSE_EVENT` reaps everything
+  attached to the ConPTY). A **detached** grandchild (`Start-Process ping
+  -WindowStyle Hidden`, own console) survived app kill — identical to
+  Electron's single-PID kill (C6), so the D20/R5 Job Object condition
+  ("if survivors found") was judged not met; recorded as a known edge,
+  Job Object not adopted.
+
+**Deferred / user-dependent:**
+
+- B6 (M3.6, R2 WebView2 hidden-window throttling): the 10-min hide under
+  ~50 MB output was not run — deferred at user discretion.
+- B1 (100 %→150 % scaling) and B2 (unplug monitor): require user hardware
+  actions; not performed in this session.
+- R11's "record the WebView2 runtime version in the log at startup"
+  mitigation is not implemented (no convenient Rust API); deferred.
+
+**Methodology note (user correction):** the debug app is launched via
+`npm run dev` (`tauri dev`), not by `Start-Process`-ing a prebuilt exe. A
+shadow `vite` process holding port 5173 makes `tauri dev`'s own vite die
+(`strictPort: true` in `vite.config.js`) and aborts the whole dev loop — the
+"node process running, cannot start again" symptom. Killing the app makes
+`tauri dev` exit (code 1) — expected; restart the job per test run.
+
+**IPC test limitation (found):** `tauri-pilot ipc create_terminal` fails —
+"command create_terminal missing required key onData": the CLI cannot
+synthesize a `Channel<String>` argument. Drive terminals via restored-layout
+ids with `write_terminal` / `close_terminal` instead.
+
+---
+
 ## 2026-12-12 — Scrollback: v3 plain-text restore, 800-line cap, finalized
 
 All in `src/components/TerminalComponent.jsx`, uncommitted (HEAD `e434492`).
