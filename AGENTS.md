@@ -66,6 +66,13 @@ Port of the Electron app **flexclaude-terminal** (`C:\dev\AI\FlexClaude2`) to **
   accepts `package/feature` syntax for direct dependencies (verified
   2026-12-13). Never hardcode the feature in Cargo.toml — it would break
   `tauri dev`/HMR.
+- `tauri-codegen` caches embedded assets as brotli under content-hash names
+  and never rewrites an existing cache file; an interrupted build can leave a
+  0-byte entry that later builds reuse, so the chunk fails to decompress at
+  runtime and Tauri serves the index.html fallback for a .js URL
+  (`SyntaxError: Unexpected token '<'`). `src-tauri/build.rs` self-heals by
+  deleting 0-byte entries before codegen; if one still serves HTML, delete
+  `target/release/build/<pkg>/*/out/tauri-codegen-assets` and rebuild.
 
 ### Vite dev server
 
@@ -130,6 +137,17 @@ to a no-op.
 - Full command reference: `tauri-pilot --help` or the
   [README](https://github.com/mpiton/tauri-pilot).
 
+## Debugging release builds
+
+Release builds compile `tauri-plugin-pilot` to a no-op and have no devtools,
+so inspect them with WebView2's CDP: launch with
+`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=9222
+--remote-allow-origins=*'` and talk to `http://127.0.0.1:9222/json` over a
+WebSocket (Node 24 global `WebSocket`). Type into terminals with CDP `char`
+key events plus a final `char '\r'` for Enter — `keyDown` events drop the
+space key and mangle shifted chars. `window.__TAURI__` is not exposed in
+release, so renderer-side `invoke` is unreachable from eval.
+
 ## Toolchain (installed; do not reinstall or repair)
 
 - Rust 1.100.1 `x86_64-pc-windows-msvc`; cargo is in `%USERPROFILE%\.cargo\bin` (add to `PATH` in a new shell).
@@ -141,4 +159,4 @@ to a no-op.
 - `cmd.exe` autoruns Clink here, so its startup output is noisy.
 - Run PTY test programs with a time limit and redirect output to a file; a hung one piped to `Out-String` shows nothing.
 - The user's existing Electron settings and layout are in `%APPDATA%\flexclaude-terminal\config.json`.
-- The user's packaged Electron app owns the global ``Alt+` `` hotkey while it runs, so the Tauri app logs a registration failure and the toggle does nothing there. Quit `FlexClaude Terminal.exe` before testing the quake toggle.
+- The user's packaged Electron app owns the global ``Alt+` `` hotkey while it runs. The Tauri app treats quake-shortcut registration failure as **fatal** (alert + exit 1 before the window is built, deliberate 2026-12-13 decision — a skip-taskbar quake with a dead shortcut is unreachable), so quit `FlexClaude Terminal.exe` before launching the Tauri app, or it exits with code 1.

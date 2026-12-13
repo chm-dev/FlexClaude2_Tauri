@@ -7,6 +7,18 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-13 — Release-build editor fix: tauri-codegen asset-cache poisoning (uncommitted)
+
+Release builds rendered editor tabs as "Error rendering component" with
+`SyntaxError: Unexpected token '<'`: an interrupted build left a 0-byte entry
+in tauri-codegen's content-hashed brotli asset cache, which its exists-guard
+never rewrites — so the chunk failed to decompress at runtime and Tauri served
+the index.html fallback for a .js URL. `src-tauri/build.rs` now self-heals by
+deleting 0-byte cache entries before codegen; the release build was rebuilt
+and verified (editors + terminal live, `cargo test` 34/34).
+
+---
+
 ## 2026-12-13 — After-M6 backlog implemented: quake slide, settings, shortcut rebinding (uncommitted)
 
 The three deferred features from PORTING_PLAN §7 "After M6" are implemented and

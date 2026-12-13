@@ -31,6 +31,12 @@ Plan updated same day: §2.4 note, §3.1 rows 9–11, §7 backlog marks, D21
 revised, **D23/D24 added**. Evidence and live-verification details:
 PROGRESS.md → "After-M6 backlog implemented".
 
+**Release-build editor bug fixed same day** (tauri-codegen asset-cache
+poisoning: a 0-byte brotli entry made Tauri serve index.html for a .js
+chunk). `src-tauri/build.rs` now self-heals by deleting 0-byte cache entries;
+release build rebuilt and verified. Details: PROGRESS.md → "Release-build
+editor fix".
+
 | Piece | State |
 |---|---|
 | Renderer (`src/`) | D22 edits + new: `SettingsModal.jsx`, `useSettings.jsx`, `settings/themes.js`, `platform/shortcuts.js`; `App.jsx`, `TopBar.jsx`, `TerminalComponent.jsx`, `useFocusManager.js`, `main.jsx`, `app.scss`, `electronAPICompat.js` edited |
@@ -39,7 +45,13 @@ PROGRESS.md → "After-M6 backlog implemented".
 
 ## Next steps
 
-- **M6 cutover is the next task** (user decision 2026-12-13; plan §7).
+- **Settings bugs (user-reported 2026-12-13, not yet reproduced/fixed):**
+  1. Font size: changing it updates the font but not the input value; the
+     input only shows the real value after reopening settings — the two seem
+     decoupled (check `SettingsModal.jsx` / `useSettings.jsx`).
+  2. Default terminal setting does nothing — the default terminal button
+     always opens cmd (check the shell default in `create_terminal`).
+- **M6 cutover** (user decision 2026-12-13; plan §7).
   Scope is now just six file deletions — everything else is already done:
   1. `git rm` these (they reference only each other; the renderer imports
      none of them — verified by repo-wide grep, `index.html` loads
@@ -54,8 +66,9 @@ PROGRESS.md → "After-M6 backlog implemented".
      still work), `cargo test` (34/34). Then log in PROGRESS.md.
 - **M5 packaging deferred in full** (user decision 2026-12-13) — icons,
   installer, updater story all parked. The release binary already builds and
-  runs (`cargo build --release --features tauri/custom-protocol`,
-  smoke-tested 2026-12-13), so nothing blocks on it.
+  runs (`cargo build --release --features tauri/custom-protocol`;
+  smoke-tested 2026-12-13 — editor and terminal verified live via CDP after
+  the asset-cache fix), so nothing blocks on it.
 - **M4 perf battery deferred** (user decision 2026-12-13) — return near
   release. M3 B1/B2/B6 likewise deferred.
 
@@ -85,9 +98,9 @@ PROGRESS.md → "After-M6 backlog implemented".
 
 ## Git state
 
-HEAD `2d70d4a` (docs sync; `47501d6` = D22 improvements, `90d6286` = M3).
-Working tree **dirty** with the uncommitted After-M6 feature work + doc
-updates (list via `git status`). Committing is left to the user.
+HEAD `8528d1a` (After-M6 backlog; `2d70d4a` = docs sync, `47501d6` = D22).
+Working tree **dirty** with the uncommitted release-build fix + doc updates
+(list via `git status`). Committing is left to the user.
 
 ## Open questions
 
