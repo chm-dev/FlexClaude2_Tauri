@@ -20,8 +20,8 @@ Verification all green (details: PROGRESS.md → "M6 cutover"):
 `tauri-pilot ping` ✓, `get_available_shells` contract intact, renderer
 mounted with xterm, quake shortcut registered.
 
-**The deletions are staged but NOT committed** (committing is the user's;
-see PROGRESS.md for the exact state on top of `4c4bae6`).
+**Committed and pushed 2026-12-13** (`02d822c` chore: M6 cutover, on top of
+`4c4bae6`); working tree clean.
 
 | Piece | State |
 |---|---|
@@ -31,9 +31,8 @@ see PROGRESS.md for the exact state on top of `4c4bae6`).
 
 ## Next steps
 
-- **Commit the M6 deletion** (staged: the six `D` entries on top of
-  `4c4bae6`). Nothing else is pending — the §7 "After M6" backlog is
-  complete and verified.
+- Nothing is pending — the §7 "After M6" backlog is complete and verified,
+  and M6 is committed (`02d822c`).
 - Everything scheduled is deferred by user decision (2026-12-13) and returns
   near release: **M5 packaging** (icons, installer, updater — the release
   binary already builds and runs), **M4 perf battery**, **M3 B1/B2/B6**.
