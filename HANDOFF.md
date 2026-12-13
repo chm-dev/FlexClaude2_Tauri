@@ -98,9 +98,9 @@ editor fix".
 
 ## Git state
 
-HEAD `8528d1a` (After-M6 backlog; `2d70d4a` = docs sync, `47501d6` = D22).
-Working tree **dirty** with the uncommitted release-build fix + doc updates
-(list via `git status`). Committing is left to the user.
+HEAD: this docs-sync commit (on top of `9239aea` = docs trim + settings-bug
+queue, `5044a33` = build.rs asset-cache fix). Working tree **clean**, pushed
+to `origin/main`. Committing is left to the user.
 
 ## Open questions
 
