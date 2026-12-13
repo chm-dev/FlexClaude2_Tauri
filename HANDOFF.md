@@ -7,55 +7,37 @@ or the proof. The plan, design and decision log live in `PORTING_PLAN.md`.
 
 ## Current state
 
-**Both user-reported settings bugs are fixed and live-verified** (details:
-PROGRESS.md → "Settings bugfixes"). `cargo test` **34/34**; no Rust changes.
+**M6 cutover is done** (user decision 2026-12-13; plan §7, simplified by D22 —
+no parity soak). The six Electron-era leftover files
+(`src/main.js`, `src/preload.js`, `src/globalShortcuts.js`,
+`src/toggleAnimation.js`, `src/windowUtils.js`, `src/shellConfig.js`) are
+deleted via `git rm`. Pre-delete grep: they referenced only each other;
+`index.html` loads `src/main.jsx`. `package.json`/`package-lock.json` were
+already Electron-free. `C:\dev\AI\FlexClaude2` untouched (read-only rule).
 
-1. **Font-size input decoupling — fixed.** `SettingsModal.jsx` font field is
-   now a controlled `FontSizeInput` (draft state + focused ref): stepper/reset
-   clicks update the display immediately, typed values commit on blur/Enter
-   with NaN-revert and 8..=32 clamp. Verified live both directions (stepper →
-   input → terminal → backend and back).
-2. **Default terminal "always cmd" — click path was already correct** (audit +
-   live check: with `defaultShell: "wps"` the 🖥️ button spawned
-   `powershell.exe` and the tab carried `config.shellId`). **Real gap was the
-   drag path**: dragged terminals got no `shellId` and fell back to cmd.
-   `App.onExternalDrag` now injects `settings.defaultShell` for dragged
-   terminal components without one (same value as the click path).
+Verification all green (details: PROGRESS.md → "M6 cutover"):
+`npm run build:react` ok; `cargo test` **34/34**; `npm run dev` — app runs,
+`tauri-pilot ping` ✓, `get_available_shells` contract intact, renderer
+mounted with xterm, quake shortcut registered.
 
-**Committed and pushed 2026-12-13** (settings-bugfix commit on top of
-`ceb1d31` docs-sync); working tree clean.
-
-The §7 "After M6" backlog (quake slide, preferences D23, shortcut rebinding)
-and the release-build asset-cache fix remain complete and verified; see
-PROGRESS.md.
+**The deletions are staged but NOT committed** (committing is the user's;
+see PROGRESS.md for the exact state on top of `4c4bae6`).
 
 | Piece | State |
 |---|---|
-| Renderer (`src/`) | `SettingsModal.jsx` (FontSizeInput), `App.jsx` (drag default-shell) edited this session; everything else as before (D22 + backlog files) |
-| `src-tauri` | unchanged this session; `settings.rs`, quake slide, config store all as before |
+| Renderer (`src/`) | Six Electron leftovers deleted; everything else as before (D22 + backlog files + settings bugfixes) |
+| `src-tauri` | unchanged; `settings.rs`, quake slide, config store all as before |
 | Vendored PTY | unchanged: `portable-pty` 0.9.0 + P1/P2, `PATCHES.md` |
 
 ## Next steps
 
-- **M6 cutover** (user decision 2026-12-13; plan §7).
-  Scope is just six file deletions — everything else is already done:
-  1. `git rm` these (they reference only each other; the renderer imports
-     none of them — verified by repo-wide grep, `index.html` loads
-     `src/main.jsx`): `src/main.js`, `src/preload.js`,
-     `src/globalShortcuts.js`, `src/toggleAnimation.js`,
-     `src/windowUtils.js`, `src/shellConfig.js`.
-  2. `package.json` / `package-lock.json` are already Electron-free —
-     nothing to remove (verified 2026-12-13).
-  3. Do **not** touch `C:\dev\AI\FlexClaude2` (read-only rule; the user's
-     packaged Electron app stays independent).
-  4. Verify: `npm run build:react`, `npm run dev` (app + toggle + settings
-     still work), `cargo test` (34/34). Then log in PROGRESS.md.
-- **M5 packaging deferred in full** (user decision 2026-12-13) — icons,
-  installer, updater story all parked. The release binary already builds and
-  runs (`cargo build --release --features tauri/custom-protocol`;
-  smoke-tested 2026-12-13 via CDP), so nothing blocks on it.
-- **M4 perf battery deferred** (user decision 2026-12-13) — return near
-  release. M3 B1/B2/B6 likewise deferred.
+- **Commit the M6 deletion** (staged: the six `D` entries on top of
+  `4c4bae6`). Nothing else is pending — the §7 "After M6" backlog is
+  complete and verified.
+- Everything scheduled is deferred by user decision (2026-12-13) and returns
+  near release: **M5 packaging** (icons, installer, updater — the release
+  binary already builds and runs), **M4 perf battery**, **M3 B1/B2/B6**.
+  Await the user's choice; don't start these unprompted.
 
 ## Known rough edges, expected and not bugs
 
@@ -75,19 +57,23 @@ PROGRESS.md.
   run under this code.
 * Quake shortcut registration failure is fatal (modal + exit(1), D14/D22).
   The user's packaged Electron app owns `` Alt+` `` while running — quit it
-  before testing the toggle.
+  before testing the toggle. A stale Tauri instance also holds the hotkey:
+  "HotKey already registered" in `app.log` means an old instance is alive.
 * Dev-loop hygiene: launch only via `npm run dev`; killing the app exits
   `tauri dev` code 1 (expected). Editing files while Vite's startup watcher is
   still spinning can kill the dev job (EBUSY) — finish edits before first
   start, or restart the job. Vite transform-cache corruption symptom + fix in
-  PROGRESS.md.
+  PROGRESS.md. A session ending can orphan its `node …vite.js` child —
+  "Port 5173 already in use" means check for one (verify CommandLine before
+  killing).
 * `tauri-pilot`: `click` takes a positional ref and works unfocused;
   `press`/`type` need OS focus — for in-app shortcuts dispatch synthetic
   `KeyboardEvent`s via `eval` instead (plain DOM listeners, no `isTrusted`
   check). `ipc create_terminal` can't be driven from the CLI (Channel arg).
 * Debounced saves lose ≤ ~250 ms on abrupt kill (accepted).
 * `npm run dev` prints Dart Sass deprecation warnings. Cosmetic, inherited.
-* Debug app currently **running** (background `npm run dev` job).
+* Debug app currently **running** (background `npm run dev` job, session
+  2026-12-13).
 
 ## Open questions
 

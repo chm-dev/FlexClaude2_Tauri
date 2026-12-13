@@ -7,6 +7,53 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-13 — M6 cutover: Electron-era leftovers deleted (staged, uncommitted)
+
+Plan §7 M6, simplified by D22 (no parity soak). Scope was exactly the six
+file deletions; `package.json`/`package-lock.json` were already Electron-free
+(verified earlier same day). `C:\dev\AI\FlexClaude2` untouched (read-only
+rule); the user's packaged Electron app is independent.
+
+**Deleted via `git rm`** (staged; commit left to the user per AGENTS.md):
+`src/main.js`, `src/preload.js`, `src/globalShortcuts.js`,
+`src/toggleAnimation.js`, `src/windowUtils.js`, `src/shellConfig.js`.
+
+**Pre-delete audit**: repo-wide grep — the six files reference only each
+other; `index.html` loads `/src/main.jsx`; nothing in `src/`,
+`package.json`, `vite.config.js` or any other config touches them.
+
+**Verification pass (all green)**
+
+1. `npm run build:react` — Vite build ok in 21.4 s (the >500 kB chunk
+   warnings are pre-existing: Spreadsheet/Editor components).
+2. `cargo test` (in `src-tauri`) — **34/34** passed.
+3. `npm run dev` — app starts and runs; `tauri-pilot ping` ✓;
+   `ipc get_available_shells --json` returns the ordered 4-shell array
+   (`cmd`, `powershell`, `wps`, `wsl`) with `{success:true}`; renderer
+   check via `eval`: title "FlexClaude Terminal", React root mounted,
+   `.xterm` present (saved layout restored). Quake shortcut registered
+   without the fatal path (registration failure = exit 1, so its absence
+   proves it registered).
+
+**Dev-loop incidents during the pass** (neither is an app bug)
+
+- First `npm run dev` died: Vite "Port 5173 is already in use" — an
+  orphaned `node …vite.js` (PID 7796, started the previous evening) left
+  over from the prior session's dev job. Confirmed via
+  `Win32_Process.CommandLine` that it was this project's Vite, then killed
+  it by id. (Prior session's job list was empty; the process had been
+  orphaned by the session ending.)
+- Second launch: app exited 1 immediately. `app.log` showed
+  `FATAL: could not register alt+`: HotKey already registered` — a prior
+  Tauri instance still held the global hotkey. The user killed that
+  instance; the third launch came up clean.
+
+**M6 is done.** Remaining scheduled work is all deferred by user decision
+(M5 packaging, M4 perf battery, M3 B1/B2/B6); HANDOFF "Next steps" carries
+the state.
+
+---
+
 ## 2026-12-13 — Settings bugfixes: font-size input sync + default-shell drag path (uncommitted)
 
 Both user-reported settings bugs (reported 2026-12-13, listed top-priority in
