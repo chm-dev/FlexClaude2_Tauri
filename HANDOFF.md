@@ -10,7 +10,7 @@ or the proof. The plan, design and decision log live in `PORTING_PLAN.md`.
 **Parity with the Electron app is dropped (user decision, D22).** The Tauri
 app carries new features/fixes and is the product going forward; focus is
 general performance and robustness. The five parity-enabled improvements are
-**complete and live-verified** (uncommitted, on top of HEAD `90d6286`):
+**complete and live-verified** (committed as `47501d6`):
 
 1. **Renderer edits allowed** — debounced layout saves (250 ms trailing,
    `pagehide`/unmount flush, structural saves immediate), event-driven
@@ -83,16 +83,10 @@ accepted before it.
 
 ## Git state
 
-HEAD `90d6286` (feat: M3 quake hardening and lifecycle; scrollback at
-`7e5e9df`, M1/M2 at `e434492`). Working tree — this session's parity-enabled
-batch, **uncommitted**: modified `src/App.jsx`,
-`src/components/TerminalComponent.jsx`, `src/hooks/useFocusManager.js`,
-`src/platform/electronAPICompat.js`, `src-tauri/Cargo.toml`,
-`src-tauri/src/{lib,state}.rs`, `src-tauri/src/commands/terminal.rs`,
-`src-tauri/src/pty/session.rs`, `src-tauri/src/window/bounds.rs`, the three
-docs; deleted `src/components/TestDragButton.jsx`; new
-`src-tauri/src/job.rs`. **Do not commit** (user instruction; committing is
-left to the user).
+HEAD `47501d6` (feat: drop Electron parity (D22) — replay buffer, job
+object, renderer improvements; M3 at `90d6286`, scrollback at `7e5e9df`,
+M1/M2 at `e434492`). Working tree clean. Committing is left to the user —
+ask before committing.
 
 ## Open questions
 
