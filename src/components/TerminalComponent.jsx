@@ -729,8 +729,14 @@ const TerminalComponent = ({ terminalId, shellId, onResize, onProcessExit, regis
       dataListener = window.electronAPI.onTerminalData(dataHandler);
       exitListener = window.electronAPI.onTerminalExit(exitHandler);
 
-      // Create terminal in main process first
-      window.electronAPI.createTerminal(terminalId, shellId).then(() => {
+      // Create terminal in main process first. The third argument is the R12
+      // handshake: unix ms of the last persisted scrollback capture (0 = none
+      // stored). If the PTY survived this page reload, the backend replays
+      // everything produced after that timestamp — the gap this reload left
+      // (see `Terminal::reattach` in session.rs). Restored history and replay
+      // are complementary by construction, so nothing duplicates or is lost.
+      const sinceMs = scrollbackTimestamp(scrollbackKey(terminalId));
+      window.electronAPI.createTerminal(terminalId, shellId, sinceMs).then(() => {
         console.log('Terminal created successfully:', terminalId);
         setIsReady(true);
         isReadyRef.current = true; // Update ref immediately for any pending resize

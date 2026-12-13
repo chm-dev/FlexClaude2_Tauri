@@ -18,16 +18,19 @@
 //!   is emitted by the coalescer after the reader disconnects, never by the
 //!   waiter, so "last output, then exit" ordering holds.
 
+use std::collections::VecDeque;
 use std::io::{ErrorKind, Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender, sync_channel};
 use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use base64::prelude::{Engine as _, BASE64_STANDARD};
 use portable_pty::{ChildKiller, CommandBuilder, PtySize, native_pty_system};
 use tauri::ipc::Channel;
 
 use super::Manager;
+use crate::job::Job;
 use crate::shells;
 use crate::shells::ShellDef;
 
@@ -37,6 +40,51 @@ const READ_BUF: usize = 8 * 1024;
 /// (Plan R1's batching, minus the idle wait that made the terminal laggy —
 /// see HANDOFF.md, "Performance: the PTY data path".)
 const MAX_BATCH: usize = 64 * 1024;
+
+/// Cap on the replay buffer, in bytes (R12): output produced while no
+/// renderer is listening — the page is reloading, a Vite HMR remount is
+/// in flight — is kept here and replayed to the reattached page instead of
+/// being lost. 256 KiB is a few seconds of very heavy output; the renderer's
+/// persisted scrollback covers anything older than this.
+const REPLAY_MAX_BYTES: usize = 256 * 1024;
+
+/// Bounded log of recent output batches, oldest first. Timestamps are unix
+/// milliseconds — the same clock as the renderer's `Date.now()`, which is how
+/// the reattach handshake decides what the new page is missing.
+struct ReplayBuf {
+    /// `(captured_at_unix_ms, payload)`
+    chunks: VecDeque<(u64, Vec<u8>)>,
+    bytes: usize,
+}
+
+impl ReplayBuf {
+    fn new() -> Self {
+        Self { chunks: VecDeque::new(), bytes: 0 }
+    }
+
+    fn push(&mut self, at_ms: u64, payload: &[u8]) {
+        self.bytes += payload.len();
+        self.chunks.push_back((at_ms, payload.to_vec()));
+        while self.bytes > REPLAY_MAX_BYTES {
+            if let Some((_, old)) = self.chunks.pop_front() {
+                self.bytes -= old.len();
+            }
+        }
+    }
+
+    /// Chunks captured strictly after `since_ms`, oldest first. Chunks at or
+    /// before `since_ms` are already in the renderer's restored scrollback.
+    fn newer_than<'a>(&'a self, since_ms: u64) -> impl Iterator<Item = &'a (u64, Vec<u8>)> + 'a {
+        self.chunks.iter().skip_while(move |&(ts, _)| *ts <= since_ms)
+    }
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
 
 /// The two Channels a terminal pushes into. Held behind a `Mutex` so a
 /// remounted component can swap them without restarting the PTY (plan §3.3.2).
@@ -87,12 +135,42 @@ pub struct Terminal {
     sinks: Arc<Mutex<Option<Sinks>>>,
     /// Set by `close()`; tells the coalescer to stay quiet about the exit.
     closing: Arc<AtomicBool>,
+    /// Recent output kept for reattach replay (R12) — see `ReplayBuf`.
+    replay: Arc<Mutex<ReplayBuf>>,
 }
 
 impl Terminal {
-    /// Point an existing terminal at new Channels (recreate-on-existing-id).
-    pub fn set_sinks(&self, sinks: Sinks) {
-        *self.sinks.lock().unwrap() = Some(sinks);
+    /// Point an existing terminal at new Channels (recreate-on-existing-id)
+    /// and replay, in order, everything produced after `since_ms` — the
+    /// timestamp of the renderer's last scrollback capture. The handshake
+    /// makes restored history and replay complementary by construction:
+    /// chunks at or before `since_ms` are already in the restored scrollback,
+    /// chunks after it were produced while no page was listening (page
+    /// reload — the R12 gap, HANDOFF "Known rough edges").
+    ///
+    /// Runs under the sinks lock: the coalescer's next flush (newer output)
+    /// needs the same lock, so replayed — older — chunks can never arrive
+    /// after live ones.
+    pub fn reattach(&self, sinks: Sinks, since_ms: Option<u64>) {
+        let mut guard = self.sinks.lock().unwrap();
+        if let Some(since) = since_ms {
+            // Clone out from under the replay lock before sending: sends are
+            // webview round-trips and must not hold the replay lock.
+            let replayed: Vec<Vec<u8>> = self
+                .replay
+                .lock()
+                .unwrap()
+                .newer_than(since)
+                .map(|(_, payload)| payload.clone())
+                .collect();
+            for payload in replayed {
+                let encoded = BASE64_STANDARD.encode(&payload);
+                if sinks.data.send(encoded).is_err() {
+                    break; // Page is gone again; nothing more to do.
+                }
+            }
+        }
+        *guard = Some(sinks);
     }
 
     pub fn write(&self, bytes: Vec<u8>) {
@@ -124,6 +202,12 @@ pub fn spawn(
     sinks: super::manager::SinksHolder,
     initial: PtySize,
     manager: Manager,
+    // App-wide job (D22): the shell and everything it spawns are killed when
+    // the app process ends. `None` = job creation failed at startup; the
+    // spawn still succeeds (behaviour degrades to the pre-job case).
+    job: Option<&Job>,
+    // Where `app.log` lives — job-assignment failures are logged there.
+    log_dir: &std::path::Path,
 ) -> Result<Arc<Terminal>, String> {
     let pty_system = native_pty_system();
     let pair = pty_system
@@ -166,6 +250,29 @@ pub fn spawn(
 
     let killer = child.clone_killer();
     let pid = child.process_id().unwrap_or(0);
+
+    // Job Object (D22): job membership is inherited, so a shell's detached
+    // grandchildren (`Start-Process` with its own console — the one case that
+    // survived an app kill) are killed with it. Done immediately after spawn:
+    // the shell's startup output takes far longer than this assignment, so
+    // nothing can escape the job in practice. Failure is non-fatal — log and
+    // carry on.
+    if let Some(job) = job {
+        match child.as_raw_handle() {
+            Some(raw) => {
+                if let Err(e) = job.assign(windows::Win32::Foundation::HANDLE(raw as _)) {
+                    crate::log::line(
+                        log_dir,
+                        &format!("job: assignment failed for {id} (pid {pid}): {e}"),
+                    );
+                }
+            }
+            None => crate::log::line(
+                log_dir,
+                &format!("job: no raw handle for {id}; grandchildren may outlive the app"),
+            ),
+        }
+    }
 
     let (tx, rx) = mpsc::channel::<PtyCmd>();
     let (chunk_tx, chunk_rx) = sync_channel::<Vec<u8>>(64);
@@ -230,11 +337,16 @@ pub fn spawn(
         })
         .map_err(|e| format!("reader thread: {e}"))?;
 
+    // Replay buffer (R12): every flushed batch is recorded here, whether or
+    // not a renderer was listening — that is exactly the gap reattach fills.
+    let replay: Arc<Mutex<ReplayBuf>> = Arc::new(Mutex::new(ReplayBuf::new()));
+
     // ── coalescer: the only thread that talks to the webview ───────────────
     {
         let sinks = Arc::clone(&sinks);
         let closing = Arc::clone(&closing);
         let exit_code = Arc::clone(&exit_code);
+        let replay = Arc::clone(&replay);
         std::thread::Builder::new()
             .name(format!("pty-coalescer-{id}"))
             .spawn(move || {
@@ -255,12 +367,12 @@ pub fn spawn(
                             // The old design waited for 50 ms of idle before
                             // flushing, which held every keystroke echo and
                             // every streaming burst in the queue (HANDOFF.md).
-                            flush(&sinks, &mut batch);
+                            flush(&sinks, &mut batch, &replay);
                         }
                         Err(_) => {
                             // The reader is gone: emit what is left, then the
                             // exit event, so "last output, then exit" holds.
-                            flush(&sinks, &mut batch);
+                            flush(&sinks, &mut batch, &replay);
                             emit_exit(&sinks, &closing, &exit_code);
                             break;
                         }
@@ -302,13 +414,20 @@ pub fn spawn(
         tx,
         sinks,
         closing,
+        replay,
     }))
 }
 
-fn flush(sinks: &Arc<Mutex<Option<Sinks>>>, batch: &mut Vec<u8>) {
+fn flush(sinks: &Arc<Mutex<Option<Sinks>>>, batch: &mut Vec<u8>, replay: &Mutex<ReplayBuf>) {
     if batch.is_empty() {
         return;
     }
+    // Record for reattach replay (R12) — including when no renderer is
+    // listening, which is the case the buffer exists for. Recorded *before*
+    // the sinks lock: `Terminal::reattach` takes the locks in the order
+    // sinks → replay, so this must never hold replay while reaching for
+    // sinks (deadlock by lock-order inversion otherwise).
+    replay.lock().unwrap().push(now_ms(), batch);
     if let Some(sinks) = sinks.lock().unwrap().as_ref() {
         // Base64, not raw bytes: see the `Sinks::data` comment. The buffer is
         // cleared rather than taken so its capacity is reused by the next
@@ -508,6 +627,8 @@ mod tests {
             Arc::clone(&holder),
             size(),
             manager.clone(),
+            None,
+            std::env::temp_dir().as_path(),
         )
         .expect("spawn");
 
@@ -582,7 +703,7 @@ mod tests {
         })));
 
         let mut batch = b"hello pty\n".to_vec();
-        flush(&sinks, &mut batch);
+        flush(&sinks, &mut batch, &Mutex::new(ReplayBuf::new()));
         assert!(batch.is_empty(), "flush must reset the buffer for reuse");
 
         match rx.recv().expect("a message was sent") {
@@ -592,5 +713,82 @@ mod tests {
             }
             other => panic!("expected a Json body, got {other:?}"),
         }
+    }
+
+    /// R12 handshake: reattach replays only the chunks captured *after* the
+    /// renderer's last capture timestamp, oldest first. Chunks at or before
+    /// `since_ms` are already in the restored scrollback — replaying them
+    /// would duplicate history.
+    #[test]
+    fn reattach_replays_only_chunks_after_since_ms() {
+        use std::sync::mpsc;
+
+        #[derive(Debug)]
+        struct DummyKiller;
+        impl ChildKiller for DummyKiller {
+            fn kill(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+            fn clone_killer(&self) -> Box<dyn ChildKiller + Send + Sync> {
+                Box::new(DummyKiller)
+            }
+        }
+
+        let (tx, _rx) = mpsc::channel::<PtyCmd>();
+        let (out_tx, out_rx) = mpsc::channel::<InvokeResponseBody>();
+        let terminal = Terminal {
+            id: "replay-test".to_owned(),
+            generation: 1,
+            pid: 0,
+            killer: Mutex::new(Box::new(DummyKiller)),
+            tx,
+            sinks: Arc::new(Mutex::new(None)),
+            closing: Arc::new(AtomicBool::new(false)),
+            replay: Arc::new(Mutex::new(ReplayBuf::new())),
+        };
+
+        // Three batches at t=100, 200, 300; the renderer's last capture was
+        // at t=200, so only t=300 belongs to the gap.
+        terminal.replay.lock().unwrap().push(100, b"old-1\n");
+        terminal.replay.lock().unwrap().push(200, b"old-2\n");
+        terminal.replay.lock().unwrap().push(300, b"new-1\n");
+
+        let data = Channel::new(move |body| {
+            let _ = out_tx.send(body);
+            Ok(())
+        });
+        terminal.reattach(
+            Sinks {
+                data,
+                exit: Channel::new(|_| Ok(())),
+            },
+            Some(200),
+        );
+
+        let mut got: Vec<String> = Vec::new();
+        while let Ok(InvokeResponseBody::Json(json)) = out_rx.try_recv() {
+            let encoded = json.trim_matches('"');
+            let bytes = BASE64_STANDARD.decode(encoded).unwrap_or_default();
+            got.push(String::from_utf8_lossy(&bytes).into_owned());
+        }
+        assert_eq!(got, vec!["new-1\n".to_owned()]);
+        // The swap still happened: later live output goes to the new sinks.
+        assert!(terminal.sinks.lock().unwrap().is_some());
+    }
+
+    /// The replay buffer must never grow past `REPLAY_MAX_BYTES`: the oldest
+    /// chunks are dropped first (the renderer's scrollback covers older
+    /// content anyway).
+    #[test]
+    fn replay_buf_stays_within_its_byte_cap() {
+        let mut buf = ReplayBuf::new();
+        let chunk = vec![b'x'; REPLAY_MAX_BYTES / 2];
+        buf.push(1, &chunk);
+        buf.push(2, &chunk);
+        assert_eq!(buf.bytes, REPLAY_MAX_BYTES);
+        buf.push(3, &chunk); // evicts the t=1 chunk
+        assert_eq!(buf.bytes, REPLAY_MAX_BYTES);
+        let ts: Vec<u64> = buf.chunks.iter().map(|(t, _)| *t).collect();
+        assert_eq!(ts, vec![2, 3]);
     }
 }

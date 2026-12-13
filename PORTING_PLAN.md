@@ -223,7 +223,7 @@ Per terminal, on spawn (all inside one `#[tauri::command(async)]` so the UI neve
    * `Close` or `ChildExited` → drop `master` and the writer, then end the thread. Dropping the master closes the ConPTY, which also ends a still-running shell.
 2. **Waiter thread** — owns `child`, calls `child.wait()`, records the exit code for the coalescer, removes the map entry (matching `generation`), sends `ChildExited`.
 3. **Reader thread** — `master.try_clone_reader()` → blocking `read()` loop into a 8 KiB buffer → forwards each chunk to the coalescer through `sync_channel(64)`. Exits on EOF/error. It must keep draining while the master is being dropped.
-4. **Coalescer thread** — owns the `Channel<Response>`. Blocks on `recv_timeout(50 ms)`, then drains with `recv_timeout(8 ms)` until 64 KiB or a timeout, and calls `channel.send(Response::new(buf))` **once per batch**. This is the only place that talks to the webview. When the reader disconnects it flushes and then sends the terminal-exit event, guaranteeing "last output, then exit" ordering across the two channels.
+4. **Coalescer thread** — owns the `Channel<String>` (base64; see §6.3 — raw-byte `Channel<Response>` turned out to be the slow path). Blocks on `chunk_rx.recv()`; on a chunk, merges everything the reader already queued up to `MAX_BATCH` (64 KiB) with `try_recv`, then **flushes immediately**. There is deliberately **no idle gate**: the original design waited for 50 ms of silence before flushing, which held every keystroke echo and every streaming burst in the queue and made typing visibly laggy (verified live; HANDOFF/AGENTS pitfalls). Each flush is first recorded in the per-terminal **replay buffer** (`ReplayBuf`, §3.3 item 3/R12) and only then sent to the current sinks, so output produced while no renderer is attached (page reload, tab remount) can be replayed on reattach. When the reader disconnects it flushes and then sends the terminal-exit event, guaranteeing "last output, then exit" ordering.
 
 **`close_terminal`** removes the map entry, sends `Close`, and calls `killer.kill()` as a backup. **Ignore the result of `kill()`**; never turn it into the command's `error` (§2.6).
 
@@ -335,7 +335,7 @@ All Rust command names are the snake_case form of the Electron channel; the JS s
 
 | # | Electron channel | JS caller | Tauri command | Rust args | Return (unchanged) |
 |---|---|---|---|---|---|
-| 1 | `create-terminal` | `TerminalComponent.jsx:172` | `create_terminal` | `terminalId: String, shellId: Option<String>, onData: Channel<Response>, onExit: Channel<ExitEvent>` | `{success:true, existed:bool}` / `{success:false,error}` |
+| 1 | `create-terminal` | `TerminalComponent.jsx:172` | `create_terminal` | `terminalId: String, shellId: Option<String>, onData: Channel<String>, onExit: Channel<ExitEvent>, sinceMs: Option<u64>` | `{success:true, existed:bool}` / `{success:false,error}` |
 | 2 | `write-terminal` | `TerminalComponent.jsx:180`, `App.jsx:248` | `write_terminal` | `terminalId, data: String` | `{success:true}` / `{success:false,error}` |
 | 3 | `resize-terminal` | `TerminalComponent.jsx:105`, `App.jsx:248` | `resize_terminal` | `terminalId, cols:u16, rows:u16` | same |
 | 4 | `close-terminal` | `TerminalComponent.jsx:214` | `close_terminal` | `terminalId` | same |
@@ -343,10 +343,10 @@ All Rust command names are the snake_case form of the Electron channel; the JS s
 | 6 | `save-layout` | `App.jsx:409,446,483,535` | `save_layout` | `layoutJson: Value` | `{success:true}` / `{success:false,error}` |
 | 7 | `load-layout` | `App.jsx:92` | `load_layout` | – | `{success:true, layoutJson?: Value}` / `{success:false,error}` |
 | 8 | `window-control` | `TopBar.jsx:46-49` | `window_control` | `action: String` | `{success:true}` / `{success:false,error}` (unknown action → `{success:false,error:"Unknown action"}`) |
-| E1 | event `terminal-data` (id, data) | `TerminalComponent.jsx:168` | `Channel<Response>` `onData` | raw UTF-8 bytes of the PTY | `ArrayBuffer` → shim converts to `Uint8Array` |
+| E1 | event `terminal-data` (id, data) | `TerminalComponent.jsx:168` | `Channel<String>` `onData` | base64 of the PTY batch (§6.3) | shim decodes with `Uint8Array.fromBase64` |
 | E2 | event `terminal-exit` (id) | `TerminalComponent.jsx:169` | `Channel<ExitEvent>` `onExit` | `{exitCode?:i32}` | shim invokes callbacks with the id only |
 
-**Why `data` is `Vec<u8>`, not `String`:** `xterm.Terminal.write` accepts `string | Uint8Array` and treats bytes as UTF-8 (verified in `@xterm/xterm@5.5.0/typings/xterm.d.ts`). Sending raw bytes avoids lossy decoding in Rust, avoids JSON escaping of ANSI control sequences, and lets xterm's decoder handle multi-byte characters split across reads.
+**Why the batch is `Vec<u8>` in Rust but travels as base64 `String`:** `xterm.Terminal.write` accepts `string | Uint8Array` and treats bytes as UTF-8 (verified in `@xterm/xterm@5.5.0/typings/xterm.d.ts`), so the shim decodes each base64 batch to `Uint8Array` and xterm's decoder handles multi-byte characters split across reads. Rust keeps the batch as raw bytes (no lossy decoding, no JSON escaping of ANSI control sequences), but the wire form is base64 in a `Channel<String>` because raw-byte `Channel<Response>` is the slow transport (§6.3, verified live).
 
 **Why channels instead of `emit`:** Tauri's own docs state the event system "directly evaluates JavaScript code so it might not be suitable to sending a large amount of data" and that channels are "designed to be fast and deliver ordered data… used internally for streaming operations such as … child process output" (verified, `v2.tauri.app/develop/calling-frontend/`). The JS `Channel` implementation buffers out-of-order messages by index and delivers in send order (verified in `@tauri-apps/api@2.13.0/core.js`).
 
@@ -415,6 +415,7 @@ Notes that make this correct rather than merely plausible:
 
 1. **Spawn/close race.** `create_terminal` is `async` and a `close_terminal` can arrive before the spawn finishes (mount/unmount thrash, e.g. dragging a tab). Insert a `Starting` placeholder into the map *before* spawning; if `close_terminal` sees `Starting`, set `close_on_start` and let the spawn thread close immediately (§2.3). Without this, every thrash leaks a shell.
 2. **Recreate on an existing id.** `create-terminal` returns `existed:true` in Electron (`src/main.js:222-225`) and the second `TerminalComponent` mount then attaches new listeners to the *same* PTY. In Rust, `create_terminal` on an existing handle must **swap the sink** (store the new `Channel`s in the coalescer via a `Mutex<Option<Sinks>>`) and return `{success:true, existed:true}` without spawning. This is what makes tab moves survivable.
+3. **Output produced while no renderer is attached (R12, closed 2026-12-13).** The PTY survives a page reload or tab remount, but everything it emits during the gap used to be lost. Every flushed batch is now also recorded in a per-terminal **`ReplayBuf`** (`VecDeque<(timestamp_ms, bytes)>`, 256 KiB cap, oldest dropped). `create_terminal` takes `since_ms` — the renderer passes the capture time `t` of the persisted scrollback entry — and `reattach` replays only chunks with `ts > since_ms` into the fresh sinks. Ordering invariant: the Rust-side chunk timestamps (delivery time) are always ≤ the renderer's persist time for anything already in scrollback, so `ts > t` selects exactly the missed gap. Lock order: sinks → replay (flush releases replay before taking sinks; reattach holds sinks then reads replay), so no deadlock. Verified live: reload mid-stream left zero missing ticks.
 
 ---
 
@@ -432,7 +433,7 @@ Notes that make this correct rather than merely plausible:
 | Serialisation | **`serde` 1.0.230** (derive), **`serde_json` 1.0.157** | `simd-json`: not worth the build complexity for 35 KB. |
 | Errors | **No crate** — commands return `Result<Envelope, String>` where `Envelope` is always `Ok` | `thiserror`/`anyhow` add value inside Rust, but every command must serialise `{success:false,error}` rather than reject the promise (§3.1). Adopt `thiserror` later if internal error taxonomy grows. |
 | Logging | **`tauri-plugin-log` 2.10.2** (optional, M5) or plain `eprintln!` + a `--console` build | `log`+`env_logger`: no file sink, useless in a `windows_subsystem = "windows"` build. Decide at M5; not a M1 dependency. |
-| Process cleanup | **No crate** — closing the ConPTY (drop master) plus `killer.kill()` (§2.3) | `windows` 0.101.0 Job Objects (`CreateJobObjectW`/`AssignProcessToJobObject`/`JOBOBJECT_EXTENDED_LIMIT_INFORMATION`): optional hardening ⚠️, adopt only if the M1 grandchild check fails (R5). `taskkill /T /F`: only works while the parent PID is still alive, so if ever used it must run *before* closing or killing. |
+| Process cleanup | closing the ConPTY (drop master) plus `killer.kill()` (§2.3) **and a Windows job object** (`src-tauri/src/job.rs`, `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, assigned to every spawned child; D22) — reaps detached grandchildren on app kill | `windows` **0.62.2** Job Objects (`CreateJobObjectW`/`SetInformationJobObject`/`AssignProcessToJobObject`; `JobObjectExtendedLimitInformation` is a free const): previously declined *for parity* (D20/R5), adopted under D22 and verified live. `taskkill /T /F`: only works while the parent PID is still alive, so if ever used it must run *before* closing or killing. |
 | Runtime | **No `tokio` dependency** — `std::thread` for PTY I/O, `tauri::async_runtime` if a timer is ever needed | `tokio` direct: adds a runtime decision to a program that only needs blocking pipe reads and one timer. |
 
 Crate count for M1: `tauri`, `tauri-build`, `serde`, `serde_json`, `portable-pty`, `tauri-plugin-global-shortcut`. That is deliberately small.
@@ -450,9 +451,9 @@ Effort: S ≤ half a day, M ≈ 1–2 days, L > 2 days. Risk is risk *of the por
 | Default bounds (primary monitor, full width, half height) | `screen.getPrimaryDisplay().bounds` | `primary_monitor().position()/size()` | S | L |
 | Alt+` quake toggle | `globalShortcut` + 9-frame `setBounds` | plugin + animator thread + `set_position` | M | M |
 | Alt+Shift+` reset | `globalShortcut` + `screen.getDisplayMatching` | plugin + `current_monitor` + `set_bounds` | S | L |
-| Alt+` registration failure handling | silently logs (`globalShortcuts.js:38-45`) | log + always show window + never start hidden if unregistered | S | L |
+| Alt+` registration failure handling | silently logs (`globalShortcuts.js:38-45`) | **fail fast**: FATAL log + error dialog + `exit(1)` before the window (§2.4, R4, D14) | S | L |
 | PTY spawn | `@lydell/node-pty` | vendored `portable-pty` (§2.6) `openpty`+`spawn_command`, `TERM=xterm-color` via env | M | **H** |
-| Terminal output → renderer | `webContents.send` + `ipcRenderer.on` | `Channel<Response>` + coalescer thread | M | **H** |
+| Terminal output → renderer | `webContents.send` + `ipcRenderer.on` | base64 `Channel<String>` + coalescer thread (§6.3) | M | **H** |
 | Terminal input → PTY | `ipcRenderer.invoke` per keystroke | sync command → mpsc mailbox → owner thread | S | M |
 | Terminal resize | `invoke` cols/rows | `resize_terminal` → `master.resize` | S | L |
 | Terminal exit → tab close | `onExit` → `terminal-exit` | waiter → drop master → coalescer sends exit after final flush | S | M |
@@ -507,9 +508,9 @@ From `tauri 2.13.0`'s `ipc/channel.rs` (docs.rs source view):
 
 Consequences for this app:
 
-1. Each message has a **fixed per-message cost** (an `eval` for small payloads). Therefore **batch**: 8 ms / 64 KiB coalescing (§2.3) turns a 5,000-message/s firehose into ~125 messages/s.
+1. Each message has a **fixed per-message cost** (an `eval` for small payloads). Therefore **batch**: the coalescer merges whatever the reader has queued (up to 64 KiB) and sends one message per drain — but flush as soon as the backlog drains, never gated on "idle" (§2.3). A 5,000-message/s firehose becomes ~125 messages/s.
 2. Send **one batch per `Channel::send`**, never one per `read()`.
-3. Prefer `Response::new(bytes)` (`Channel<Response>`) over `Channel<String>`: fewer bytes, no JSON escaping of `\x1b`, and the JS side receives an `ArrayBuffer` the shim wraps as `Uint8Array` (documented behaviour in `@tauri-apps/api/core.js`: *"Raw byte payloads are delivered to the frontend as an `ArrayBuffer`"*).
+3. ~~Prefer `Response::new(bytes)` (`Channel<Response>`) over `Channel<String>`~~ — **overturned by live testing (2026-12-13)**. Raw-byte payloads travel as JSON arrays of byte literals — inline via `eval` under `MAX_RAW_DIRECT_EXECUTE_THRESHOLD` (~1 KiB), through a fetch round-trip above it — and the fetch response re-serializes the same way (`ipc/channel.rs` + `ipc/protocol.rs`, tauri 2.13). For high-frequency byte streams like PTY output this is the **slow** path. The shipped transport is **base64 in a `Channel<String>`**, decoded in JS with `Uint8Array.fromBase64` (single string payload, one eval, no fetch hop). Verified: base64 streaming is fast and lossless end-to-end.
 4. Ordering is guaranteed by the JS `Channel` (index-based reordering buffer), so no sequence numbers are needed.
 
 **Rejected transport: a localhost WebSocket server** (the unused `ws` dependency hints at this being considered before). It would move bytes outside the IPC layer and could be faster for very large floods, but it adds a listening socket (firewall prompt on first run), port allocation, an auth token, and a second lifecycle to clean up — for a workload that a 125 msg/s channel handles comfortably. Keep it as the **plan B** if M4's throughput test fails (R1).
@@ -543,7 +544,7 @@ Actions:
 
 ### 6.6 Keyboard/UX parity notes
 
-* `Alt+`` may be swallowed by some keyboard layouts/IME; the source logs a failure (`globalShortcuts.js:38-45`) and continues. Keep that, plus show the window.
+* ~~`Alt+`` may be swallowed by some keyboard layouts/IME; the source logs a failure (`globalShortcuts.js:38-45`) and continues. Keep that, plus show the window.~~ **Superseded (user decision 2026-12-13):** registration failure is **fatal** — FATAL log + modal error dialog + `exit(1)` before the window is created (§2.4 step 2, R4, D14). Verified live (B5).
 * The shortcut must fire on **press** only (`ShortcutState::Pressed`, verified enum), otherwise one keypress triggers show-then-hide.
 
 ---
@@ -590,17 +591,22 @@ Build: monitor-aware bounds with scale factor, `--hidden`, shortcut-failure fail
 
 Pass criteria:
 
-1. 100 % → 150 % display scaling between runs does not change the window's apparent size.
-2. Unplug the monitor the window is on, restart → window appears on the primary monitor at full width × half height.
+1. ~~100 % → 150 % display scaling between runs does not change the window's apparent size.~~ **Deferred (user decision 2026-12-13; B1).**
+2. ~~Unplug the monitor the window is on, restart → window appears on the primary monitor at full width × half height.~~ **Deferred (user decision 2026-12-13; B2).**
 3. Save a bounds rect whose centre is off-screen → rejected (default used). This is stricter than `windowUtils.js:25-30`, which only tests the top-left point.
 4. Start with `--hidden` → nothing visible, no taskbar entry; `Alt+`` reveals it.
 5. Occupy `Alt+`` with another app, start normally → modal error dialog, process exits (code 1), the window is never rendered (user decision 2026-12-13; supersedes the original "window visible" criterion).
-6. Hide for 10 minutes with a `for /L` job emitting ~50 MB → on show, `Ctrl+End` scrollback shows the tail and the terminal is responsive within 500 ms.
+6. ~~Hide for 10 minutes with a `for /L` job emitting ~50 MB → on show, `Ctrl+End` scrollback shows the tail and the terminal is responsive within 500 ms.~~ **Deferred (user decision 2026-12-13; B6, R2).**
 7. `taskkill /F` on the app process leaves no orphan shell or `conhost.exe` (add the Job Object if it does).
+8. Minimizing the window never persists the *minimized* rect as `bounds` (`is_minimized()`/`is_maximized()` guard in `window/bounds.rs::save`; verified live 2026-12-13 — minimize left the saved rect untouched).
 
 ### M4 — Perf + platform parity
 
-Pass criteria:
+**Deferred (user decision 2026-12-13): the whole M4 perf battery is parked**
+until later — do not block on it. Per D22 (parity dropped), items 3–6 are
+opportunistic only; items 1–2 (throughput) return when the app nears release.
+
+Pass criteria (parked):
 
 1. `type` a 20 MB text file (`Get-Content big.log -Raw`) into a terminal: no dropped/duplicated lines, UI stays interactive (measure input→echo latency < 100 ms), CPU reasonable.
 2. 8 concurrent terminals, each running a 1 MB/s emitter: memory stable over 5 minutes (< 500 MB), no message coalescing corruption (verify with a checksum: `certutil -hashfile` output matches).
@@ -620,9 +626,14 @@ Pass criteria:
 
 ### M6 — Cutover
 
-1. Run both apps side by side for a week; keep the same config import.
+**Simplified (user decision 2026-12-13, D22): no side-by-side parity soak.**
+Parity with the Electron app is dropped — the Tauri app carries new
+features/fixes and is the product going forward.
+
+1. ~~Run both apps side by side for a week~~ — cut. Config import
+   (`%APPDATA%\flexclaude-terminal\config.json` → Tauri dir) is kept as-is.
 2. Delete `src/main.js`, `src/preload.js`, `src/globalShortcuts.js`, `src/toggleAnimation.js`, `src/windowUtils.js`, `src/shellConfig.js`, remove `electron`, `electron-builder`, `ws`, `@lydell/node-pty`, `electron-store`, `concurrently`, `wait-on` from `package.json`.
-3. Keep `TestDragButton.jsx` deletion as a separate, clearly-labelled commit (it is unreferenced).
+3. ~~Keep `TestDragButton.jsx` deletion as a separate, clearly-labelled commit (it is unreferenced).~~ **Done 2026-12-13** — deleted with the parity-improvements batch (zero references; renderer edits are no longer forbidden).
 
 ### After M6 — deferred features (post-cutover backlog)
 
@@ -663,7 +674,7 @@ Every boundary introduced by the port gets at least one entry.
 
 **R1 — IPC throughput / latency at the Rust→JS boundary (H).**
 Evidence: Tauri's event system evaluates JS per message; channels still `eval` small payloads (`ipc/channel.rs` source comment benchmarks WebView2 v135). A `cargo build` or `Get-Content` of a large file produces thousands of small PTY reads.
-Mitigation: raw-byte `Channel<Response>`, coalescing to 8 ms / 64 KiB, one send per batch, no per-chunk logging (unlike `src/main.js:240`). Measure in M4 with a byte-exact checksum. Plan B: localhost WebSocket (§6.3).
+Mitigation: base64 in a `Channel<String>` (raw-byte `Channel<Response>` is the slow path — §6.3), drain-based coalescing up to 64 KiB, one send per batch, flush as soon as the backlog drains (no idle gate), no per-chunk logging (unlike `src/main.js:240`). Measure in M4 with a byte-exact checksum. Plan B: localhost WebSocket (§6.3).
 
 **R2 — WebView2 throttling/suspension while the quake window is hidden (H).**
 Evidence: Tauri documents the default suspend policy and states the `backgroundThrottling` config is unsupported on Windows.
@@ -679,7 +690,7 @@ Mitigation (implemented, user decision 2026-12-13): **fail fast** — registrati
 
 **R5 — Orphaned shell/conhost processes on Windows (M).**
 Evidence: in tests, closing the ConPTY ended a running shell, and force-killing the host left nothing behind (§2.6). Grandchildren are untested. The Electron app's "force kill" only terminates one PID (`src/main.js:184-190`).
-Mitigation: close the ConPTY + `killer.kill()` (§2.3). If M1.9 or M3.7 finds survivors, add a Job Object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` ⚠️. **M3 result (2026-12-13)**: `taskkill /F` left no orphan shell/conhost; a console-attached grandchild died with its tab (`CTRL_CLOSE_EVENT`); a *detached* grandchild (own console, `Start-Process`) survives app kill — identical to Electron's single-PID kill (C6), so the Job Object condition was judged not met; recorded as a known edge, not adopted.
+Mitigation: close the ConPTY + `killer.kill()` (§2.3). If M1.9 or M3.7 finds survivors, add a Job Object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` ⚠️. **M3 result (2026-12-13)**: `taskkill /F` left no orphan shell/conhost; a console-attached grandchild died with its tab (`CTRL_CLOSE_EVENT`); a *detached* grandchild (own console, `Start-Process`) survived app kill — identical to Electron's single-PID kill (C6), so the Job Object condition was judged not met at the time. **Superseded (D22, 2026-12-13)**: parity is dropped and performance/robustness wins; the Job Object is now **implemented** (`src-tauri/src/job.rs`, assigned to every spawned child in `setup`) and verified live — `taskkill /F` on the app killed a detached `ping` grandchild via `KILL_ON_JOB_CLOSE`.
 
 **R6 — `portable-pty` behavioural differences vs `node-pty` (H).**
 Known differences (§2.6): no reader EOF on shell exit; a startup cursor handshake (patched, P1); inverted `kill()` result (patched, P2). Remaining unknowns: `TERM` must be set manually (no `name` option); Ctrl+C/`\x03` delivery to `cmd.exe` depends on ConPTY input mode; `wsl.exe` interop with a Windows `cwd`; `-NoExit` behaviour is shell-side and unchanged.
@@ -699,14 +710,14 @@ Mitigation: keep `csp: null` initially; if a CSP is ever added, include `worker-
 
 **R10 — Layout write amplification (M).**
 Evidence: save on every keystroke (`App.jsx:415-450`) and every spreadsheet op (`SpreadsheetComponent.jsx:69-80`); 35 KB file today, grows with content.
-Mitigation: debounce in Rust (250 ms) + flush on hide/exit; no renderer change needed. If it still bites, debounce in `App.jsx` (a renderer change that also helps the Electron app).
+Mitigation: ~~debounce in Rust (250 ms) + flush on hide/exit; no renderer change needed~~ **Implemented renderer-side (2026-12-13, D22 lifts the verbatim-renderer rule)**: `App.jsx` debounces content saves (editor/spreadsheet text) with a 250 ms trailing timer; the JSON is rebuilt from refs at flush time; `pagehide` + unmount flush pending saves; structural changes (add/move/close tabs, layout edits) still save immediately. Verified live: a language change produced exactly one debounced save ~250 ms later, persisted to `config.json`.
 
 **R11 — WebView2 runtime drift (L/M).**
 WebView2 auto-updates; behaviour (GPU, DnD, timers) can change under the app. Mitigation: pin nothing (runtime is Evergreen by design), keep the bootstrapper mode in the installer, and record the runtime version in the log at startup.
 
 **R12 — PTY lifecycle tied to React mount (M, inherited).**
-Evidence: cleanup calls `closeTerminal` (`TerminalComponent.jsx:212-223`); a tab move can unmount/remount.
-Mitigation: accept parity (do not redesign), but implement the `Starting` placeholder and sink-swap (§3.3) so thrash cannot leak or double-spawn.
+Evidence: cleanup calls `closeTerminal` (`TerminalComponent.jsx:212-223`); a tab move can unmount/remount; a page reload used to lose all output produced while the page was down (PTYs survive, but the gap was gone).
+Mitigation: accept parity (do not redesign), but implement the `Starting` placeholder and sink-swap (§3.3) so thrash cannot leak or double-spawn. **Gap closed (2026-12-13, D22)**: every flushed batch is also recorded in a per-terminal `ReplayBuf` (256 KiB cap, timestamps at delivery); `create_terminal` takes `since_ms` (the renderer passes the persisted scrollback's capture time) and `reattach` replays only chunks newer than it. Verified live: a reload mid-stream left zero missing ticks in the terminal.
 
 **R13 — `Channel` lifetime and GC (L).**
 If the JS `Channel` is dropped, the callback registry entry can be collected and messages vanish. Mitigation: the shim keeps `live` refs until exit (§3.2); Rust drops the sender on kill.
@@ -751,34 +762,34 @@ C:\dev\AI\FlexClaude2_RUST\
    ├─ icons\
    └─ src\
       ├─ main.rs                   # windows_subsystem attr + calls lib::run()
-      ├─ lib.rs                    # Builder, setup, RunEvent loop
-      ├─ state.rs                  # AppState
+      ├─ lib.rs                    # Builder, setup (fail-fast shortcut, job, logging), RunEvent loop
+      ├─ state.rs                  # AppState (terminals, config, focus, job, log_dir)
+      ├─ job.rs                    # Windows job object, KILL_ON_JOB_CLOSE (D22)
+      ├─ log.rs                    # append-only app.log in the config dir
       ├─ commands\
       │  ├─ mod.rs
-      │  ├─ terminal.rs            # create/write/resize/close
-      │  ├─ layout.rs              # M2: save/load — not built in M1
+      │  ├─ terminal.rs            # create/write/resize/close; create takes since_ms for replay
+      │  ├─ layout.rs              # save/load
       │  ├─ shells.rs              # get_available_shells
       │  └─ window.rs              # window_control
       ├─ pty\
       │  ├─ mod.rs
-      │  ├─ manager.rs             # map, spawn, kill-all
-      │  └─ session.rs             # owner/waiter/reader/coalescer threads, close
+      │  ├─ manager.rs             # map, spawn, kill-all; Starting/Ready slots, sink swap
+      │  └─ session.rs             # owner/waiter/reader/coalescer threads, ReplayBuf, close
       ├─ shells.rs                 # ShellDef, ${VAR}, `where`, ordered Vec
       ├─ config.rs                 # JSON doc, debounce, atomic write, migration
       ├─ window\
       │  ├─ mod.rs                 # creation, show/hide
-      │  ├─ bounds.rs              # validation, scale factor, defaults
+      │  ├─ bounds.rs              # validation, scale factor, defaults, save guard
+      │  ├─ no_maximize.rs         # blocks Win+Up via comctl32 subclass
       │  └─ quake.rs               # plain hide()/show() toggle, no animation
       └─ shortcuts.rs              # NOT BUILT: merged into lib.rs setup
 ```
 
-Three deliberate deviations from the tree above:
+Two deliberate deviations from the tree above:
 
-* **No `commands/layout.rs` in M1.** `save_layout`/`load_layout` are M2. Until
-  then the shim resolves them locally, so `App.jsx`'s un-caught `saveLayout`
-  calls do not turn into unhandled rejections.
 * **No `shortcuts.rs`.** One shortcut does not justify a module; the Alt+`
-  registration lives in `lib.rs`'s `setup`.
+  registration lives in `lib.rs`'s `setup` (fail-fast, §2.4).
 * **`window/mod.rs` holds no creation code.** The window is built in `lib.rs`,
   because Tauri creates `tauri.conf.json` windows *after* the setup hook runs,
   so bounds could not be applied before the first paint there.
@@ -817,10 +828,10 @@ Non-blocking nits also corrected in the plan but not counted above: the repo's o
 | # | Question | Answer | Evidence | Confidence |
 |---|---|---|---|---|
 | D1 | Framework | Tauri 2.13.0 | fixed by brief; version verified on crates.io | High |
-| D2 | Renderer changes | One import + one new compat module | keeps `App.jsx`/components verbatim; `window.electronAPI` is already feature-detected everywhere | High |
+| D2 | Renderer changes | ~~One import + one new compat module~~ — superseded by D22: renderer edits are allowed; the verbatim rule is lifted | keeps `App.jsx`/components verbatim *for the port phase*; `window.electronAPI` is already feature-detected everywhere | High |
 | D3 | preload replacement | Renderer compat module, not `initialization_script` | debug/tooling reasons; §3.2 table | High |
 | D4 | PTY crate | `portable-pty` 0.9.0, vendored with two patches | API matches node-pty usage (`openpty`, `resize`, `try_clone_reader`, `take_writer`, `CommandBuilder`); defects in §2.6 | High |
-| D5 | PTY data transport | `Channel<Response>` + 8 ms/64 KiB coalescer | Tauri docs: events eval JS, channels built for child-process output; JS docs: raw bytes → `ArrayBuffer` | High |
+| D5 | PTY data transport | ~~`Channel<Response>` + 8 ms/64 KiB coalescer~~ → **base64 in `Channel<String>`**, drain-based coalescing (≤64 KiB, flush as soon as the backlog drains, no idle gate) | raw-byte `Channel<Response>` verified slow (JSON byte arrays, fetch hop above ~1 KiB — §6.3); base64 fast and lossless live; 50 ms idle gate made typing echo laggy | High |
 | D6 | Input ordering | sync command → mpsc mailbox | verified: non-`async` commands run on the main thread, so arrival order is preserved while the body is non-blocking | Medium-High |
 | D7 | Terminal-exit ordering | waiter → drop master → send exit from the coalescer after final flush | reader gets no EOF until the master is dropped (§2.6); one sending thread guarantees data-then-exit | High |
 | D8 | Persistence | own JSON file at `app_config_dir`, debounced atomic write, opaque layout | electron-store semantics reproduced exactly; avoids plugin file duplication | High |
@@ -835,8 +846,9 @@ Non-blocking nits also corrected in the plan but not counted above: the repo's o
 | D17 | Single instance | not implemented in M1 | Electron has none; adding it changes behaviour (second launch becomes a no-op) | Medium |
 | D18 | `ws` dependency | delete at cutover | unused in `src/` | High |
 | D19 | Error convention | always `Ok(envelope)`, never `Err` | `saveLayout` call sites have no `.catch()` (`App.jsx:409,446,483,535`) | High |
-| D20 | Windows child reaping | close ConPTY + `killer.kill()`; Job Object only if grandchildren survive | M3.7 + M1.9 crit 9 verified (R5); detached grandchildren survive — parity with Electron (C6); Job Object declined | Medium |
+| D20 | Windows child reaping | close ConPTY + `killer.kill()`; Job Object only if grandchildren survive — **reopened and superseded by D22** | M3.7 + M1.9 crit 9 verified (R5): detached grandchildren survived, parity with Electron (C6), Job Object declined *for parity*. D22 drops parity; Job Object now implemented (`job.rs`) and verified live (detached `ping` dies on app `taskkill /F`) | High |
 | D21 | Toggle slide animation | deferred to post-cutover backlog (§7 "After M6"); port stays plain `hide()`/`show()` | user decisions 2026-12-10 (cut) and 2026-12-12 (deferred, not abandoned) | High |
+| D22 | Parity with the Electron app | **Dropped (user decision 2026-12-13).** The Tauri app carries new features/fixes over the Electron one and is the product going forward. Focus: general performance and robustness. Consequences: (a) renderer edits allowed (D2 superseded) — debounce layout saves, event-driven focus-manager re-traversal, dead-code removal (`TestDragButton.jsx` deleted); (b) replay buffer for output produced during page reload (R12 rough edge closed); (c) Job Object reopens D20; (d) `is_minimized()` bounds guard; (e) M6 cutover simplified — no side-by-side parity soak; (f) M3 B1/B2/B6 and the M4 perf battery deferred (user decision, same day). Implemented and live-verified 2026-12-13; evidence in PROGRESS.md | High |
 
 ---
 
@@ -857,7 +869,7 @@ Non-blocking nits also corrected in the plan but not counted above: the repo's o
 | A11 | Right-click → Inspect is available in debug builds | M1: right-click the window under `tauri dev` |
 | A12 | The NSIS default `webviewInstallMode` is a silent download bootstrapper | `tauri.conf.json` schema / `tauri build` output on a clean VM (M5.2) |
 | A13 | `Channel::send` signature is `send<I: IpcResponse>(&self, data: I) -> tauri::Result<()>` | docs.rs `struct.Channel` method list (page rendered unusually in this session); usage with `?` is shown in Tauri's own docs |
-| A14 | Windows `windows` 0.101.0 binding paths for `CreateJobObjectW` / `AssignProcessToJobObject` / `JOBOBJECT_EXTENDED_LIMIT_INFORMATION` | `docs.rs/windows/0.101.0` with the `Win32_System_JobObjects` feature enabled; docs.rs 404s for these feature-gated modules |
+| A14 | ✅ Resolved (2026-12-13): the crate in use is **`windows` 0.62.2** (not 0.101.0). `CreateJobObjectW` / `SetInformationJobObject` / `AssignProcessToJobObject` / `JOBOBJECT_EXTENDED_LIMIT_INFORMATION` / `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` all verified present; note `JobObjectExtendedLimitInformation` is a **free const** (`pub const JobObjectExtendedLimitInformation: JOBOBJECTINFOCLASS`), not an enum variant or associated const. Implemented in `src-tauri/src/job.rs`, verified live | `src-tauri/src/job.rs`; app.log `job: created (KILL_ON_JOB_CLOSE)`; detached `ping` killed by `taskkill /F` on the app |
 | A15 | `CREATE_NO_WINDOW` = `0x08000000` and `CommandExt::creation_flags` accepts it | `std::os::windows::process::CommandExt` docs + `where` smoke test (no console window flashes) |
 | A16 | `"%APPDATA%\flexclaude-terminal"` is the Electron userData folder *by name resolution* (not just by observation) | `app.getName()` resolves `productName` then `name`; `package.json` has only `name` (`flexclaude-terminal`). The folder exists on this machine, which is consistent |
 | A17 | `initialization_script` is exempt from CSP and runs before the first page script | Tauri/WebView2 `AddScriptToExecuteOnDocumentCreated` docs (rejected option, low stakes) |

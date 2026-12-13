@@ -143,6 +143,10 @@ pub fn resolve(window: &WebviewWindow, saved: Option<Bounds>) -> Bounds {
 ///
 /// Skipped while maximized, matching `main.js:131-141`.
 ///
+/// Skipped while minimized: a minimized window reports a placeholder rect
+/// (small off-screen size, `-32000` position), which would otherwise be saved
+/// verbatim and restore as a stuck window (HANDOFF "Known rough edges").
+///
 /// The position/size mix is deliberate, not an oversight: Tauri's
 /// `set_position` forwards to tao's `set_outer_position` while `set_size`
 /// forwards to `set_inner_size` (verified in `tauri-runtime-wry`). Saving
@@ -150,7 +154,7 @@ pub fn resolve(window: &WebviewWindow, saved: Option<Bounds>) -> Bounds {
 /// the window back where it was. For a frameless window the two are equal
 /// anyway.
 pub fn save(window: &WebviewWindow, config: &Config) {
-    if window.is_maximized().unwrap_or(false) {
+    if window.is_maximized().unwrap_or(false) || window.is_minimized().unwrap_or(false) {
         return;
     }
 

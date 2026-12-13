@@ -3,48 +3,51 @@
 Last updated: 2026-12-13. This file is small on purpose — only what the next
 session needs. All history, evidence and implementation detail lives in
 `PROGRESS.md` (chronological, newest first); consult it when you need the why
-or the proof.
+or the proof. The plan, design and decision log live in `PORTING_PLAN.md`.
 
 ## Current state
 
-**M3 (Quake hardening and lifecycle) is complete** (uncommitted, on top of
-HEAD `2f92c37`): monitor-aware bounds with scale factor + 9 unit tests,
-`--hidden` start, file logging (`app.log`, new `log.rs`), shortcut-failure
-**fail-fast** — error dialog + `exit(1)` before the window is created (user
-decision 2026-12-13, supersedes "show window anyway"; plan §2.4/§7-M3.5/R4/
-D14 updated to match), teardown kill verified. `cargo test` 20/20.
-Verified live: B3 bogus-bounds rejection, B4 hidden start + toggle, B5
-dialog + exit code 1, B7 no orphan shell/conhost after `taskkill /F` + tab
-close kills console-attached grandchildren. Evidence: PROGRESS.md → "M3:
-Quake hardening and lifecycle — complete".
+**Parity with the Electron app is dropped (user decision, D22).** The Tauri
+app carries new features/fixes and is the product going forward; focus is
+general performance and robustness. The five parity-enabled improvements are
+**complete and live-verified** (uncommitted, on top of HEAD `90d6286`):
 
-Remaining M3 criteria are user-dependent or deferred: B1 (100 %→150 %
-scaling), B2 (unplug monitor), B6 (10-min hidden soak, R2).
+1. **Renderer edits allowed** — debounced layout saves (250 ms trailing,
+   `pagehide`/unmount flush, structural saves immediate), event-driven
+   focus-manager re-traversal (1 s poll gone), `TestDragButton.jsx` deleted.
+2. **Replay buffer** (R12 closed) — per-terminal `ReplayBuf` (256 KiB) records
+   every flushed batch; `create_terminal` takes `since_ms` (persisted
+   scrollback time) and replays only the missed gap on reattach.
+3. **Job Object** (D20 reopened, adopted) — `job.rs`, `KILL_ON_JOB_CLOSE`,
+   every spawned child assigned; detached grandchildren now die with the app.
+4. **`is_minimized()` bounds guard** — minimizing never persists the
+   minimized rect.
+5. **M6 simplified** — no side-by-side parity soak.
 
-**M1 and M2 are complete and accepted**; scrollback persistence is complete,
-finalized and user-tested (v3 plain text, 800-line cap, blank viewport by
-design).
+`cargo test` **22/22**. Verified live this session: debounced save timing +
+persisted `config.json`; reload mid-stream with zero missing/duplicate ticks;
+detached `ping` killed by app `taskkill /F`; bounds untouched across minimize.
+Evidence: PROGRESS.md → "Parity dropped (D22): five improvements". Plan
+refreshed same day (D22 added; D2/D5/D20 revised; §2.3/§3/§4/§6/§7/§8/§9/§11
+and A14 updated). M3 is committed (`90d6286`); M1/M2 were complete and
+accepted before it.
 
 | Piece | State |
 |---|---|
-| Renderer (`src/`) | copied verbatim from the Electron app; differs in `main.jsx` (+2 imports), `src/platform/`, and drag-region removal in `TopBar.jsx`/`App.jsx`/`app.scss` |
-| `src/platform/electronAPICompat.js` | `window.electronAPI` over `invoke()`/`Channel`; all 8 commands incl. real `saveLayout`/`loadLayout` |
-| `src-tauri` | `lib.rs`, `state.rs`, `commands/`, `pty/`, `shells.rs`, `config.rs`, `window/` (+ new `log.rs`) |
+| Renderer (`src/`) | copied verbatim, then edited under D22: `App.jsx` (debounced saves), `TerminalComponent.jsx` (replay `sinceMs`), `useFocusManager.js` (event-driven), `platform/`; `TestDragButton.jsx` deleted; drag-region removal from earlier milestones |
+| `src/platform/electronAPICompat.js` | `window.electronAPI` over `invoke()`/`Channel`; all 8 commands incl. real `saveLayout`/`loadLayout`; `createTerminal` passes `sinceMs` |
+| `src-tauri` | `lib.rs`, `state.rs`, `commands/`, `pty/`, `shells.rs`, `config.rs`, `window/`, `log.rs`, new `job.rs`; `windows` 0.62 dep gained `Win32_System_JobObjects` |
 | Vendored PTY | `portable-pty` 0.9.0 + P1/P2, documented in `PATCHES.md` |
 
 ## Next steps
 
-1. **User-dependent M3 criteria**: B1 (switch 100 %→150 % scaling, relaunch —
-   apparent window size unchanged), B2 (unplug the window's monitor, restart
-   → primary monitor, full width × half height), B6 (hide 10 min under ~50 MB
-   output → on show, tail visible and responsive < 500 ms; the R2 WebView2
-   throttling test).
-2. **Then M4 — Perf + platform parity** (plan §7): 20 MB type-in, 8
-   concurrent emitters with checksum, drag/drop splits, WebGL renderer,
-   Monaco languages, spreadsheet persist.
-3. Optional hardening (not adopted for Electron parity): Job Object
-   (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) to reap detached grandchildren;
-   R11 startup WebView2-version logging.
+- **M4 perf battery deferred (user decision 2026-12-13)** — do not block on
+  it; return when the app nears release. M3 B1/B2/B6 likewise deferred.
+- **M5 packaging**: release build (`npm run build` — `custom-protocol` is
+  required for embed, see AGENTS.md), icons, updater story if any.
+- **M6 cutover**: delete Electron remnants from `package.json`
+  (`electron`, `electron-builder`, `ws`, `@lydell/node-pty`,
+  `electron-store`, `concurrently`, `wait-on`) per plan §7.
 
 ## Known rough edges, expected and not bugs
 
@@ -52,19 +55,14 @@ design).
   design (mechanics in PROGRESS.md → "Window made immovable").
 * **A restored terminal's viewport is blank — by design.** The history is
   above it; scroll up to reveal it.
-* Output produced while the page is reloading is lost (the PTYs survive and
-  re-attach, but there is no replay buffer for the gap yet).
 * A ` > ` fragment was seen below the prompt in restored PowerShell history;
   the user reports all works — uninvestigated.
 * Shells verified end-to-end under Tauri: `cmd`, `pwsh`
   (`shellId: "powershell"`) and `wps` (restored tab driven via IPC). `wsl`
   has never been run under this code.
-* **Detached grandchildren survive app kill** (`Start-Process` with its own
-  console). Parity with Electron's single-PID kill (C6); the Job Object was
-  declined (D20/R5). Console-attached children die with the tab.
-* Minimizing persists the *minimized* rect as `bounds`; `resolve` rejects an
-  off-screen centre → defaults on restart. Parity with Electron; an
-  `is_minimized()` guard is a one-liner if it ever bothers anyone.
+* Debounced saves lose at most ~250 ms of content on an abrupt kill
+  (accepted; `pagehide`/unmount flush covers graceful exits). Focus-order
+  re-traversal is event-driven now; the old 1 s poll is gone.
 * `npm run dev` prints Dart Sass deprecation warnings. Cosmetic, inherited.
 * **Dev-loop hygiene**: launch the app only via `npm run dev` (`tauri dev`).
   A shadow `vite` on port 5173 makes `tauri dev`'s own vite die
@@ -78,17 +76,26 @@ design).
 * `tauri-pilot ipc create_terminal` cannot be driven from the CLI (it needs a
   `Channel<String>` arg the CLI can't synthesize). Use restored-layout
   terminal ids with `write_terminal` / `close_terminal`.
+* `pilot type`/`press` need OS window focus (blocked in this environment);
+  `pilot select` and `ipc` work without it — use those to drive the UI.
+* The debug app is currently **stopped** (killed by the Job Object test);
+  restart via background `npm run dev` when live testing is needed.
 
 ## Git state
 
-HEAD `2f92c37` (Docs update; scrollback at `7e5e9df`, M1/M2 at `e434492`).
-Working tree: M3 changes uncommitted — `src-tauri/src/lib.rs` and
-`src-tauri/src/window/bounds.rs` modified, `src-tauri/src/log.rs` new.
-**Do not commit** (user instruction; committing is left to the user).
+HEAD `90d6286` (feat: M3 quake hardening and lifecycle; scrollback at
+`7e5e9df`, M1/M2 at `e434492`). Working tree — this session's parity-enabled
+batch, **uncommitted**: modified `src/App.jsx`,
+`src/components/TerminalComponent.jsx`, `src/hooks/useFocusManager.js`,
+`src/platform/electronAPICompat.js`, `src-tauri/Cargo.toml`,
+`src-tauri/src/{lib,state}.rs`, `src-tauri/src/commands/terminal.rs`,
+`src-tauri/src/pty/session.rs`, `src-tauri/src/window/bounds.rs`, the three
+docs; deleted `src/components/TestDragButton.jsx`; new
+`src-tauri/src/job.rs`. **Do not commit** (user instruction; committing is
+left to the user).
 
 ## Open questions
 
-* B6 (WebView2 throttling of the hidden window, R2) — deferred, not run.
-* Whether detached-grandchild survival (Job Object, D20) should be revisited
-  for release builds.
-* The revised plan has not had a start-to-finish consistency read.
+* M5 packaging specifics (icons, release-channel story) — not yet discussed.
+* The plan has not had a start-to-finish consistency read since the D22
+  revisions.

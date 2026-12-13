@@ -28,6 +28,7 @@ const App = () => {
   const [currentDragData, setCurrentDragData] = useState(null);
   const currentShellDragIdRef = useRef(null); // Stores shell ID during drag (getData() is restricted during dragover)
   const spreadsheetStatesRef = useRef({});
+  const editorStatesRef = useRef({}); // Mirror of `editorStates` — read at layout-save flush time
   const [model, setModel] = useState(null); // Initialize model as null
   const [layoutRevision, setLayoutRevision] = useState(0);
   const [editorStates, setEditorStates] = useState({}); // To store { editorId: { content: '', language: '' } }
@@ -82,8 +83,10 @@ const App = () => {
     // Don't create model fromJson here yet
   // }); REMOVE THIS
 
-  // Initialize focus manager
-  const { registerFocusable, unregisterFocusable } = useFocusManager(model);
+  // Initialize focus manager. `layoutRevision` bumps on every FlexLayout
+  // structural change; the hook re-traverses the layout on that signal
+  // instead of polling with a 1 s interval.
+  const { registerFocusable, unregisterFocusable } = useFocusManager(model, layoutRevision);
 
   useEffect(() => {
     const loadLayout = async () => {
@@ -148,6 +151,7 @@ const App = () => {
 
 
             setEditorStates(newEditorStates);
+            editorStatesRef.current = newEditorStates;
             setSpreadsheetStates(newSpreadsheetStates);
             spreadsheetStatesRef.current = newSpreadsheetStates;
             setModel(Model.fromJson(loadedModelJson)); // Create the model instance for FlexLayout
@@ -368,45 +372,96 @@ const App = () => {
     }, 'row', -1, true);
   };
 
-  const handleModelChange = (newModel) => {
-    if (window.electronAPI && window.electronAPI.saveLayout) {
-      // Before saving, embed editor states into the model
-      // The 'newModel' is the current model from FlexLayout's perspective
-      const jsonOutput = newModel.toJson();
+  // ── Layout persistence ─────────────────────────────────────────────────
+  // Per-keystroke updates (editor content, spreadsheet cells) used to
+  // serialize and save the whole layout JSON on every keystroke. They now
+  // schedule a trailing save (250 ms) that rebuilds the JSON at flush time
+  // from the latest state. Structural changes via onModelChange (tab
+  // add/move/close) stay immediate — they are rare, and losing one would be
+  // a real regression. Pending saves are also flushed on unmount and on
+  // pagehide (app quit / navigation) so the last keystroke is not lost.
+  const saveTimerRef = useRef(null);
+  const saveNowRef = useRef(null);
 
-      // Recursive function to update config within the JSON structure
-      const updateNodeInJson = (nodeJson) => {
-        if (nodeJson.type === 'tab' && nodeJson.component === 'editor') {
-          const editorId = nodeJson.id;
-          if (editorStates[editorId]) { // If we have state for this editor
-            nodeJson.config = { ...(nodeJson.config || {}) }; // Ensure config object exists
-            nodeJson.config.editorContent = editorStates[editorId].content;
-            nodeJson.config.editorLanguage = editorStates[editorId].language;
+  const buildLayoutJson = useCallback((currentModel) => {
+    const jsonOutput = currentModel.toJson();
+
+    const updateNodeInJson = (nodeJson) => {
+      if (nodeJson.type === 'tab') {
+        if (nodeJson.component === 'editor') {
+          const editorState = editorStatesRef.current[nodeJson.id];
+          if (editorState) {
+            nodeJson.config = {
+              ...(nodeJson.config || {}),
+              editorContent: editorState.content,
+              editorLanguage: editorState.language
+            };
           }
-        } else if (nodeJson.type === 'tab' && nodeJson.component === 'spreadsheet') {
-          const spreadsheetId = nodeJson.id;
-          const spreadsheetState = spreadsheetStatesRef.current[spreadsheetId] || spreadsheetStates[spreadsheetId];
+        } else if (nodeJson.component === 'spreadsheet') {
+          const spreadsheetState = spreadsheetStatesRef.current[nodeJson.id];
           if (spreadsheetState) {
-            nodeJson.config = { ...(nodeJson.config || {}) };
-            nodeJson.config.spreadsheetData = spreadsheetState.data;
+            nodeJson.config = {
+              ...(nodeJson.config || {}),
+              spreadsheetData: spreadsheetState.data
+            };
           }
         }
-        // Note: shellId is already in the config from when we create the terminal
-        // No need to update it here - it's preserved from creation
-        if (nodeJson.children) {
-          nodeJson.children.forEach(updateNodeInJson);
-        }
-      };
-
-      // Apply the updates to the layout part of the JSON
-      if (jsonOutput.layout && jsonOutput.layout.children) {
-        jsonOutput.layout.children.forEach(updateNodeInJson);
-      } else if (jsonOutput.layout) { // Handle cases like a single tabset or tab at the root
-        updateNodeInJson(jsonOutput.layout);
+        // Note: shellId is already in the config from when we create the
+        // terminal — it is preserved from creation, nothing to do here.
       }
+      if (nodeJson.children) {
+        nodeJson.children.forEach(updateNodeInJson);
+      }
+    };
 
-      // console.log('Saving layout via onModelChange with editor states:', jsonOutput);
-      window.electronAPI.saveLayout(jsonOutput);
+    if (jsonOutput.layout && jsonOutput.layout.children) {
+      jsonOutput.layout.children.forEach(updateNodeInJson);
+    } else if (jsonOutput.layout) {
+      updateNodeInJson(jsonOutput.layout);
+    }
+    return jsonOutput;
+  }, []);
+
+  const saveNow = useCallback(() => {
+    if (model && window.electronAPI && window.electronAPI.saveLayout) {
+      window.electronAPI.saveLayout(buildLayoutJson(model));
+    }
+  }, [model, buildLayoutJson]);
+
+  // Keep the latest `saveNow` reachable from the stable timer/pagehide
+  // callbacks without re-subscribing them on every model change.
+  useEffect(() => {
+    saveNowRef.current = saveNow;
+  }, [saveNow]);
+
+  const scheduleSave = useCallback(() => {
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => {
+      saveTimerRef.current = null;
+      saveNowRef.current?.();
+    }, 250);
+  }, []);
+
+  const flushPendingSave = useCallback(() => {
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    saveNowRef.current?.();
+  }, []);
+
+  useEffect(() => {
+    window.addEventListener('pagehide', flushPendingSave);
+    return () => {
+      window.removeEventListener('pagehide', flushPendingSave);
+      flushPendingSave();
+    };
+  }, [flushPendingSave]);
+
+  const handleModelChange = (newModel) => {
+    // Structural change: save immediately (see note above).
+    if (model && window.electronAPI && window.electronAPI.saveLayout) {
+      window.electronAPI.saveLayout(buildLayoutJson(newModel));
     }
 
     setLayoutRevision(prevRevision => prevRevision + 1);
@@ -421,32 +476,10 @@ const App = () => {
           content
         }
       };
-
-      // Use the 'model' state variable directly
-      if (model && window.electronAPI && window.electronAPI.saveLayout) {
-        const jsonToSave = model.toJson();
-
-        const updateNodeRecursively = (nodeJson) => {
-            if (nodeJson.type === 'tab' && nodeJson.component === 'editor') {
-                const currentTabId = nodeJson.id;
-                if (newEditorStates[currentTabId]) { // Use data from newEditorStates
-                    nodeJson.config = { ...(nodeJson.config || {}),
-                                        editorContent: newEditorStates[currentTabId].content,
-                                        editorLanguage: newEditorStates[currentTabId].language };
-                }
-            }
-            if (nodeJson.children) {
-                nodeJson.children.forEach(updateNodeRecursively);
-            }
-        };
-        if (jsonToSave.layout && jsonToSave.layout.children) { jsonToSave.layout.children.forEach(updateNodeRecursively); }
-        else if (jsonToSave.layout) { updateNodeRecursively(jsonToSave.layout); }
-
-        // console.log('Saving layout due to editor content change:', jsonToSave);
-        window.electronAPI.saveLayout(jsonToSave);
-      }
+      editorStatesRef.current = newEditorStates; // Freshest snapshot for the debounced save
       return newEditorStates;
     });
+    scheduleSave();
   };
 
   const handleEditorLanguageChange = (editorId, language) => {
@@ -458,32 +491,10 @@ const App = () => {
           language
         }
       };
-
-      // Use the 'model' state variable directly
-      if (model && window.electronAPI && window.electronAPI.saveLayout) {
-        const jsonToSave = model.toJson();
-
-        const updateNodeRecursively = (nodeJson) => {
-            if (nodeJson.type === 'tab' && nodeJson.component === 'editor') {
-                const currentTabId = nodeJson.id;
-                if (newEditorStates[currentTabId]) { // Use data from newEditorStates
-                    nodeJson.config = { ...(nodeJson.config || {}),
-                                        editorContent: newEditorStates[currentTabId].content,
-                                        editorLanguage: newEditorStates[currentTabId].language };
-                }
-            }
-            if (nodeJson.children) {
-                nodeJson.children.forEach(updateNodeRecursively);
-            }
-        };
-        if (jsonToSave.layout && jsonToSave.layout.children) { jsonToSave.layout.children.forEach(updateNodeRecursively); }
-        else if (jsonToSave.layout) { updateNodeRecursively(jsonToSave.layout); }
-
-        // console.log('Saving layout due to editor language change:', jsonToSave);
-        window.electronAPI.saveLayout(jsonToSave);
-      }
+      editorStatesRef.current = newEditorStates;
       return newEditorStates;
     });
+    scheduleSave();
   };
 
   const handleSpreadsheetDataChange = useCallback((spreadsheetId, data) => {
@@ -506,35 +517,8 @@ const App = () => {
       }
     };
 
-    if (model && window.electronAPI && window.electronAPI.saveLayout) {
-      const jsonToSave = model.toJson();
-
-      const updateNodeRecursively = (nodeJson) => {
-        if (nodeJson.type === 'tab' && nodeJson.component === 'spreadsheet') {
-          const currentTabId = nodeJson.id;
-          const spreadsheetState = spreadsheetStatesRef.current[currentTabId];
-          if (spreadsheetState) {
-            nodeJson.config = {
-              ...(nodeJson.config || {}),
-              spreadsheetData: spreadsheetState.data
-            };
-          }
-        }
-
-        if (nodeJson.children) {
-          nodeJson.children.forEach(updateNodeRecursively);
-        }
-      };
-
-      if (jsonToSave.layout && jsonToSave.layout.children) {
-        jsonToSave.layout.children.forEach(updateNodeRecursively);
-      } else if (jsonToSave.layout) {
-        updateNodeRecursively(jsonToSave.layout);
-      }
-
-      window.electronAPI.saveLayout(jsonToSave);
-    }
-  }, [model]);
+    scheduleSave();
+  }, [scheduleSave]);
 
   return (
     <div className={`app ${isTopBarVisible ? 'top-bar-visible' : 'top-bar-hidden'}`}>

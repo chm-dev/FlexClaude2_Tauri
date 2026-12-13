@@ -3,9 +3,12 @@ import { useRef, useEffect, useCallback } from 'react';
 /**
  * Hook to manage focus cycling between components
  * @param {Object} model - The FlexLayout model
+ * @param {number} [revision] - Bumped by the caller on every FlexLayout
+ *   structural change; re-traverses the layout when it changes. Replaces
+ *   the old 1 s `setInterval` poll.
  * @returns {Object} Focus management functions and state
  */
-export const useFocusManager = (model) => {
+export const useFocusManager = (model, revision = 0) => {
   const focusableComponents = useRef(new Map());
   const currentFocusIndex = useRef(-1);
   const componentOrder = useRef([]);
@@ -156,14 +159,13 @@ export const useFocusManager = (model) => {
     };
   }, [focusNext, focusPrevious]);
 
-  // Update component order when layout changes
+  // Re-traverse the layout when FlexLayout reports a structural change.
+  // Component registration also re-traverses (register/unregister call
+  // updateComponentOrder), so the order is fresh on mount too — the old
+  // 1 s setInterval poll is gone.
   useEffect(() => {
-    const interval = setInterval(() => {
-      updateComponentOrder();
-    }, 1000); // Check every second for layout changes
-
-    return () => clearInterval(interval);
-  }, [updateComponentOrder]);
+    updateComponentOrder();
+  }, [revision, updateComponentOrder]);
 
   return {
     registerFocusable,

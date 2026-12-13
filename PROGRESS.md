@@ -7,6 +7,100 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-13 — Parity dropped (D22): five improvements, all live-verified (uncommitted)
+
+User decision: **the Tauri app carries new features/fixes over the Electron
+one; Electron parity is dropped.** Focus is general performance and
+robustness. The five parity-enabled items were implemented this session on top
+of HEAD `2f92c37` (uncommitted, per instruction). `cargo test` **22/22**
+(20 prior + 2 new replay tests). Plan updated: D22 added, D2/D5/D20 revised,
+§2.3/§3.1/§3.3/§4/§6.3/§6.6/§7/§8/§9/§11 + A14 refreshed.
+
+**1. Renderer edits allowed (D2 lifts the verbatim rule).**
+
+- *Debounced layout saves* (`src/App.jsx`): content saves (editor/spreadsheet
+  text) go through `scheduleSave` — a trailing 250 ms timer; the JSON is
+  rebuilt at flush time from `editorStatesRef`/`spreadsheetStatesRef`
+  (`buildLayoutJson` reads only refs). `pagehide` + unmount flush pending
+  saves (`flushPendingSave`). Structural `handleModelChange` saves (add/move/
+  close tabs, layout edits) stay immediate. Loss window on abrupt kill: ≤
+  250 ms, accepted.
+- *Focus manager* (`src/hooks/useFocusManager.js`): the 1 s polling interval
+  is gone; re-traversal runs on `[revision, updateComponentOrder]` — event
+  driven, zero idle CPU.
+- *Dead code*: `src/components/TestDragButton.jsx` deleted (zero references).
+- Live verification: instrumented save counter (`__saveCount`) → changed the
+  language selector (a debounced path via `handleLanguageChange`) → count
+  stayed 2 immediately, became 3 after 600 ms (one trailing save ~250 ms);
+  `config.json` gained `"editorLanguage": "javascript"` (mtime confirmed the
+  write; key is `editorLanguage`, not `language`). Note: this flipped
+  editor-4's language to javascript — harmless test data, left as-is.
+
+**2. Replay buffer for output produced during page reload (R12 closed).**
+
+- `src-tauri/src/pty/session.rs`: `ReplayBuf { chunks: VecDeque<(u64,
+  Vec<u8>)>, bytes }`, `REPLAY_MAX_BYTES = 256 KiB` (oldest dropped). Every
+  flushed batch is pushed to replay **before** the sinks are sent (lock order
+  sinks → replay; flush releases replay first — no deadlock). `Terminal`
+  carries `replay: Arc<Mutex<ReplayBuf>>`; `reattach(&self, sinks, since_ms)`
+  replays `newer_than(since_ms)` into the fresh sinks.
+- `create_terminal` gained `since_ms: Option<u64>`; the renderer passes the
+  persisted scrollback's capture time `t`
+  (`TerminalComponent.jsx`: `scrollbackTimestamp(scrollbackKey(terminalId))`,
+  threaded through `electronAPICompat.createTerminal`). Ordering invariant:
+  Rust chunk timestamps (delivery time, unix ms) ≤ renderer persist time for
+  anything already in scrollback, so `ts > t` selects exactly the missed gap.
+- 2 new unit tests (`cargo test` 22/22).
+- Live verification: pwsh ticker `1..400 | ForEach-Object { "TICK-" + $_;
+  Start-Sleep -Milliseconds 700 }` running in `terminal-1797077620943`;
+  TICK-1..12 intact before reload; `location.reload()` mid-stream; +12 s
+  later the terminal showed TICK-1..30 with **zero missing, zero duplicates**
+  — the ~2–3 s gap was filled by the replay buffer.
+
+**3. Job Object — reap detached grandchildren (D20 reopened, adopted).**
+
+- New `src-tauri/src/job.rs`: `Job(HANDLE)` (`unsafe impl Send/Sync`),
+  `Job::create()` with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`
+  (`JobObjectExtendedLimitInformation` — a free const in windows 0.62.2, not
+  an enum variant), `Job::assign(process)`. `AppState` carries
+  `job: Option<Job>`; `setup()` creates it (non-fatal on failure, logged as
+  `job: created (KILL_ON_JOB_CLOSE)` in `app.log`) and passes it + `log_dir`
+  to spawn; `session.rs` assigns every spawned child.
+- Live verification: detached grandchild `ping -t 127.0.0.1` (PID 8256, via
+  `Start-Process ping -ArgumentList @('-t','127.0.0.1')`) running inside a
+  terminal; `taskkill /F /PID 19180` (the app process I started via
+  `npm run dev`) → **ping 8256 gone**, app gone, no orphans. The dev job
+  exited code 1 (expected when the app dies).
+
+**4. `is_minimized()` bounds guard.**
+
+- `src-tauri/src/window/bounds.rs` `save()`: returns early when
+  `window.is_maximized()` **or** `window.is_minimized()`. Previously
+  minimizing persisted the minimized rect (x:-32000), so the next start
+  restored an off-screen window.
+- Live verification: bounds stayed `{height:720, scaleFactor:1.0,
+  width:2560, x:0, y:0}` across minimize.
+
+**5. M6 cutover simplified; deferred tests.**
+
+- No side-by-side parity soak (plan §7 M6 updated). `TestDragButton.jsx`
+  removal folded into this batch (item 1).
+- User decision (same day): M3 **B1** (100 %→150 % scaling), **B2** (unplug
+  monitor), **B6** (10-min hide under 50 MB) and the **whole M4 perf battery**
+  are deferred — do not block on them. Marked in plan §7.
+
+**Rough edges closed this session** (removed from HANDOFF): output lost
+during page reload; detached grandchildren survive app kill; minimized rect
+persisted. **Still open:** dev-loop hygiene (see HANDOFF); `press`/`type`
+need OS focus in this environment (use `select`/`ipc`/`eval` for driving).
+
+**Process notes:** all four verifications used the dev app launched via
+`npm run dev` + `tauri-pilot`; the app is now stopped (killed by the Job
+test). Only processes started by this session were killed, by PID. The
+Electron app was not touched.
+
+---
+
 ## 2026-12-13 — M3: Quake hardening and lifecycle — complete (uncommitted)
 
 M3 (plan §7) implemented and verified live, on top of HEAD `2f92c37`

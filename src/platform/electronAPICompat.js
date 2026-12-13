@@ -20,7 +20,11 @@ const decodeBase64 =
       };
 
 window.electronAPI = {
-  createTerminal(terminalId, shellId) {
+  // `sinceMs`: unix ms of this terminal's last persisted scrollback capture
+  // (R12 handshake). When the PTY survives a page reload, the backend replays
+  // everything produced after this timestamp so the gap in the DOM is filled.
+  // `null` (no stored entry) replays nothing.
+  createTerminal(terminalId, shellId, sinceMs = null) {
     const data = new Channel();
     data.onmessage = (b64) => {
       const bytes = decodeBase64(b64); // base64 string -> Uint8Array
@@ -32,7 +36,7 @@ window.electronAPI = {
       for (const cb of listeners['terminal-exit']) cb(terminalId);
     };
     live.set(terminalId, { data, exit });
-    return invoke('create_terminal', { terminalId, shellId, onData: data, onExit: exit });
+    return invoke('create_terminal', { terminalId, shellId, onData: data, onExit: exit, sinceMs });
   },
   writeTerminal: (terminalId, data) => invoke('write_terminal', { terminalId, data }),
   resizeTerminal: (terminalId, cols, rows) => invoke('resize_terminal', { terminalId, cols, rows }),

@@ -31,6 +31,9 @@ windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_UI_WindowsAndMessaging",
     "Win32_UI_Shell",
+    # Job Object with KILL_ON_JOB_CLOSE (`job.rs`): reaps detached
+    # grandchildren when the app dies.
+    "Win32_System_JobObjects",
 ] }
 
 [patch.crates-io]

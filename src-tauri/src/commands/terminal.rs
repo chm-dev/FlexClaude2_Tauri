@@ -35,6 +35,11 @@ pub fn create_terminal(
     shell_id: Option<String>,
     on_data: Channel<String>,
     on_exit: Channel<ExitEvent>,
+    // Unix ms of the renderer's last scrollback capture (R12 handshake):
+    // on reattach, everything the PTY produced *after* this timestamp is
+    // replayed — output made while no page was listening (page reload).
+    // `None` (fresh page state, no stored entry) replays nothing.
+    since_ms: Option<u64>,
 ) -> Value {
     // The Channels live in a shared holder from the start, so a recreate that
     // lands while this spawn is still in flight can swap them in instead of
@@ -51,7 +56,7 @@ pub fn create_terminal(
         // again (`main.js:222-225`).
         Reserve::Ready(terminal) => {
             if let Some(sinks) = holder.lock().unwrap().take() {
-                terminal.set_sinks(sinks);
+                terminal.reattach(sinks, since_ms);
             }
             return ok(&[("existed", json!(true))]);
         }
@@ -84,6 +89,8 @@ pub fn create_terminal(
         holder,
         initial,
         state.terminals.clone(),
+        state.job.as_ref(),
+        state.log_dir.as_path(),
     ) {
         Ok(terminal) => {
             if let Some(orphan) = state.terminals.install(&terminal_id, generation, terminal) {

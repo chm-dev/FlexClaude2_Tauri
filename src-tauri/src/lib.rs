@@ -1,5 +1,6 @@
 mod commands;
 mod config;
+mod job;
 mod log;
 mod pty;
 mod shells;
@@ -84,10 +85,31 @@ pub fn run() {
             let hidden = argv.iter().any(|a| a == "--hidden");
             log::line(&config_dir, &format!("startup: hidden={hidden}, args={argv:?}"));
 
+            // Job Object (decision D22, 2026-12-13): shells are assigned to it
+            // in `pty::session::spawn`, and job membership is inherited, so the
+            // OS kills a shell's detached grandchildren when the app process
+            // ends — including a hard `taskkill /F`. Creation failure is
+            // non-fatal: log and carry on (back to the old behaviour).
+            let job = match job::Job::create() {
+                Ok(j) => {
+                    log::line(&config_dir, "job: created (KILL_ON_JOB_CLOSE)");
+                    Some(j)
+                }
+                Err(e) => {
+                    log::line(
+                        &config_dir,
+                        &format!("job: FAILED to create: {e}; detached grandchildren may outlive the app"),
+                    );
+                    None
+                }
+            };
+
             app.manage(AppState {
                 terminals: pty::Manager::new(),
                 config: config::Config::load(&config_dir),
                 focused: AtomicBool::new(false),
+                job,
+                log_dir: config_dir.clone(),
             });
 
             // The shortcut is registered BEFORE the window is built, and a
