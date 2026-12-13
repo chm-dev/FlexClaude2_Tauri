@@ -636,6 +636,21 @@ actually scheduled next lives in `HANDOFF.md` "Next steps".
    `animating` flag of the kind §2.2 removed, so `Resized`/`Moved` bounds
    saves don't fire a write storm during the animation; and the 250 ms
    `toggleTimeout` debounce that went with it.
+2. **Application preferences** (user, 2026-12-13). A settings surface —
+   high-level, no design yet — for terminal/shell configs (default shell,
+   shell args/profiles), fonts (family, size) and color themes, plus similar
+   per-app settings. New work, not a port: the Electron app has no settings
+   UI. Re-open when designing: config schema versioning/migration (the
+   Electron `config.json` keys must survive — M2.3), live-apply vs
+   restart for font/theme changes, and interaction with the scrollback
+   storage (`scrollback:<id>` entries are keyed per terminal id).
+3. **Keyboard navigation and shortcut settings** (user, 2026-12-13).
+   User-configurable global shortcuts (e.g. the quake toggle) and
+   in-app keyboard navigation, with the settings UI living inside the
+   preferences surface above. Re-open when designing: today's shortcuts are
+   hardcoded (`` Alt+` ``, Ctrl+T top bar), the R4 registration-failure path
+   must keep working when a user picks an occupied shortcut, and conflicts
+   with other apps need detection/feedback.
 
 ---
 

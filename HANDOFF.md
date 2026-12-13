@@ -90,10 +90,8 @@ restore, 800-line cap, finalized".
 
 ## Git state
 
-HEAD `e434492` (M2 work is committed). Uncommitted:
-`src/components/TerminalComponent.jsx` (scrollback v3 + 800-line cap +
-WebGL dev-gating), `AGENTS.md` (Vite-cache + tauri-pilot notes), `HANDOFF.md`,
-`PROGRESS.md`. Committing is left to the user.
+HEAD `7e5e9df` (scrollback persistence committed; M1/M2 at `e434492`).
+Working tree clean, in sync with `origin/main`.
 
 ## Open questions
 
