@@ -23,7 +23,7 @@ mounted with xterm, quake shortcut registered.
 **Committed and pushed 2026-12-13** (`02d822c` chore: M6 cutover, on top of
 `4c4bae6`); working tree clean.
 
-**2026-12-14 (uncommitted)**: spreadsheet canvas background lifted from black
+**2026-12-14** (`4dc9b99`): spreadsheet canvas background lifted from black
 to mid-gray via the CSS filter in `src/scss/app.scss` (fortune-sheet 1.0.4
 has no dark theme; see PROGRESS.md → "Spreadsheet canvas"). Build + pilot
 screenshot verified.
