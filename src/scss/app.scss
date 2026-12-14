@@ -103,6 +103,56 @@
   }
 }
 
+// P4: spawn-failure overlay — replaces the blank tab with the error and a
+// Retry button (create_terminal resolves {success:false, error}).
+.terminal-spawn-error {
+  position      : absolute;
+  inset         : 0;
+  z-index       : 15; // above the xterm canvas, below the search widget (20)
+  display       : flex;
+  flex-direction: column;
+  align-items   : center;
+  justify-content: center;
+  gap           : 12px;
+  padding       : 16px;
+  background    : var(--terminal-bg);
+  font-family   : 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+
+  .terminal-spawn-error-text {
+    text-align: center;
+    max-width : 80%;
+  }
+
+  .terminal-spawn-error-title {
+    color      : #f14c4c;
+    font-size  : 14px;
+    font-weight: 600;
+    margin-bottom: 6px;
+  }
+
+  .terminal-spawn-error-detail {
+    color        : var(--text-secondary);
+    font-family  : Consolas, 'Courier New', monospace;
+    font-size    : 12px;
+    word-break   : break-word;
+    white-space  : pre-wrap;
+  }
+
+  .terminal-spawn-error-retry {
+    padding      : 4px 16px;
+    color        : #cccccc;
+    background   : #3c3c3c;
+    border       : 1px solid #454546;
+    border-radius: 4px;
+    font-size    : 13px;
+    cursor       : pointer;
+
+    &:hover {
+      background: #454546;
+    }
+  }
+}
+
 // Monaco-style find widget floating over the terminal (upper-right corner).
 .terminal-search {
   position      : absolute;

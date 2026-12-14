@@ -314,6 +314,14 @@ const TerminalComponent = ({ terminalId, shellId, initialCwd, onResize, onProces
   const fitAddonRef = useRef(null);
   const containerRef = useRef(null);
   const [isReady, setIsReady] = useState(false);
+  // P4: spawn-failure state. `create_terminal` resolves to
+  // `{success:false, error}` (never rejects), so a failure used to slip past
+  // the `.catch` and leave a blank tab. The message + Retry button render as
+  // an overlay in this tab instead.
+  const [spawnError, setSpawnError] = useState(null);
+  // Latest spawn attempt, re-runnable from the Retry button. Set inside the
+  // mount effect (same closure as terminalId/shellId/initialCwd).
+  const spawnAttemptRef = useRef(null);
 
   // Right-click context menu. xterm.js registers no contextmenu listener of
   // its own, so the browser default (suppressed by preventDefault below) is
@@ -364,6 +372,13 @@ const TerminalComponent = ({ terminalId, shellId, initialCwd, onResize, onProces
   }, [contextMenu]);
 
   const closeContextMenu = () => setContextMenu(null);
+
+  // P4: Retry on the spawn-failure overlay — re-runs the same spawn attempt
+  // the mount effect made (same terminalId/shell/cwd).
+  const handleRetrySpawn = () => {
+    setSpawnError(null);
+    spawnAttemptRef.current?.();
+  };
 
   const copySelection = () => {
     const selection = xtermRef.current?.getSelection();
@@ -877,26 +892,42 @@ const TerminalComponent = ({ terminalId, shellId, initialCwd, onResize, onProces
       // everything produced after that timestamp — the gap this reload left
       // (see `Terminal::reattach` in session.rs). Restored history and replay
       // are complementary by construction, so nothing duplicates or is lost.
-      const sinceMs = scrollbackTimestamp(scrollbackKey(terminalId));
       // `initialCwd` (F1): spawn directory inherited from the terminal this
       // tab was split off / added next to. null → home (backend default).
-      window.electronAPI.createTerminal(terminalId, shellId, sinceMs, initialCwd).then(() => {
-        console.log('Terminal created successfully:', terminalId);
-        setIsReady(true);
-        isReadyRef.current = true; // Update ref immediately for any pending resize
-        
-        // Set up user input handler after terminal is created
-        inputDisposable = terminal.onData((data) => {
-          // console.log('User input:', terminalId, data);
-          window.electronAPI.writeTerminal(terminalId, data);
-        });
-        
-        // Trigger initial resize after creation
-        handleResize();
-        
-      }).catch(error => {
-        console.error('Failed to create terminal:', terminalId, error);
-      });
+      // P4: one spawn attempt, re-runnable via Retry. The IPC contract
+      // resolves to `{success:false, error}` on failure (never rejects), so
+      // the resolved value is checked too — only transport errors land in
+      // `.catch`.
+      const attemptSpawn = () => {
+        const sinceMs = scrollbackTimestamp(scrollbackKey(terminalId));
+        return window.electronAPI.createTerminal(terminalId, shellId, sinceMs, initialCwd)
+          .then((result) => {
+            if (result && result.success === false) {
+              console.error('Failed to create terminal:', terminalId, result.error);
+              setSpawnError(result.error || 'Failed to create terminal');
+              return;
+            }
+            console.log('Terminal created successfully:', terminalId);
+            setSpawnError(null);
+            setIsReady(true);
+            isReadyRef.current = true; // Update ref immediately for any pending resize
+
+            // Set up user input handler after terminal is created
+            inputDisposable = terminal.onData((data) => {
+              // console.log('User input:', terminalId, data);
+              window.electronAPI.writeTerminal(terminalId, data);
+            });
+
+            // Trigger initial resize after creation
+            handleResize();
+          })
+          .catch((error) => {
+            console.error('Failed to create terminal:', terminalId, error);
+            setSpawnError(error?.message || String(error) || 'Failed to create terminal');
+          });
+      };
+      spawnAttemptRef.current = attemptSpawn;
+      attemptSpawn();
     }
 
     // Set up resize observer
@@ -1060,10 +1091,25 @@ const TerminalComponent = ({ terminalId, shellId, initialCwd, onResize, onProces
 
   return (
     <div className="terminal-container" ref={containerRef} onContextMenu={handleContextMenu}>
-      <div 
-        ref={terminalRef} 
+      <div
+        ref={terminalRef}
         className="terminal-wrapper"
       />
+      {spawnError && (
+        <div className="terminal-spawn-error" role="alert">
+          <div className="terminal-spawn-error-text">
+            <div className="terminal-spawn-error-title">Terminal failed to start</div>
+            <div className="terminal-spawn-error-detail">{spawnError}</div>
+          </div>
+          <button
+            type="button"
+            className="terminal-spawn-error-retry"
+            onClick={handleRetrySpawn}
+          >
+            Retry
+          </button>
+        </div>
+      )}
       {contextMenu && (
         <div
           ref={contextMenuRef}
