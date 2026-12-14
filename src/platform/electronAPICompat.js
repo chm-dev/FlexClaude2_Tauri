@@ -122,4 +122,9 @@ window.electronAPI = {
   getSettings: () => invoke('get_settings'),
   saveSettings: (patch) => invoke('save_settings', { patch }),
   setQuakeShortcut: (shortcut) => invoke('set_quake_shortcut', { shortcut }),
+  // Post-M6: dynamic quake-window height. `delta` is in percentage points
+  // (+5/-5 from the quakeHeightUp/Down shortcuts); the command clamps to
+  // 10–100, persists through the debounced writer, live-resizes the window
+  // when visible, and resolves to `{success:true, quakeHeightPercent}`.
+  adjustQuakeHeight: (delta) => invoke('adjust_quake_height', { delta }),
 };

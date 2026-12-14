@@ -133,13 +133,14 @@ pub fn toggle(window: &WebviewWindow, focused: bool, config: &Config, ctl: &Arc<
 
 /// The monitor rect `(x, y, width, height)` the window is on, or `None` when
 /// the monitor cannot be determined — in which case the caller falls back to a
-/// plain (unanimated) show/hide rather than guessing.
+/// plain (unanimated) show/hide rather than guessing. `pub(crate)`: the
+/// `adjust_quake_height` command reuses it for the live (unanimated) resize.
 ///
 /// Per-monitor behaviour (F12): the rect is the one the window *currently*
 /// occupies, and `bounds::save` persists the window's geometry whenever it
 /// moves, so the monitor the window last opened on is remembered by the saved
 /// bounds and the slide always targets the window's own monitor.
-fn monitor_rect(window: &WebviewWindow) -> Option<(i32, i32, u32, u32)> {
+pub(crate) fn monitor_rect(window: &WebviewWindow) -> Option<(i32, i32, u32, u32)> {
     let monitor = window
         .current_monitor()
         .ok()

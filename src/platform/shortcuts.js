@@ -20,6 +20,9 @@ export const SHORTCUT_ACTIONS = [
   { id: 'paste', label: 'Paste' },
   // F8: the command palette itself.
   { id: 'openCommandPalette', label: 'Open command palette' },
+  // Post-M6: dynamic quake-window height (adjust_quake_height).
+  { id: 'quakeHeightUp', label: 'Increase console height' },
+  { id: 'quakeHeightDown', label: 'Decrease console height' },
 ];
 
 // Must match `Shortcuts::default()` in src-tauri/src/settings.rs.
@@ -34,6 +37,11 @@ export const DEFAULT_SHORTCUTS = {
   copySelection: 'ctrl+shift+c',
   paste: 'ctrl+v',
   openCommandPalette: 'ctrl+shift+p',
+  // Must match `Shortcuts::default()` in src-tauri/src/settings.rs. Arrow
+  // keys arrive as `KeyboardEvent.key` = 'ArrowUp'/'ArrowDown'; the matcher
+  // lower-cases both sides, so `arrowup` is the canonical token.
+  quakeHeightUp: 'ctrl+alt+arrowup',
+  quakeHeightDown: 'ctrl+alt+arrowdown',
 };
 
 // `KeyboardEvent.key` values that are modifiers, not "the pressed key".
@@ -92,6 +100,11 @@ export function eventToBinding(event) {
   return parts.join('+');
 }
 
+// Display overrides for multi-character key tokens whose native casing reads
+// better than plain capitalisation ("arrowup" → "ArrowUp"). Everything else
+// is capitalised as-is ("tab" → "Tab").
+const KEY_LABELS = { arrowup: 'ArrowUp', arrowdown: 'ArrowDown' };
+
 /** "ctrl+shift+f" -> "Ctrl+Shift+F" for display. */
 export function bindingToLabel(binding) {
   const b = parseBinding(binding);
@@ -101,7 +114,10 @@ export function bindingToLabel(binding) {
   if (b.alt) names.push('Alt');
   if (b.meta) names.push('Win');
   if (b.key) {
-    names.push(b.key.length === 1 ? b.key.toUpperCase() : b.key[0].toUpperCase() + b.key.slice(1));
+    names.push(
+      KEY_LABELS[b.key] ??
+        (b.key.length === 1 ? b.key.toUpperCase() : b.key[0].toUpperCase() + b.key.slice(1))
+    );
   }
   return names.join('+');
 }

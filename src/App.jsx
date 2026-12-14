@@ -63,6 +63,7 @@ const normalizeSpreadsheetData = (rawData) => {
 };
 
 const App = () => {
+  const { settings, applyLocalPatch } = useSettings();
   const layoutRef = useRef(null);
   const [terminalCounter, setTerminalCounter] = useState(1);
   const [editorCounter, setEditorCounter] = useState(1);
@@ -88,7 +89,6 @@ const App = () => {
   // F5: exit toasts — { id, name, exitCode }, oldest first.
   const [exitToasts, setExitToasts] = useState([]);
   const exitToastSeq = useRef(0);
-  const { settings } = useSettings();
 
   // Default layout configuration
   const defaultJson = {
@@ -450,6 +450,25 @@ const App = () => {
     }));
   }, [model]);
 
+  // Post-M6: dynamic console height (quakeHeightUp/Down shortcuts). The
+  // command clamps to 10–100, persists through the debounced writer and
+  // live-resizes the window when visible; holding the key repeats keydown,
+  // so the height changes continuously. On success only the local settings
+  // state is patched (the backend already persisted it) so the settings UI
+  // reflects the new percent without reopening — no side effects re-run.
+  const adjustQuakeHeight = useCallback(async (delta) => {
+    try {
+      const res = await window.electronAPI?.adjustQuakeHeight?.(delta);
+      if (res?.success && typeof res.quakeHeightPercent === 'number') {
+        applyLocalPatch({ quakeHeightPercent: res.quakeHeightPercent });
+      } else if (res?.error) {
+        console.error('adjustQuakeHeight:', res.error);
+      }
+    } catch (e) {
+      console.error('adjustQuakeHeight:', e);
+    }
+  }, [applyLocalPatch]);
+
   // App-level keyboard shortcuts, bindings from settings (D23): the top-bar
   // toggle, opening the settings modal and the command palette (F8).
   // Document-level capture phase so the events never reach xterm or the
@@ -474,6 +493,14 @@ const App = () => {
         event.preventDefault();
         event.stopPropagation();
         addSplitTerminal();
+      } else if (matchesBinding(event, settings.shortcuts.quakeHeightUp)) {
+        event.preventDefault();
+        event.stopPropagation();
+        adjustQuakeHeight(5);
+      } else if (matchesBinding(event, settings.shortcuts.quakeHeightDown)) {
+        event.preventDefault();
+        event.stopPropagation();
+        adjustQuakeHeight(-5);
       } else if (matchesBinding(event, settings.shortcuts.closeTab)) {
         event.preventDefault();
         event.stopPropagation();
@@ -510,7 +537,7 @@ const App = () => {
     return () => {
       document.removeEventListener('keydown', handleKeyDown, true);
     };
-  }, [settings.shortcuts, settingsOpen, paletteOpen, addSplitTerminal, closeActiveTab, openFileInEditor, model]);
+  }, [settings.shortcuts, settingsOpen, paletteOpen, addSplitTerminal, closeActiveTab, openFileInEditor, model, adjustQuakeHeight]);
 
   // Tray menu "Settings" (roadmap F6): the tray is the always-reachable
   // entry point while the TopBar — and its gear — is hidden by default.

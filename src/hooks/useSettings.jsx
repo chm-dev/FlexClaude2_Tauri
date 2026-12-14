@@ -85,9 +85,19 @@ export function SettingsProvider({ children }) {
     }
   }, []);
 
+  /**
+   * Update the settings state only — no backend round-trip, no side effects.
+   * For values another command already persisted (e.g. `adjust_quake_height`
+   * writes `quakeHeightPercent` itself); the settings UI then reflects the
+   * change without reopening.
+   */
+  const applyLocalPatch = useCallback((patch) => {
+    setSettings((prev) => mergeSettings(prev, patch));
+  }, []);
+
   const value = useMemo(
-    () => ({ settings, ready, applyPatch, applyQuakeShortcut }),
-    [settings, ready, applyPatch, applyQuakeShortcut]
+    () => ({ settings, ready, applyPatch, applyQuakeShortcut, applyLocalPatch }),
+    [settings, ready, applyPatch, applyQuakeShortcut, applyLocalPatch]
   );
 
   return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>;
@@ -102,5 +112,6 @@ export function useSettings() {
     ready: true,
     applyPatch: async () => ({ ok: false, error: 'settings provider missing' }),
     applyQuakeShortcut: async () => ({ ok: false, error: 'settings provider missing' }),
+    applyLocalPatch: () => {},
   };
 }

@@ -66,6 +66,12 @@ pub struct Shortcuts {
     /// F8: open the command palette. Not a global binding — the renderer
     /// matches it in-app only.
     pub open_command_palette: String,
+    /// Post-M6: resize the quake window vertically (the renderer calls
+    /// `adjust_quake_height` with +5/-5 when these fire). Arrow keys arrive
+    /// as `KeyboardEvent.key` = 'ArrowUp'/'ArrowDown'; the binding is stored
+    /// lower-cased like every other key.
+    pub quake_height_up: String,
+    pub quake_height_down: String,
 }
 
 impl Default for Shortcuts {
@@ -81,6 +87,8 @@ impl Default for Shortcuts {
             copy_selection: "ctrl+shift+c".to_owned(),
             paste: "ctrl+v".to_owned(),
             open_command_palette: "ctrl+shift+p".to_owned(),
+            quake_height_up: "ctrl+alt+arrowup".to_owned(),
+            quake_height_down: "ctrl+alt+arrowdown".to_owned(),
         }
     }
 }
@@ -257,6 +265,8 @@ impl Settings {
                 "copySelection" => self.shortcuts.copy_selection = text.to_owned(),
                 "paste" => self.shortcuts.paste = text.to_owned(),
                 "openCommandPalette" => self.shortcuts.open_command_palette = text.to_owned(),
+                "quakeHeightUp" => self.shortcuts.quake_height_up = text.to_owned(),
+                "quakeHeightDown" => self.shortcuts.quake_height_down = text.to_owned(),
                 other => return Err(format!("unknown shortcut '{other}'")),
             }
         }
@@ -290,6 +300,8 @@ mod tests {
         assert_eq!(s.shortcuts.copy_selection, "ctrl+shift+c");
         assert_eq!(s.shortcuts.paste, "ctrl+v");
         assert_eq!(s.shortcuts.open_command_palette, "ctrl+shift+p");
+        assert_eq!(s.shortcuts.quake_height_up, "ctrl+alt+arrowup");
+        assert_eq!(s.shortcuts.quake_height_down, "ctrl+alt+arrowdown");
     }
 
     #[test]
@@ -436,6 +448,30 @@ mod tests {
             .unwrap())
             .unwrap();
         assert_eq!(s.quake_height_percent, MIN_QUAKE_HEIGHT_PERCENT);
+    }
+
+    #[test]
+    fn quake_height_shortcut_keys_patch_and_validate() {
+        // Post-M6: the console-height shortcuts are rebindable through the
+        // same key-by-key shortcut patch as everything else.
+        let mut s = Settings::default();
+        let patch = json!({ "shortcuts": {
+            "quakeHeightUp": "ctrl+alt+arrowup",
+            "quakeHeightDown": "ctrl+alt+pagedown"
+        } });
+        s.apply_patch(patch.as_object().unwrap()).unwrap();
+        assert_eq!(s.shortcuts.quake_height_up, "ctrl+alt+arrowup");
+        assert_eq!(s.shortcuts.quake_height_down, "ctrl+alt+pagedown");
+        // Untouched neighbours survive.
+        assert_eq!(s.shortcuts.toggle_top_bar, "ctrl+t");
+
+        let err = s
+            .apply_patch(&json!({ "shortcuts": { "quakeHeightUp": "  " } })
+                .as_object()
+                .unwrap()
+                .clone())
+            .unwrap_err();
+        assert!(err.contains("must not be empty"), "{err}");
     }
 
     #[test]

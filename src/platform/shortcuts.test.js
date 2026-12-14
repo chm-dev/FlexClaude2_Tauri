@@ -83,6 +83,14 @@ describe('matchesBinding', () => {
     expect(matchesBinding(ev('tab', { ctrlKey: true }), b)).toBe(true);
   });
 
+  it('matches arrow keys case-insensitively (quake height shortcuts)', () => {
+    // KeyboardEvent.key arrives as 'ArrowUp'/'ArrowDown'; the binding token
+    // is stored lower-cased.
+    expect(matchesBinding(ev('ArrowUp', { ctrlKey: true, altKey: true }), 'ctrl+alt+arrowup')).toBe(true);
+    expect(matchesBinding(ev('ArrowDown', { ctrlKey: true, altKey: true }), 'ctrl+alt+arrowup')).toBe(false);
+    expect(matchesBinding(ev('arrowdown', { ctrlKey: true }), 'ctrl+alt+arrowdown')).toBe(false); // alt missing
+  });
+
   it('defaults all match: every default binding parses to a real key', () => {
     for (const [id, binding] of Object.entries(DEFAULT_SHORTCUTS)) {
       const b = parseBinding(binding);
@@ -104,6 +112,13 @@ describe('eventToBinding', () => {
     expect(eventToBinding(ev('Shift', { ctrlKey: true }))).toBe('');
   });
 
+  it('captures arrow keys for the settings capture input (quake height)', () => {
+    // The rebind capture must survive arrow keys: 'ArrowUp' + ctrl/alt must
+    // serialise to the same token the defaults use.
+    expect(eventToBinding(ev('ArrowUp', { ctrlKey: true, altKey: true }))).toBe('ctrl+alt+arrowup');
+    expect(eventToBinding(ev('ArrowDown', { ctrlKey: true, altKey: true }))).toBe('ctrl+alt+arrowdown');
+  });
+
   it('round-trips through parseBinding', () => {
     const pressed = ev('p', { ctrlKey: true, metaKey: true });
     expect(parseBinding(eventToBinding(pressed))).toEqual(parseBinding('ctrl+meta+p'));
@@ -116,6 +131,11 @@ describe('bindingToLabel', () => {
     expect(bindingToLabel('alt+`')).toBe('Alt+`');
     expect(bindingToLabel('meta+tab')).toBe('Win+Tab');
     expect(bindingToLabel('ctrl+tab')).toBe('Ctrl+Tab');
+  });
+
+  it('renders arrow keys with native casing', () => {
+    expect(bindingToLabel('ctrl+alt+arrowup')).toBe('Ctrl+Alt+ArrowUp');
+    expect(bindingToLabel('ctrl+alt+arrowdown')).toBe('Ctrl+Alt+ArrowDown');
   });
 
   it('leaves keyless bindings as the modifier list', () => {

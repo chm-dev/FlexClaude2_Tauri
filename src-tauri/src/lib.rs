@@ -331,6 +331,7 @@ pub fn run() {
             commands::settings::get_settings,
             commands::settings::save_settings,
             commands::settings::set_quake_shortcut,
+            commands::settings::adjust_quake_height,
             commands::window::window_control,
         ]);
 
