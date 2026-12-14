@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import Editor, { loader } from '@monaco-editor/react';
 import * as monaco from 'monaco-editor';
 import { editor_bg, editor_fg, editor_line_highlight } from '../scss/colors.module.scss';
+import { useSettings } from '../hooks/useSettings.jsx';
 
 // Provide a no-op blob worker so Monaco can "create" workers without erroring.
 // In Electron + Vite dev mode, the real worker bundles are served as HTML (404),
@@ -50,6 +51,10 @@ const EditorComponent = ({
 }) => {
   const [code, setCode] = useState(initialContent !== undefined ? initialContent : (filePath ? '' : WELCOME_CONTENT));
   const [language, setLanguage] = useState(initialLanguage || 'javascript');
+  // Minimap visibility is a persisted setting (mirrors `Settings` in
+  // settings.rs); default on, matching Monaco's own default.
+  const { settings, applyPatch } = useSettings();
+  const minimapEnabled = settings.editorMinimap !== false;
   const editorRef = useRef(null);
   const codeRef = useRef(code);
   const initialLanguageRef = useRef(initialLanguage);
@@ -162,6 +167,10 @@ const EditorComponent = ({
     }
   };
 
+  const handleMinimapToggle = () => {
+    applyPatch({ editorMinimap: !minimapEnabled });
+  };
+
   // Handle layout changes by triggering editor resize
   useEffect(() => {
     const handleLayoutResize = () => {
@@ -221,7 +230,7 @@ const EditorComponent = ({
           options={{
             fontSize: 14,
             fontFamily: 'Consolas, "Courier New", monospace',
-            minimap: { enabled: true },
+            minimap: { enabled: minimapEnabled },
             scrollBeyondLastLine: false,
             automaticLayout: true,
             wordWrap: 'on',
@@ -235,12 +244,15 @@ const EditorComponent = ({
           }}
         />
       </div>
-       <div className="editor-header">
-        <label>Language:</label>
-        <select 
-          value={language} 
+      {/* Floating controls pinned bottom-left over the editor (replaces the
+          old bottom language bar): language selector + minimap toggle. */}
+      <div className="editor-floating-controls">
+        <select
+          value={language}
           onChange={(e) => handleLanguageChange(e.target.value)}
           className="language-selector"
+          aria-label="Language"
+          title="Language"
         >
           {languages.map(lang => (
             <option key={lang} value={lang}>
@@ -248,6 +260,15 @@ const EditorComponent = ({
             </option>
           ))}
         </select>
+        <button
+          type="button"
+          className={`minimap-toggle${minimapEnabled ? ' is-on' : ''}`}
+          onClick={handleMinimapToggle}
+          aria-pressed={minimapEnabled}
+          title={minimapEnabled ? 'Hide minimap' : 'Show minimap'}
+        >
+          Minimap
+        </button>
       </div>
     </div>
   );

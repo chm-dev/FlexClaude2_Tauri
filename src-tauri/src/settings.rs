@@ -99,6 +99,8 @@ pub struct Settings {
     /// `None` → backend picks the default shell (`shells::get(None)`).
     pub default_shell: Option<String>,
     pub quake_shortcut: String,
+    /// Show the Monaco minimap (code preview) in editor tabs.
+    pub editor_minimap: bool,
     pub shortcuts: Shortcuts,
 }
 
@@ -112,6 +114,7 @@ impl Default for Settings {
             cursor_blink: true,
             default_shell: None,
             quake_shortcut: DEFAULT_QUAKE_SHORTCUT.to_owned(),
+            editor_minimap: true,
             shortcuts: Shortcuts::default(),
         }
     }
@@ -177,6 +180,9 @@ impl Settings {
                 }
                 "cursorBlink" => {
                     self.cursor_blink = value.as_bool().ok_or("cursorBlink must be a boolean")?;
+                }
+                "editorMinimap" => {
+                    self.editor_minimap = value.as_bool().ok_or("editorMinimap must be a boolean")?;
                 }
                 "defaultShell" => {
                     match value {

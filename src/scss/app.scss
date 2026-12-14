@@ -206,33 +206,65 @@
   background    : var(--editor-bg);
   display       : flex;
   flex-direction: column;
-
-  .editor-header {
-    background   : var(--bg-secondary);
-    padding      : 8px 12px;
-    border-bottom: 1px solid var(--border-color);
-    display      : flex;
-    align-items  : center;
-    gap          : 12px;
-
-    .language-selector {
-      background   : var(--bg-primary);
-      color        : var(--text-primary);
-      border       : 1px solid var(--border-color);
-      border-radius: 4px;
-      padding      : 4px 8px;
-      font-size    : 12px;
-
-      &:focus {
-        outline     : 1px solid var(--accent-color);
-        border-color: var(--accent-color);
-      }
-    }
-  }
+  position      : relative; // anchor for .editor-floating-controls
 
   .editor-wrapper {
     flex    : 1;
     overflow: hidden;
+  }
+
+  // Floating control cluster pinned bottom-left over the editor (replaces
+  // the old bottom language bar). Language selector + minimap toggle.
+  .editor-floating-controls {
+    position   : absolute;
+    left       : 10px;
+    bottom     : 10px;
+    z-index    : 5;
+    display    : flex;
+    align-items: center;
+    gap        : 6px;
+    user-select: none;
+
+    .language-selector {
+      background   : var(--bg-secondary);
+      color        : var(--text-primary);
+      border       : 1px solid var(--border-color);
+      border-radius: 4px;
+      padding      : 3px 6px;
+      font-size    : 11px;
+      opacity      : 0.8;
+
+      &:hover {
+        opacity: 1;
+      }
+
+      &:focus {
+        outline     : 1px solid var(--accent-color);
+        border-color: var(--accent-color);
+        opacity     : 1;
+      }
+    }
+
+    .minimap-toggle {
+      background   : var(--bg-secondary);
+      color        : var(--text-primary);
+      border       : 1px solid var(--border-color);
+      border-radius: 4px;
+      padding      : 3px 8px;
+      font-size    : 11px;
+      line-height  : 1.4;
+      cursor       : pointer;
+      opacity      : 0.8;
+
+      &:hover {
+        opacity: 1;
+      }
+
+      &.is-on {
+        border-color: var(--accent-color);
+        color       : var(--accent-color);
+      }
+    }
   }
 }
 
