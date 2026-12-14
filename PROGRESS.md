@@ -7,6 +7,47 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-14 — Batch 1 implemented: F2, P1, P3, F6 (one commit each)
+
+Roadmap batch 1 delivered in order; user policy this session: commit after
+each feature (supersedes AGENTS.md "do not commit" for these commits).
+
+- **F2 `b8e1a95`** — split-pane UI. `addSplitTerminal` reworked to
+  `Actions.addNode(tab, activeTabset.getId(), DockLocation.RIGHT, -1, true)`
+  (installed flexlayout-react 0.7.15 has no `addSplitToActiveNode`; the old
+  dead-wired call would have thrown). TopBar "split" button (⧉) + shortcut
+  `splitTerminal` default `ctrl+shift+d` mirrored in Rust
+  `Shortcuts::default()` with `#[serde(default)]` per-field fallback.
+  Verified live: button + shortcut each produced a second/third PTY tabset
+  beside the first; `write_terminal` echo created a probe file in the new
+  tab (PTY genuinely alive). Caveat: the definition order matters —
+  `addSplitTerminal` must be defined before the keydown effect whose dep
+  array evaluates it during render (TDZ ReferenceError otherwise).
+- **P1 `813ffa2`** — `vite.config.js` function form with
+  `esbuild.pure: ['console.log','console.info','console.debug']` for
+  `mode === 'production'` only. Zero call-site edits; warn/error kept.
+  Bundle check: gated literals absent from `build/assets/`, kept error
+  strings present.
+- **P3 `f8cbabf`** — R14 `.bak`. `config.rs`: `backup_once` copies
+  `config.json` → `config.json.bak` exactly once per session (per-instance
+  `AtomicBool`, under write lock, before `write_atomic`); load order
+  config.json → .bak → defaults, source logged to app.log. 2 new tests;
+  `cargo test` 37/37. Atomic temp+rename already existed.
+- **F6 `936c3a4`** — tray icon. `build_tray()` in setup (non-fatal on
+  failure): Show/Hide reuses `quake::toggle` verbatim; Settings emits
+  `open-settings` (renderer listener in App.jsx opens the existing modal);
+  Quit via `window.close()` (PTY teardown + config flush); left-click
+  toggles. Cargo features `tray-icon` + `image-png` added. Verified live:
+  tray created (`app.log`), icon visible in screenshot, `open-settings`
+  emit path proven via pilot eval → `.settings-modal` in DOM.
+
+Known pre-existing issue found during F2: flaky
+`config::tests::settings_round_trip_and_leave_other_keys_alone` — race
+between `flush()` dirty-flag consumption and immediate file read in the
+test. Passed on later runs; not fixed (out of scope).
+
+Next: remaining roadmap (F1, F3–F5, F7–F12, P2, P4–P10).
+
 ## 2026-12-14 — Post-M6 roadmap agreed; branch created; HANDOFF rewritten
 
 User asked for proposed new features and polish items for the post-M6 app.

@@ -7,35 +7,28 @@ or the proof. The plan, design and decision log live in `PORTING_PLAN.md`.
 
 ## Current state
 
-**Branch `feature/post-m6-improvements`** (from `main@e44ed38`, clean at fork
-point). The post-M6 roadmap agreed with the user 2026-12-14 is recorded in
-`PORTING_PLAN.md` §7 "After M6 — roadmap": features **F1–F12** and polish
-**P1–P10**, each with its code anchor. **Batch 1 = F2 → P1 → P3 → F6.**
-Docs changes are uncommitted (committing is the user's).
+**Branch `feature/post-m6-improvements`** (from `main@e44ed38`). Roadmap batch
+1 is **implemented and committed** (2026-12-14, one commit each): F2 split-pane
+UI (`b8e1a95`), P1 console gating (`813ffa2`), P3 config .bak fallback
+(`f8cbabf`), F6 tray icon (`936c3a4`). Detail in PROGRESS.md. User policy this
+session: **commit after each feature**. Remaining roadmap: F1, F3–F5, F7–F12,
+P2, P4–P10 (`PORTING_PLAN.md` §7).
 
 | Piece | State |
 |---|---|
-| Renderer (`src/`) | As at M6 cutover: settings surface, terminal search, scrollback persistence, quake slide (D23/D24) |
-| `src-tauri` | As at M6 cutover: `settings.rs`, `job.rs`, config store, replay buffer all as before |
+| Renderer (`src/`) | M6 + F2 split trigger + open-settings listener |
+| `src-tauri` | M6 + split_terminal shortcut (serde per-field default), config .bak, tray icon |
 | Vendored PTY | unchanged: `portable-pty` 0.9.0 + P1/P2, `PATCHES.md` |
 
 ## Next steps
 
-1. **F2 — split-pane UI (start here).** `App.jsx::addSplitTerminal` (~line
-   403) is fully implemented and `TopBar` receives the prop, but nothing ever
-   calls it — dead wiring. Add a trigger: a TopBar button and/or tab context
-   menu; optionally a new shortcut action (mirror in Rust
-   `settings.rs Shortcuts::default()` + `shortcuts.js SHORTCUT_ACTIONS`,
-   conflict detection comes for free). Verify: `npm run build:react`, then
-   `npm run dev` + tauri-pilot — trigger the split, confirm a second PTY tab
-   appears beside the first (filesystem-side-effect check per AGENTS pitfalls).
-2. Then batch 1 in order: **P1** (gate `console.log` out of prod builds —
-   `App.jsx`/`TopBar.jsx`/`TerminalComponent.jsx`), **P3** (`config.json.bak`
-   + fallback in `config.rs`, per R14), **F6** (system tray icon: show/hide,
-   settings, quit).
-3. After batch 1: rest of the roadmap per `PORTING_PLAN.md` §7. Pre-release
-   gates unchanged and still parked by user decision: M5 packaging/updater,
-   M4 perf battery, M3 B1/B2/B6.
+1. Continue the roadmap in order: **F1** (per-tab cwd), **F3** (more shortcut
+   actions), **F4** (WebLinksAddon), **F5** (exit notification), **F7**
+   (single instance), **F8** (command palette), **F9** (file-backed editor
+   tabs), **F10** (layout presets), **F11** (shell profiles), **F12** (quake
+   position/size), then polish P2, P4–P10. Commit after each.
+2. Pre-release gates unchanged and still parked by user decision: M5
+   packaging/updater, M4 perf battery, M3 B1/B2/B6.
 
 ## Known rough edges, expected and not bugs
 
