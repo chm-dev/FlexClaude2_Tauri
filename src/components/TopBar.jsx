@@ -26,22 +26,29 @@ const TopBar = ({ onAddTerminal, onAddEditor, onAddSpreadsheet, onAddSplitTermin
     return () => window.removeEventListener('shells-changed', loadShells);
   }, []);
 
+  // `name` is the button label (stays lowercase); `tabName` is the display
+  // name baked into drag-built tab JSON — capitalized per the unified
+  // convention (`Editor 2`, `Spreadsheet 2`, `Terminal 2`; the terminal name
+  // is re-derived shell-based in App's external-drop handler).
   const componentTypes = [
     {
       type: 'terminal',
       name: 'terminal',
+      tabName: 'Terminal',
       icon: '🖥️',
       description: 'Terminal Component'
     },
     {
       type: 'editor',
       name: 'editor', 
+      tabName: 'Editor',
       icon: '📝',
       description: 'Monaco Editor Component'
     },
     {
       type: 'spreadsheet',
       name: 'spreadsheet',
+      tabName: 'Spreadsheet',
       icon: '📊',
       description: 'Spreadsheet Component'
     }
@@ -64,7 +71,7 @@ const TopBar = ({ onAddTerminal, onAddEditor, onAddSpreadsheet, onAddSplitTermin
     
     const tabJson = {
       type: "tab",
-      name: `${componentType.name} ${newCounter}`,
+      name: `${componentType.tabName} ${newCounter}`,
       component: componentType.type,
       id: `${componentType.type}-${newCounter}`
     };

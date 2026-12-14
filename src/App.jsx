@@ -5,6 +5,11 @@ import { Layout, Model, TabNode, Actions, DockLocation } from 'flexlayout-react'
 import { useFocusManager } from './hooks/useFocusManager.js';
 import { useSettings } from './hooks/useSettings.jsx';
 import { matchesBinding } from './platform/shortcuts';
+import {
+  terminalTabBaseName,
+  nextFreeSuffixedName,
+  capitalizeGenericTabName,
+} from './platform/tabNaming';
 // F5: tiny, always-mountable; imported directly (not lazy) so a toast can
 // appear the instant a PTY exits.
 import ToastStack, { MAX_TOASTS } from './components/ToastStack.jsx';
@@ -16,17 +21,6 @@ const SpreadsheetComponent = lazy(() => import('./components/SpreadsheetComponen
 const TopBar = lazy(() => import('./components/TopBar.jsx'));
 const SettingsModal = lazy(() => import('./components/SettingsModal.jsx'));
 const CommandPalette = lazy(() => import('./components/CommandPalette.jsx'));
-
-// Terminal tab display names: tabs are named after the shell they run.
-// `powershell` is pwsh 7+, `wps` is Windows PowerShell 5.1 → shown as
-// "windows powershell" to keep the two distinguishable. Unknown/absent
-// shellId falls back to "terminal".
-const SHELL_TAB_NAMES = {
-  cmd: 'cmd',
-  powershell: 'powershell',
-  wps: 'windows powershell',
-  wsl: 'wsl',
-};
 
 // Global FlexLayout options the app runs with (plan §1.8.4 / roadmap P6).
 // Hoisted out of `defaultJson` so the save path can re-apply them: FlexLayout
@@ -71,6 +65,11 @@ const App = () => {
   const [currentDragData, setCurrentDragData] = useState(null);
   const currentShellDragIdRef = useRef(null); // Stores shell ID during drag (getData() is restricted during dragover)
   const spreadsheetStatesRef = useRef({});
+  // Unified tab naming: shell id → profile name map (built-ins + custom F11
+  // profiles) so `nextTerminalTabName` can name custom-shell tabs after the
+  // profile ("Git Bash" → `git bash`). Filled on mount, refreshed on the
+  // Settings "Shells" editor's `shells-changed` event (see effect below).
+  const shellsNamesRef = useRef({});
   const editorStatesRef = useRef({}); // Mirror of `editorStates` — read at layout-save flush time
   // F9: file-backed editor tabs register their save function here (keyed by
   // editor id); the Ctrl+S branch below calls it for the active editor tab.
@@ -104,7 +103,7 @@ const App = () => {
             children: [
                {
                  type: 'tab',
-                 name: 'terminal',
+                 name: 'Terminal',
                  component: 'terminal',
                  id: 'terminal-1',
                  config: {
@@ -119,7 +118,7 @@ const App = () => {
             children: [
               {
                 type: 'tab',
-                name: 'editor',
+                name: 'Editor',
                 component: 'editor',
                 id: 'editor-1'
               }
@@ -154,6 +153,13 @@ const App = () => {
     // Recursive function to traverse the layout JSON
     const processNodeConfig = (node) => {
       if (node.type === 'tab') { // In JSON, it's 'type', not getNodeType()
+        // Unified naming migration: capitalize the generic lowercase seed
+        // names ("terminal", "editor 2", "spreadsheet 3") written before the
+        // convention. Anything else — file names, shell-named "git bash",
+        // already-capitalized "Terminal" — does not match and stays.
+        if (typeof node.name === 'string') {
+          node.name = capitalizeGenericTabName(node.name);
+        }
         if (node.component === 'editor') {
           const editorId = node.id;
           // Ensure config exists and has the properties before trying to access them
@@ -239,6 +245,38 @@ const App = () => {
     loadLayout();
   }, []); // Empty dependency array ensures this runs only once on mount
 
+  // Unified tab naming: fill `shellsNamesRef` (id → name) with every available
+  // shell — built-ins and custom F11 profiles — so `nextTerminalTabName` can
+  // name custom-shell tabs after the profile ("Git Bash" → `git bash`).
+  // Mirrors TopBar's loader, including the `shells-changed` refresh from the
+  // Settings "Shells" editor. Race note: a terminal created before this IPC
+  // resolves falls back to `Terminal` — acceptable, it resolves in ms.
+  useEffect(() => {
+    let cancelled = false;
+    const loadShells = async () => {
+      if (!window.electronAPI?.getAvailableShells) return;
+      try {
+        const result = await window.electronAPI.getAvailableShells();
+        if (cancelled) return;
+        if (result?.success && Array.isArray(result.shells)) {
+          const map = {};
+          for (const shell of result.shells) {
+            if (shell?.id) map[shell.id] = shell.name;
+          }
+          shellsNamesRef.current = map;
+        }
+      } catch (error) {
+        console.error('Failed to load shell names for tab naming:', error);
+      }
+    };
+    loadShells();
+    window.addEventListener('shells-changed', loadShells);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('shells-changed', loadShells);
+    };
+  }, []);
+
   // F9: tab tooltip — file-backed editor tabs show their full file path on
   // hover (flexlayout renders the node's helpText as the tab button's title
   // attribute). Tabs opened/saved through the F9 flows carry helpText from
@@ -300,16 +338,13 @@ const App = () => {
     return names;
   };
 
-  // Shell-based base name ("cmd", "windows powershell", …); append " 2", " 3",
-  // … with the first free suffix only when the base is taken. Unknown/absent
-  // shellId (backend picks the first shell) falls back to "terminal".
+  // Shell-based base name ("cmd", "windows powershell", a custom profile's
+  // lowercased name, …); append " 2", " 3", … with the first free suffix only
+  // when the base is taken. Unknown/absent shellId (backend picks the first
+  // shell) falls back to "Terminal" — see platform/tabNaming.
   const nextTerminalTabName = (shellId) => {
-    const base = SHELL_TAB_NAMES[shellId] ?? 'terminal';
-    const used = getTerminalTabNames();
-    if (!used.has(base)) return base;
-    let n = 2;
-    while (used.has(`${base} ${n}`)) n += 1;
-    return `${base} ${n}`;
+    const base = terminalTabBaseName(shellId, shellsNamesRef.current);
+    return nextFreeSuffixedName(base, getTerminalTabNames());
   };
 
   // Split: `targetTerminalId` (terminal context menu) splits the tabset of
