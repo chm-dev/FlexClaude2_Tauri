@@ -7,6 +7,24 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-14 — `npm run build` failure: corrupt 0-byte release artifact (no code change)
+
+User reported `npm run build` failing after the dep-upgrade pass. Error:
+`E0463: can't find crate for time` in `cookie-0.18.4`. Root cause: an
+interrupted build on 12-10 left `target\release\build\time\…\libtime-….rmeta`
+at 0 bytes while its fingerprint still read "fresh"; `cookie 0.18.4` (pulled
+in by tauri 2.13.1) is the first crate with `pub use time;` in lib.rs, so the
+upgrade surfaced the latent corruption — cargo passed the 0-byte file as
+`--extern time=…`. Same family as the documented tauri-codegen 0-byte pitfall,
+on the cargo artifact side.
+
+**Fix (environment only)**: `cargo clean -p time --profile release` — note
+plain `cargo clean -p time` cleans only the debug profile; the
+`--profile release` scope is required. Full `npm run build` then exits 0:
+`target\release\flexclaude-terminal.exe` (14.7 MB) + NSIS installer (6.0 MB).
+Recurrence one-liner: `cargo clean -p <pkg> --profile release` for the package
+named in the E0463 error. Tree-wide 0-byte artifact scan found no others.
+
 ## 2026-12-14 — Batch 2 complete: F1, F3–F12, user features, deps, P2/P4–P10
 
 Roadmap finished. One commit each (user policy: commit after every feature).

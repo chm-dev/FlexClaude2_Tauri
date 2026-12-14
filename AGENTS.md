@@ -73,6 +73,11 @@ Port of the Electron app **flexclaude-terminal** (`C:\dev\AI\FlexClaude2`) to **
   (`SyntaxError: Unexpected token '<'`). `src-tauri/build.rs` self-heals by
   deleting 0-byte entries before codegen; if one still serves HTML, delete
   `target/release/build/<pkg>/*/out/tauri-codegen-assets` and rebuild.
+- An interrupted build can likewise leave a **0-byte cargo artifact**
+  (`.rmeta`/`.rlib`) with a "fresh" fingerprint; a later crate that depends on
+  it fails with `E0463: can't find crate for <name>` (hit via `cookie`'s
+  `pub use time;`, 2026-12-14). Fix: `cargo clean -p <pkg> --profile release`
+  for the package in the error — plain `cargo clean -p` only cleans debug.
 
 ### Vite dev server
 
