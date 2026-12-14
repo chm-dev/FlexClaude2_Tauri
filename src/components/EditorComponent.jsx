@@ -47,7 +47,10 @@ const EditorComponent = ({
   // F9: file-backed tab — path bound at open time (tab config `filePath`);
   // content lives in the file, not the layout JSON (R10).
   filePath,
-  registerSaveHandler
+  registerSaveHandler,
+  // F9: floating-control actions (App.jsx owns the dialogs/model).
+  onOpenFile,
+  onSaveAs
 }) => {
   const [code, setCode] = useState(initialContent !== undefined ? initialContent : (filePath ? '' : WELCOME_CONTENT));
   const [language, setLanguage] = useState(initialLanguage || 'javascript');
@@ -58,6 +61,21 @@ const EditorComponent = ({
   const editorRef = useRef(null);
   const codeRef = useRef(code);
   const initialLanguageRef = useRef(initialLanguage);
+  // F9: round file-actions button — expands upward; collapses on outside
+  // click or when the round button is toggled again.
+  const [fileMenuOpen, setFileMenuOpen] = useState(false);
+  const fileMenuRef = useRef(null);
+
+  useEffect(() => {
+    if (!fileMenuOpen) return undefined;
+    const onDocMouseDown = (e) => {
+      if (fileMenuRef.current && !fileMenuRef.current.contains(e.target)) {
+        setFileMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocMouseDown, true);
+    return () => document.removeEventListener('mousedown', onDocMouseDown, true);
+  }, [fileMenuOpen]);
 
   useEffect(() => {
     codeRef.current = code;
@@ -76,14 +94,17 @@ const EditorComponent = ({
     }
   }, [initialLanguage]);
 
-  // F9: file-backed tab load. `initialContent !== undefined` means App.jsx
-  // pre-read the file on the open-file path — skip the re-read; on app
-  // start (restore from layout) it reads here. Language: extension map,
-  // else plaintext.
+  // F9: file-backed tab load — runs once (mount). `initialContent !==
+  // undefined` means App.jsx pre-read the file on the open-file path — skip
+  // the re-read; on app start (restore from layout) it reads here. Language:
+  // extension map, else plaintext. Later `filePath` changes (Save As
+  // binding) must NOT re-read: the in-memory buffer is the source of truth.
+  const loadedRef = useRef(initialContent !== undefined);
   useEffect(() => {
-    if (!filePath) return;
+    if (!filePath || loadedRef.current) return;
     let cancelled = false;
     (async () => {
+      loadedRef.current = true;
       if (initialContent === undefined) {
         const res = await window.electronAPI.readTextFile(filePath);
         if (cancelled) return;
@@ -104,20 +125,28 @@ const EditorComponent = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filePath]);
 
-  // F9: Ctrl+S path — App.jsx looks the handler up by editor id when the
-  // active tab is a file-backed editor. It closes over `codeRef`, so it
-  // always saves the latest content without re-registering per keystroke.
+  // F9: write the current buffer back to the file (Save button / Ctrl+S).
+  const saveFile = async () => {
+    const res = await window.electronAPI.writeTextFile(filePath, codeRef.current);
+    if (!res?.success) {
+      console.error('F9: cannot save', filePath, res?.error);
+    }
+  };
+
+  // Ctrl+S path — App.jsx looks the handler up by editor id for any editor
+  // tab. File-backed: write the buffer back to the file. Plain in-memory:
+  // hand the freshest buffer (codeRef) to the Save As flow. It closes over
+  // `codeRef`, so it always saves the latest content without re-registering
+  // per keystroke.
   useEffect(() => {
-    if (!filePath || !registerSaveHandler) return;
-    const saveFile = async () => {
-      const res = await window.electronAPI.writeTextFile(filePath, codeRef.current);
-      if (!res?.success) {
-        console.error('F9: cannot save', filePath, res?.error);
-      }
-    };
-    registerSaveHandler(editorId, saveFile);
+    if (!registerSaveHandler) return undefined;
+    const handler = filePath
+      ? saveFile
+      : () => onSaveAs?.(editorId, codeRef.current);
+    registerSaveHandler(editorId, handler);
     return () => registerSaveHandler(editorId, null);
-  }, [filePath, editorId, registerSaveHandler]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filePath, editorId, registerSaveHandler, onSaveAs]);
 
   const handleEditorDidMount = (editor, monaco) => {
     editorRef.current = editor;
@@ -169,6 +198,16 @@ const EditorComponent = ({
 
   const handleMinimapToggle = () => {
     applyPatch({ editorMinimap: !minimapEnabled });
+  };
+
+  // F9: Save button — file-backed tab writes back; a plain in-memory tab
+  // falls into the Save As flow (App owns the dialog and the path binding).
+  const handleSave = () => {
+    if (filePath) {
+      saveFile();
+    } else {
+      onSaveAs?.(editorId, codeRef.current);
+    }
   };
 
   // Handle layout changes by triggering editor resize
@@ -244,9 +283,81 @@ const EditorComponent = ({
           }}
         />
       </div>
-      {/* Floating controls pinned bottom-left over the editor (replaces the
-          old bottom language bar): language selector + minimap toggle. */}
+      {/* Floating controls pinned bottom-left over the editor: a round
+          file-actions button that expands upward (Open / Save / Save As,
+          collapses on outside click or toggle) + language selector +
+          minimap toggle. */}
       <div className="editor-floating-controls">
+        <div className="editor-fab" ref={fileMenuRef}>
+          {fileMenuOpen && (
+            <div className="editor-fab-menu" role="menu">
+              <button
+                type="button"
+                className="editor-action-btn"
+                role="menuitem"
+                onClick={() => {
+                  setFileMenuOpen(false);
+                  onOpenFile?.();
+                }}
+                title="Open file in a new editor tab (Ctrl+O)"
+              >
+                Open
+              </button>
+              <button
+                type="button"
+                className="editor-action-btn"
+                role="menuitem"
+                onClick={() => {
+                  setFileMenuOpen(false);
+                  handleSave();
+                }}
+                title={filePath ? `Save ${filePath} (Ctrl+S)` : 'Save file… (Ctrl+S)'}
+              >
+                Save
+              </button>
+              <button
+                type="button"
+                className="editor-action-btn"
+                role="menuitem"
+                onClick={() => {
+                  setFileMenuOpen(false);
+                  onSaveAs?.(editorId, codeRef.current);
+                }}
+                title="Save a copy to a file…"
+              >
+                Save As
+              </button>
+              <button
+                type="button"
+                className={`editor-action-btn${minimapEnabled ? ' is-on' : ''}`}
+                role="menuitem"
+                aria-pressed={minimapEnabled}
+                onClick={() => {
+                  setFileMenuOpen(false);
+                  handleMinimapToggle();
+                }}
+                title={minimapEnabled ? 'Hide minimap' : 'Show minimap'}
+              >
+                Minimap
+              </button>
+            </div>
+          )}
+          <button
+            type="button"
+            className={`editor-fab-toggle${fileMenuOpen ? ' is-open' : ''}`}
+            onClick={() => setFileMenuOpen((v) => !v)}
+            aria-haspopup="menu"
+            aria-expanded={fileMenuOpen}
+            aria-label="File actions"
+            title="File actions"
+          >
+            ⋮
+          </button>
+        </div>
+      </div>
+      {/* Language dropdown pinned bottom-right (moved out of the bottom-left
+          cluster so the file-actions menu has the whole corner to itself). */}
+      <div className="editor-lang-controls">
         <select
           value={language}
           onChange={(e) => handleLanguageChange(e.target.value)}
@@ -260,15 +371,6 @@ const EditorComponent = ({
             </option>
           ))}
         </select>
-        <button
-          type="button"
-          className={`minimap-toggle${minimapEnabled ? ' is-on' : ''}`}
-          onClick={handleMinimapToggle}
-          aria-pressed={minimapEnabled}
-          title={minimapEnabled ? 'Hide minimap' : 'Show minimap'}
-        >
-          Minimap
-        </button>
       </div>
     </div>
   );

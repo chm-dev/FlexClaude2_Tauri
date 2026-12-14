@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback, lazy, Suspense } from 'react';
 import { listen } from '@tauri-apps/api/event';
-import { open as openNativeDialog } from '@tauri-apps/plugin-dialog';
+import { open as openNativeDialog, save as saveNativeDialog } from '@tauri-apps/plugin-dialog';
 import { Layout, Model, TabNode, Actions, DockLocation } from 'flexlayout-react';
 import { useFocusManager } from './hooks/useFocusManager.js';
 import { useSettings } from './hooks/useSettings.jsx';
@@ -243,6 +243,24 @@ const App = () => {
     loadLayout();
   }, []); // Empty dependency array ensures this runs only once on mount
 
+  // F9: tab tooltip — file-backed editor tabs show their full file path on
+  // hover (flexlayout renders the node's helpText as the tab button's title
+  // attribute). Tabs opened/saved through the F9 flows carry helpText from
+  // creation; this pass backfills tabs restored from layouts saved before it
+  // (collect first, then act — doAction mutates the tree).
+  useEffect(() => {
+    if (!model) return;
+    const missing = [];
+    model.visitNodes((node) => {
+      if (node.getType?.() !== 'tab' || node.getComponent?.() !== 'editor') return;
+      const fp = node.getConfig?.()?.filePath;
+      if (fp && !node.getHelpText?.()) missing.push({ id: node.getId(), fp });
+    });
+    missing.forEach(({ id, fp }) => {
+      model.doAction(Actions.updateNodeAttributes(id, { helpText: fp }));
+    });
+  }, [model]);
+
   // Split the active pane (F2): drops a fresh terminal into a new tabset
   // beside the active one. flexlayout-react 0.7.15 has no
   // `addSplitToActiveNode`; `Actions.addNode` with a non-center
@@ -359,6 +377,90 @@ const App = () => {
     if (node) model.doAction(Actions.selectTab(node.getId()));
   }, [model]);
 
+  // F9: open a file in a new editor tab bound to its path. Native open
+  // dialog (tauri-plugin-dialog); the tab config carries `filePath` so the
+  // binding survives layout save/restore, the tab is named after the file,
+  // and the Monaco content stays out of the layout JSON (R10 — content
+  // lives in the file; only the path and a possible language override are
+  // persisted). The pre-read below is fail-fast (no tab for unreadable
+  // files); EditorComponent skips its own mount read when content is given.
+  // Defined before the keydown effect (Ctrl+O) like closeActiveTab above.
+  const openFileInEditor = useCallback(async () => {
+    let selected;
+    try {
+      selected = await openNativeDialog({ title: 'Open file', multiple: false });
+    } catch (e) {
+      console.error('F9: open dialog failed:', e);
+      return;
+    }
+    const path = Array.isArray(selected) ? selected[0] : selected;
+    if (!path) return;
+
+    const res = await window.electronAPI.readTextFile(path);
+    if (!res?.success) {
+      console.error('F9: cannot read', path, res?.error);
+      return;
+    }
+
+    const newCounter = editorCounter + 1;
+    setEditorCounter(newCounter);
+    const editorId = `editor-${newCounter}`;
+    const nextStates = {
+      ...editorStatesRef.current,
+      [editorId]: {
+        ...(editorStatesRef.current[editorId] || {}),
+        content: res.content ?? '',
+      },
+    };
+    setEditorStates(nextStates);
+    editorStatesRef.current = nextStates;
+
+    layoutRef.current?.addTabToActiveTabSet({
+      type: 'tab',
+      name: path.split(/[\\/]/).pop() || path,
+      component: 'editor',
+      id: editorId,
+      // F9: full path as the tab tooltip (flexlayout renders helpText as
+      // the tab button's title attribute); persisted with the layout.
+      helpText: path,
+      config: { filePath: path },
+    });
+  }, [editorCounter]);
+
+  // F9: Save As — native save dialog; writes the editor's current content
+  // to the chosen path and binds the tab to the file (`config.filePath` +
+  // tab name via updateNodeAttributes), so subsequent Save / Ctrl+S writes
+  // go there. `content` comes from EditorComponent (freshest Monaco
+  // buffer); for plain in-memory tabs the caller passes editorStates.
+  const saveAsInEditor = useCallback(async (editorId, content) => {
+    const node = model?.getNodeById?.(editorId);
+    let path;
+    try {
+      path = await saveNativeDialog({
+        title: 'Save file',
+        defaultPath: node?.getConfig?.()?.filePath,
+      });
+    } catch (e) {
+      console.error('F9: save dialog failed:', e);
+      return;
+    }
+    if (!path) return;
+
+    const res = await window.electronAPI.writeTextFile(path, content ?? '');
+    if (!res?.success) {
+      console.error('F9: cannot save', path, res?.error);
+      return;
+    }
+
+    const name = path.split(/[\\/]/).pop() || path;
+    model?.doAction?.(Actions.updateNodeAttributes(editorId, {
+      name,
+      // F9: full path as the tab tooltip; persisted with the layout.
+      helpText: path,
+      config: { ...(node?.getConfig?.() || {}), filePath: path },
+    }));
+  }, [model]);
+
   // App-level keyboard shortcuts, bindings from settings (D23): the top-bar
   // toggle, opening the settings modal and the command palette (F8).
   // Document-level capture phase so the events never reach xterm or the
@@ -388,15 +490,25 @@ const App = () => {
         event.stopPropagation();
         closeActiveTab();
       } else if (
-        // F9: save the active file-backed editor tab. Not a settings
-        // binding — terminals have no Ctrl+S action — so when the active
-        // tab is not a file-backed editor this branch does nothing and the
-        // key passes through untouched (terminal shortcuts unaffected).
+        // F9: Ctrl+O — open a file in a new editor tab (the palette's
+        // "Open file…" flow). Global like the other app shortcuts.
+        event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey &&
+        event.key.toLowerCase() === 'o'
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        openFileInEditor();
+      } else if (
+        // F9: save the active editor tab. The tab's registered handler
+        // (EditorComponent) decides: file-backed → write back; plain
+        // in-memory → the Save As flow (dialog → bind → write). Terminals
+        // have no Ctrl+S action, so elsewhere the key passes through
+        // untouched (terminal shortcuts unaffected).
         event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey &&
         event.key.toLowerCase() === 's'
       ) {
         const node = model?.getActiveTabset?.()?.getSelectedNode?.();
-        if (node?.getComponent?.() === 'editor' && node?.getConfig?.()?.filePath) {
+        if (node?.getComponent?.() === 'editor') {
           event.preventDefault();
           event.stopPropagation();
           editorSaveHandlersRef.current[node.getId()]?.();
@@ -419,7 +531,7 @@ const App = () => {
     return () => {
       document.removeEventListener('keydown', handleKeyDown, true);
     };
-  }, [settings.shortcuts, settingsOpen, paletteOpen, addSplitTerminal, closeActiveTab, selectActiveTabAt, model]);
+  }, [settings.shortcuts, settingsOpen, paletteOpen, addSplitTerminal, closeActiveTab, selectActiveTabAt, openFileInEditor, model]);
 
   // Tray menu "Settings" (roadmap F6): the tray is the always-reachable
   // entry point while the TopBar — and its gear — is hidden by default.
@@ -476,6 +588,8 @@ const App = () => {
               onLanguageChange={handleEditorLanguageChange}
               filePath={config?.filePath}
               registerSaveHandler={registerSaveHandler}
+              onOpenFile={openFileInEditor}
+              onSaveAs={saveAsInEditor}
             />
           </Suspense>
         );
@@ -647,52 +761,6 @@ const App = () => {
       name: `Editor ${newCounter}`,
       component: 'editor',
       id: `editor-${newCounter}`
-    });
-  };
-
-  // F9: open a file in a new editor tab bound to its path. Native open
-  // dialog (tauri-plugin-dialog); the tab config carries `filePath` so the
-  // binding survives layout save/restore, the tab is named after the file,
-  // and the Monaco content stays out of the layout JSON (R10 — content
-  // lives in the file; only the path and a possible language override are
-  // persisted). The pre-read below is fail-fast (no tab for unreadable
-  // files); EditorComponent skips its own mount read when content is given.
-  const openFileInEditor = async () => {
-    let selected;
-    try {
-      selected = await openNativeDialog({ title: 'Open file', multiple: false });
-    } catch (e) {
-      console.error('F9: open dialog failed:', e);
-      return;
-    }
-    const path = Array.isArray(selected) ? selected[0] : selected;
-    if (!path) return;
-
-    const res = await window.electronAPI.readTextFile(path);
-    if (!res?.success) {
-      console.error('F9: cannot read', path, res?.error);
-      return;
-    }
-
-    const newCounter = editorCounter + 1;
-    setEditorCounter(newCounter);
-    const editorId = `editor-${newCounter}`;
-    const nextStates = {
-      ...editorStatesRef.current,
-      [editorId]: {
-        ...(editorStatesRef.current[editorId] || {}),
-        content: res.content ?? '',
-      },
-    };
-    setEditorStates(nextStates);
-    editorStatesRef.current = nextStates;
-
-    layoutRef.current?.addTabToActiveTabSet({
-      type: 'tab',
-      name: path.split(/[\\/]/).pop() || path,
-      component: 'editor',
-      id: editorId,
-      config: { filePath: path },
     });
   };
 

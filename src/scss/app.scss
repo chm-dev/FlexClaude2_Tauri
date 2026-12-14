@@ -263,8 +263,8 @@
     overflow: hidden;
   }
 
-  // Floating control cluster pinned bottom-left over the editor (replaces
-  // the old bottom language bar). Language selector + minimap toggle.
+  // Floating control cluster pinned bottom-left over the editor: the round
+  // file-actions button (menu expands upward from it).
   .editor-floating-controls {
     position   : absolute;
     left       : 10px;
@@ -273,6 +273,95 @@
     display    : flex;
     align-items: center;
     gap        : 6px;
+    user-select: none;
+
+    // Menu items (Open / Save / Save As / Minimap) — nowrap + a min width so
+    // "Save As" never wraps; the menu itself is max-content wide (an
+    // absolutely-positioned child would otherwise shrink-wrap to the 26px
+    // FAB width).
+    .editor-action-btn {
+      background   : var(--bg-secondary);
+      color        : var(--text-primary);
+      border       : 1px solid var(--border-color);
+      border-radius: 4px;
+      padding      : 3px 8px;
+      font-size    : 11px;
+      line-height  : 1.4;
+      cursor       : pointer;
+      opacity      : 0.8;
+      white-space  : nowrap;
+
+      &:hover {
+        opacity: 1;
+      }
+
+      &:active {
+        border-color: var(--accent-color);
+        color       : var(--accent-color);
+      }
+
+      &.is-on {
+        border-color: var(--accent-color);
+        color       : var(--accent-color);
+        opacity     : 1;
+      }
+    }
+
+    // Round file-actions button; the menu expands upward from it.
+    .editor-fab {
+      position      : relative;
+      display       : flex;
+      flex-direction: column;
+      align-items   : flex-start;
+
+      .editor-fab-menu {
+        position   : absolute;
+        bottom     : calc(100% + 6px);
+        left       : 0;
+        width      : max-content;
+        min-width  : 88px;
+        display    : flex;
+        flex-direction: column;
+        gap        : 4px;
+        z-index    : 6;
+      }
+
+      .editor-fab-toggle {
+        width         : 26px;
+        height        : 26px;
+        padding       : 0;
+        border-radius : 50%;
+        background    : var(--bg-secondary);
+        color         : var(--text-primary);
+        border        : 1px solid var(--border-color);
+        font-size     : 13px;
+        line-height   : 1;
+        cursor        : pointer;
+        opacity       : 0.8;
+        display       : flex;
+        align-items   : center;
+        justify-content: center;
+
+        &:hover {
+          opacity: 1;
+        }
+
+        &.is-open {
+          border-color: var(--accent-color);
+          color       : var(--accent-color);
+          opacity     : 1;
+        }
+      }
+    }
+  }
+
+  // Language dropdown pinned bottom-right over the editor, offset left of
+  // Monaco's vertical scrollbar.
+  .editor-lang-controls {
+    position   : absolute;
+    right      : 24px;
+    bottom     : 10px;
+    z-index    : 5;
     user-select: none;
 
     .language-selector {
@@ -292,27 +381,6 @@
         outline     : 1px solid var(--accent-color);
         border-color: var(--accent-color);
         opacity     : 1;
-      }
-    }
-
-    .minimap-toggle {
-      background   : var(--bg-secondary);
-      color        : var(--text-primary);
-      border       : 1px solid var(--border-color);
-      border-radius: 4px;
-      padding      : 3px 8px;
-      font-size    : 11px;
-      line-height  : 1.4;
-      cursor       : pointer;
-      opacity      : 0.8;
-
-      &:hover {
-        opacity: 1;
-      }
-
-      &.is-on {
-        border-color: var(--accent-color);
-        color       : var(--accent-color);
       }
     }
   }
