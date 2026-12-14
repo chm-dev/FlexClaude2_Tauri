@@ -12,6 +12,10 @@ const SpreadsheetComponent = lazy(() => import('./components/SpreadsheetComponen
 const TopBar = lazy(() => import('./components/TopBar.jsx'));
 const SettingsModal = lazy(() => import('./components/SettingsModal.jsx'));
 
+// F3 tab-jump action ids (tabJump1…tabJump9). Matched as a group in the
+// keydown handler so nine settings entries share one branch.
+const TAB_JUMP_IDS = Array.from({ length: 9 }, (_, i) => `tabJump${i + 1}`);
+
 const normalizeSpreadsheetData = (rawData) => {
   if (!Array.isArray(rawData) || rawData.length === 0) {
     return [{ name: 'Sheet1' }];
@@ -249,6 +253,22 @@ const App = () => {
     );
   }, [model, terminalCounter, settings.defaultShell]);
 
+  // F3: close the selected node in the active tabset — the same path the tab
+  // context menu's "Close" uses (`handleTerminalProcessExit`). Defined before
+  // the keydown effect below so the dep array can reference it.
+  const closeActiveTab = useCallback(() => {
+    const tabset = model?.getActiveTabset?.();
+    const id = tabset?.getSelectedNode?.()?.getId?.();
+    if (id) handleTerminalProcessExit(id);
+  }, [model]);
+
+  // F3: jump to the Nth (1-based) tab of the active tabset — the same
+  // `selectTab` action a tab click dispatches.
+  const selectActiveTabAt = useCallback((index) => {
+    const node = model?.getActiveTabset?.()?.getChildren?.()?.[index - 1];
+    if (node) model.doAction(Actions.selectTab(node.getId()));
+  }, [model]);
+
   // App-level keyboard shortcuts, bindings from settings (D23): the top-bar
   // toggle and opening the settings modal. Document-level capture phase so
   // the events never reach xterm or the layout. While the settings modal is
@@ -268,6 +288,20 @@ const App = () => {
         event.preventDefault();
         event.stopPropagation();
         addSplitTerminal();
+      } else if (matchesBinding(event, settings.shortcuts.closeTab)) {
+        event.preventDefault();
+        event.stopPropagation();
+        closeActiveTab();
+      } else {
+        // F3 tab jumps (Ctrl+1…Ctrl+9): one branch for the nine bindings.
+        const tabJump = TAB_JUMP_IDS.find((id) =>
+          matchesBinding(event, settings.shortcuts[id])
+        );
+        if (tabJump) {
+          event.preventDefault();
+          event.stopPropagation();
+          selectActiveTabAt(Number(tabJump.slice('tabJump'.length)));
+        }
       }
     };
 
@@ -276,7 +310,7 @@ const App = () => {
     return () => {
       document.removeEventListener('keydown', handleKeyDown, true);
     };
-  }, [settings.shortcuts, settingsOpen, addSplitTerminal]);
+  }, [settings.shortcuts, settingsOpen, addSplitTerminal, closeActiveTab, selectActiveTabAt]);
 
   // Tray menu "Settings" (roadmap F6): the tray is the always-reachable
   // entry point while the TopBar — and its gear — is hidden by default.

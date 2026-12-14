@@ -45,6 +45,9 @@ window.electronAPI = {
   // split or new tab to inherit.
   getTerminalCwd: (terminalId) => invoke('get_terminal_cwd', { terminalId }),
   writeTerminal: (terminalId, data) => invoke('write_terminal', { terminalId, data }),
+  // F3: OS-clipboard read (Win32 command) — `navigator.clipboard.readText()`
+  // hangs in this WebView2, so paste goes through Rust.
+  readClipboardText: () => invoke('read_clipboard_text'),
   resizeTerminal: (terminalId, cols, rows) => invoke('resize_terminal', { terminalId, cols, rows }),
   closeTerminal: (terminalId) => {
     // The exit channel never fires for an explicit close (plan §3.3), so the

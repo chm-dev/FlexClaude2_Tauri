@@ -34,6 +34,12 @@ windows = { version = "0.62", features = [
     # Job Object with KILL_ON_JOB_CLOSE (`job.rs`): reaps detached
     # grandchildren when the app dies.
     "Win32_System_JobObjects",
+    # F3 paste: `read_clipboard_text` (Win32 clipboard, CF_UNICODETEXT — the
+    # clipboard APIs live in the DataExchange subsystem).
+    # `navigator.clipboard.readText()` hangs in this WebView2, so paste goes
+    # through the OS clipboard via this command.
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
 ] }
 
 [patch.crates-io]

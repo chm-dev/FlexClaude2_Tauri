@@ -14,6 +14,22 @@ export const SHORTCUT_ACTIONS = [
   { id: 'splitTerminal', label: 'Split terminal' },
   { id: 'terminalSearch', label: 'Terminal search' },
   { id: 'openSettings', label: 'Open settings' },
+  // F3: close the selected tab, jump straight to tab N, copy/paste. The nine
+  // tab-jump bindings are nine entries because the binding model is one
+  // string per action id (Rust `Shortcuts` mirrors them as `tabJump1…9`);
+  // the settings list simply grows by nine compact rows.
+  { id: 'closeTab', label: 'Close tab' },
+  { id: 'tabJump1', label: 'Go to tab 1' },
+  { id: 'tabJump2', label: 'Go to tab 2' },
+  { id: 'tabJump3', label: 'Go to tab 3' },
+  { id: 'tabJump4', label: 'Go to tab 4' },
+  { id: 'tabJump5', label: 'Go to tab 5' },
+  { id: 'tabJump6', label: 'Go to tab 6' },
+  { id: 'tabJump7', label: 'Go to tab 7' },
+  { id: 'tabJump8', label: 'Go to tab 8' },
+  { id: 'tabJump9', label: 'Go to tab 9' },
+  { id: 'copySelection', label: 'Copy selection' },
+  { id: 'paste', label: 'Paste' },
 ];
 
 // Must match `Shortcuts::default()` in src-tauri/src/settings.rs.
@@ -24,6 +40,18 @@ export const DEFAULT_SHORTCUTS = {
   splitTerminal: 'ctrl+shift+d',
   terminalSearch: 'ctrl+f',
   openSettings: 'ctrl+,',
+  closeTab: 'ctrl+w',
+  tabJump1: 'ctrl+1',
+  tabJump2: 'ctrl+2',
+  tabJump3: 'ctrl+3',
+  tabJump4: 'ctrl+4',
+  tabJump5: 'ctrl+5',
+  tabJump6: 'ctrl+6',
+  tabJump7: 'ctrl+7',
+  tabJump8: 'ctrl+8',
+  tabJump9: 'ctrl+9',
+  copySelection: 'ctrl+shift+c',
+  paste: 'ctrl+v',
 };
 
 // `KeyboardEvent.key` values that are modifiers, not "the pressed key".

@@ -371,6 +371,22 @@ const TerminalComponent = ({ terminalId, shellId, initialCwd, onResize, onProces
     });
   };
 
+  // F3 paste: the web clipboard API hangs in this WebView2
+  // (`navigator.clipboard.readText()` never settles), so read the OS
+  // clipboard through the Rust `read_clipboard_text` command and feed xterm's
+  // `paste()` — the same input path (bracketed paste included) the native
+  // Ctrl+V paste event takes.
+  const pasteFromClipboard = async () => {
+    try {
+      const res = await window.electronAPI.readClipboardText();
+      if (res?.success && res.text) {
+        xtermRef.current?.paste(res.text);
+      }
+    } catch (err) {
+      console.warn('Terminal: paste failed:', err);
+    }
+  };
+
 
   const { settings } = useSettings();
 
@@ -378,10 +394,15 @@ const TerminalComponent = ({ terminalId, shellId, initialCwd, onResize, onProces
   // handle to the debounced resize flow so the live-apply effect can refit
   // and re-sync the PTY size after a font change.
   const searchBindingRef = useRef(settings.shortcuts.terminalSearch);
+  // F3: copy/paste bindings, same latest-ref pattern as the search binding.
+  const copyBindingRef = useRef(settings.shortcuts.copySelection);
+  const pasteBindingRef = useRef(settings.shortcuts.paste);
   const handleResizeRef = useRef(null);
   useEffect(() => {
     searchBindingRef.current = settings.shortcuts.terminalSearch;
-  }, [settings.shortcuts.terminalSearch]);
+    copyBindingRef.current = settings.shortcuts.copySelection;
+    pasteBindingRef.current = settings.shortcuts.paste;
+  }, [settings.shortcuts]);
 
   // Terminal search (Monaco-style find widget)
   const searchAddonRef = useRef(null);
@@ -566,11 +587,12 @@ const TerminalComponent = ({ terminalId, shellId, initialCwd, onResize, onProces
     }
   }, [searchOpen]);
 
-  // The configured search binding (default Ctrl+F) opens the find widget. The
+  // The configured search binding (default Ctrl+F) opens the find widget, and
+  // the F3 copy/paste bindings act on this terminal's selection / input. The
   // listener is document-level (so it works regardless of how xterm routes
   // keystrokes) but only acts when this terminal or its own search box holds
   // focus, so multiple terminals never fight. The settings modal owns the
-  // keyboard while open, so the binding stands down then.
+  // keyboard while open, so the bindings stand down then.
   useEffect(() => {
     const handleKeyDown = (event) => {
       if (!containerRef.current || !containerRef.current.contains(document.activeElement)) {
@@ -583,6 +605,19 @@ const TerminalComponent = ({ terminalId, shellId, initialCwd, onResize, onProces
         event.preventDefault();
         event.stopPropagation();
         openSearchRef.current?.();
+      } else if (matchesBinding(event, copyBindingRef.current)) {
+        // F3: copy this terminal's selection (same code as the context menu).
+        event.preventDefault();
+        event.stopPropagation();
+        copySelection();
+      } else if (
+        matchesBinding(event, pasteBindingRef.current) &&
+        // …but not while typing in the find widget: that input pastes natively.
+        document.activeElement !== searchInputRef.current
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        pasteFromClipboard();
       }
     };
 
