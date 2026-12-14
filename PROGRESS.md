@@ -7,6 +7,22 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-14 — theme: unified panel chrome (`--panel-bg`), top bar bg
+
+### `5f2ef92` — user-supplied CSS, literal colour var-ised
+
+User pasted: tab-bar-outer / selected / maximized tab / `.terminal-container`
+should share `background-color: #282528` ("you can change this literal color
+to css variable") and `.top-bar` should use `var(--bg-primary)`. Added
+`--panel-bg: #282528` to `:root`, a combined rule for the three flexlayout
+selectors, switched `.terminal-container` to `--panel-bg`, and `.top-bar`
+background to `--bg-primary`. **Latent bug fixed**: `.terminal-container`
+previously used `var(--terminal-bg)`, which is never defined as a CSS custom
+property anywhere (only the SCSS `$terminal-bg` exists) — the declaration
+resolved to nothing. Note `.terminal-spawn-error` still references the same
+undefined var (left as-is, out of scope). All four changes verified in the
+minified build CSS.
+
 ## 2026-12-14 — terminal wrapper padding zeroed
 
 ### `21f58fe` — consistent terminal borders

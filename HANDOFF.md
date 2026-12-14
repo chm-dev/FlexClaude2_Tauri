@@ -7,7 +7,7 @@ or the proof. The plan, design and decision log live in `PORTING_PLAN.md`.
 
 ## Current state
 
-**Branch `feature/post-m6-improvements`** at `21f58fe`, tree clean. The
+**Branch `feature/post-m6-improvements`** at `5f2ef92`, tree clean. The
 post-M6 roadmap is **complete**: F1–F12, P1–P10, the user-added features
 (context menu, shell-based tab naming, floating editor controls, top-bar
 title removal) and a dependency-upgrade pass — plus post-roadmap fixes:
@@ -15,8 +15,8 @@ split shell inheritance (`ba9f29e`), editor Save/Open (`4815283`), build
 fix record (`06a86b4`), tab-jump shortcut removal (`10cd9cf`), quake-height
 resize shortcuts (`6c4be2d`, default direction inverted in `0b491f1`:
 ArrowUp decreases / ArrowDown increases), unified tab naming (`949baa8`),
-top-bar trim + 2x cog (`b209700`), zero terminal-wrapper padding (`21f58fe`).
-PROGRESS.md has the hashes + evidence.
+top-bar trim + 2x cog (`b209700`), zero terminal-wrapper padding (`21f58fe`),
+panel chrome unification (`5f2ef92`). PROGRESS.md has the hashes + evidence.
 
 | Piece | State |
 |---|---|
