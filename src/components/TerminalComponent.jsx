@@ -3,6 +3,8 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { SearchAddon } from '@xterm/addon-search';
+import { WebLinksAddon } from '@xterm/addon-web-links';
+import { openUrl } from '@tauri-apps/plugin-opener';
 import TerminalSearch from './TerminalSearch.jsx';
 import { useSettings } from '../hooks/useSettings.jsx';
 import { getTheme } from '../settings/themes.js';
@@ -696,6 +698,19 @@ const TerminalComponent = ({ terminalId, shellId, initialCwd, onResize, onProces
       setResultIndex(results.resultIndex);
       setResultCount(results.resultCount);
     });
+
+    // Web links (F4). The addon's default handler opens via `window.open`,
+    // which would not reach the system browser from this webview, so route to
+    // the OS default handler through the opener plugin. The xterm 5.x core
+    // activates a link on a plain mouseup (no modifier check in the core or
+    // the addon), so the handler gates on Ctrl/Cmd to keep the usual
+    // ctrl+click convention — a plain click must not open the link. Disposal
+    // follows the terminal like the other addons.
+    const webLinksAddon = new WebLinksAddon((event, uri) => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      openUrl(uri).catch((err) => console.warn('Failed to open link:', err));
+    });
+    terminal.loadAddon(webLinksAddon);
 
     // Debounced resize handler using refs to avoid stale closures
     let resizeTimeout;

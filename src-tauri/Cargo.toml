@@ -11,6 +11,10 @@ tauri-build = { version = "2.8.0", features = [] }
 [dependencies]
 tauri = { version = "2.13.0", features = ["devtools", "tray-icon", "image-png"] }
 tauri-plugin-global-shortcut = "2.4.1"
+# Opens URLs/files with their default application (F4 web links): the
+# WebLinksAddon handler in TerminalComponent routes through `openUrl`, since
+# `window.open` would not reach the system browser from this webview.
+tauri-plugin-opener = "2"
 # Debug-only UI automation bridge (named pipe + JSON-RPC) for the `tauri-pilot`
 # CLI / MCP. Registered behind `cfg(debug_assertions)` in lib.rs; in release
 # builds it compiles to a no-op init. See HANDOFF.md.
