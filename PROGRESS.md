@@ -7,6 +7,23 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-14 — quake-height shortcut default direction inverted
+
+### `0b491f1` — ArrowUp decreases / ArrowDown increases
+
+User: "Ctrl+Alt+ArrowUp should decrease height, Ctrl+Alt+ArrowDown should
+increase. I changed it in my config but default values should be the same as
+my current settings." Verified the user's config indeed holds the swapped
+bindings (`quakeHeightUp: ctrl+alt+arrowdown`, `quakeHeightDown:
+ctrl+alt+arrowup`), then swapped only the **default** accelerators in
+`settings.rs` (Shortcuts::default) and `shortcuts.js` (DEFAULT_SHORTCUTS),
+plus the defaults assertion in `settings.rs`. Action ids, labels ("Increase /
+Decrease console height"), ±5 deltas and the App.jsx keydown path are
+unchanged — direction follows purely from which action the accelerator
+triggers. Stored bindings win over defaults, so the user's config is
+untouched by the swap. 69 cargo / 58 vitest green; `npm run build:react`
+clean.
+
 ## 2026-12-14 — Shortcut cleanup + quake-height resize + unified tab naming
 
 Three user-requested changes, one commit each.
