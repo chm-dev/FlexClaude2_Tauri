@@ -132,6 +132,14 @@ const TopBar = ({ onAddTerminal, onAddEditor, onAddSpreadsheet, onAddSplitTermin
                <span className="component-name">{component.name}</span>
              </div>
            ))}
+           <div
+             className="component-button"
+             onClick={() => onAddSplitTerminal()}
+             title="Split the active pane into two terminals (Ctrl+Shift+D)"
+           >
+             <span className="component-icon">⧉</span>
+             <span className="component-name">split</span>
+           </div>
          </div>
 
 <div className="shell-buttons">

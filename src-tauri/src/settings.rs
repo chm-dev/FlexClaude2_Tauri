@@ -41,13 +41,14 @@ pub const MAX_FONT_FAMILY_LEN: usize = 200;
 /// global-shortcut plugin parses (`ctrl+shift+f`). The renderer matches
 /// `KeyboardEvent`s against these (`src/platform/shortcuts.js`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 pub struct Shortcuts {
     pub toggle_top_bar: String,
     pub focus_next: String,
     pub focus_previous: String,
     pub terminal_search: String,
     pub open_settings: String,
+    pub split_terminal: String,
 }
 
 impl Default for Shortcuts {
@@ -58,6 +59,7 @@ impl Default for Shortcuts {
             focus_previous: "ctrl+shift+tab".to_owned(),
             terminal_search: "ctrl+f".to_owned(),
             open_settings: "ctrl+,".to_owned(),
+            split_terminal: "ctrl+shift+d".to_owned(),
         }
     }
 }
@@ -191,6 +193,7 @@ impl Settings {
                 "focusPrevious" => self.shortcuts.focus_previous = text.to_owned(),
                 "terminalSearch" => self.shortcuts.terminal_search = text.to_owned(),
                 "openSettings" => self.shortcuts.open_settings = text.to_owned(),
+                "splitTerminal" => self.shortcuts.split_terminal = text.to_owned(),
                 other => return Err(format!("unknown shortcut '{other}'")),
             }
         }
@@ -217,6 +220,7 @@ mod tests {
         assert_eq!(s.shortcuts.focus_previous, "ctrl+shift+tab");
         assert_eq!(s.shortcuts.terminal_search, "ctrl+f");
         assert_eq!(s.shortcuts.open_settings, "ctrl+,");
+        assert_eq!(s.shortcuts.split_terminal, "ctrl+shift+d");
     }
 
     #[test]
@@ -228,6 +232,17 @@ mod tests {
         assert_eq!(s.font_size, DEFAULT_FONT_SIZE);
         assert_eq!(s.theme, DEFAULT_THEME);
         assert_eq!(s.shortcuts.focus_next, "ctrl+tab");
+    }
+
+    #[test]
+    fn a_partial_shortcuts_object_falls_back_to_defaults() {
+        // A document saved before `splitTerminal` existed: the missing key
+        // must not sink the whole settings document (serde `default` on the
+        // struct fills it from `Shortcuts::default()`).
+        let partial = json!({ "shortcuts": { "toggleTopBar": "ctrl+j" } });
+        let s: Settings = serde_json::from_value::<Settings>(partial).unwrap().normalize();
+        assert_eq!(s.shortcuts.toggle_top_bar, "ctrl+j");
+        assert_eq!(s.shortcuts.split_terminal, "ctrl+shift+d");
     }
 
     #[test]

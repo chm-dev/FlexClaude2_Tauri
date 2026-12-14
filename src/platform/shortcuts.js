@@ -11,6 +11,7 @@ export const SHORTCUT_ACTIONS = [
   { id: 'toggleTopBar', label: 'Toggle top bar' },
   { id: 'focusNext', label: 'Focus next component' },
   { id: 'focusPrevious', label: 'Focus previous component' },
+  { id: 'splitTerminal', label: 'Split terminal' },
   { id: 'terminalSearch', label: 'Terminal search' },
   { id: 'openSettings', label: 'Open settings' },
 ];
@@ -20,6 +21,7 @@ export const DEFAULT_SHORTCUTS = {
   toggleTopBar: 'ctrl+t',
   focusNext: 'ctrl+tab',
   focusPrevious: 'ctrl+shift+tab',
+  splitTerminal: 'ctrl+shift+d',
   terminalSearch: 'ctrl+f',
   openSettings: 'ctrl+,',
 };

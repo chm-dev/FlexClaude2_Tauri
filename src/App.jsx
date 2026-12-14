@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback, lazy, Suspense } from 'react';
-import { Layout, Model, TabNode, Actions } from 'flexlayout-react';
+import { Layout, Model, TabNode, Actions, DockLocation } from 'flexlayout-react';
 import { useFocusManager } from './hooks/useFocusManager.js';
 import { useSettings } from './hooks/useSettings.jsx';
 import { matchesBinding } from './platform/shortcuts';
@@ -185,6 +185,40 @@ const App = () => {
     loadLayout();
   }, []); // Empty dependency array ensures this runs only once on mount
 
+  // Split the active pane (F2): drops a fresh terminal into a new tabset
+  // beside the active one. flexlayout-react 0.7.15 has no
+  // `addSplitToActiveNode`; `Actions.addNode` with a non-center
+  // DockLocation is the same code path drag-to-split uses
+  // (`TabSetNode.drop` → sibling tabset in the parent row). The new
+  // terminal honours the default-shell setting (D23) unless a shellId is
+  // passed explicitly (shell-drag path). Defined before the keydown
+  // effect below: the effect's dep array evaluates this binding during
+  // render (a later `const` would be a TDZ ReferenceError), and the dep
+  // on `terminalCounter` keeps the counter fresh for the shortcut path.
+  const addSplitTerminal = useCallback((shellId) => {
+    if (!model) return;
+    const activeTabset = model.getActiveTabset();
+    if (!activeTabset) return;
+
+    const newCounter = terminalCounter + 1;
+    setTerminalCounter(newCounter);
+
+    const tab = {
+      type: 'tab',
+      name: `Terminal ${newCounter}`,
+      component: 'terminal',
+      id: `terminal-${newCounter}`
+    };
+    const shell = shellId ?? settings.defaultShell;
+    if (shell) {
+      tab.config = { shellId: shell };
+    }
+
+    model.doAction(
+      Actions.addNode(tab, activeTabset.getId(), DockLocation.RIGHT, -1, true)
+    );
+  }, [model, terminalCounter, settings.defaultShell]);
+
   // App-level keyboard shortcuts, bindings from settings (D23): the top-bar
   // toggle and opening the settings modal. Document-level capture phase so
   // the events never reach xterm or the layout. While the settings modal is
@@ -200,6 +234,10 @@ const App = () => {
         event.preventDefault();
         event.stopPropagation();
         setSettingsOpen(true);
+      } else if (matchesBinding(event, settings.shortcuts.splitTerminal)) {
+        event.preventDefault();
+        event.stopPropagation();
+        addSplitTerminal();
       }
     };
 
@@ -208,7 +246,7 @@ const App = () => {
     return () => {
       document.removeEventListener('keydown', handleKeyDown, true);
     };
-  }, [settings.shortcuts, settingsOpen]);
+  }, [settings.shortcuts, settingsOpen, addSplitTerminal]);
 
   const factory = node => {
     if (!model) return null; // Model might not be ready yet
@@ -398,21 +436,6 @@ const App = () => {
       component: 'spreadsheet',
       id: `spreadsheet-${newCounter}`
     });
-  };
-
-  const addSplitTerminal = (shellId) => {
-    const newCounter = terminalCounter + 1;
-    setTerminalCounter(newCounter);
-
-    layoutRef.current.addSplitToActiveNode({
-      type: 'tab',
-      name: `Terminal ${newCounter}`,
-      component: 'terminal',
-      id: `terminal-${newCounter}`,
-      config: {
-        shellId: shellId
-      }
-    }, 'row', -1, true);
   };
 
   // ── Layout persistence ─────────────────────────────────────────────────
