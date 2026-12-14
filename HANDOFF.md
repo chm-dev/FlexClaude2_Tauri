@@ -7,11 +7,12 @@ or the proof. The plan, design and decision log live in `PORTING_PLAN.md`.
 
 ## Current state
 
-**Branch `feature/post-m6-improvements`** at `a40e086`, tree clean. The
+**Branch `feature/post-m6-improvements`** at `4815283`, tree clean. The
 post-M6 roadmap is **complete**: F1–F12, P1–P10, the user-added features
-(context menu, shell-based tab naming, floating editor controls + minimap
-toggle, top-bar title removal) and a dependency-upgrade pass — all committed,
-one commit each (PROGRESS.md has the hashes + evidence).
+(context menu, shell-based tab naming, floating editor controls, top-bar
+title removal) and a dependency-upgrade pass — plus post-roadmap fixes:
+split shell inheritance (`ba9f29e`), editor Save/Open (`4815283`), build
+fix record (`06a86b4`). PROGRESS.md has the hashes + evidence.
 
 | Piece | State |
 |---|---|

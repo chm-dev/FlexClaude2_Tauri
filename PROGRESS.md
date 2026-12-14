@@ -7,6 +7,39 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-14 — Editor Save/Open fix (`4815283`) + split shell inheritance (`ba9f29e`)
+
+User: "Save / Open in editor does not work at all." State before the fix:
+`openFileInEditor` existed only behind the command palette's "Open file…"
+(`App.jsx:743`); there was **no Ctrl+O binding**, and Ctrl+S did nothing
+unless the active tab already carried `config.filePath` — which only the
+palette flow could create. So every user-reachable save/open path was dead.
+
+Fix (`4815283`, App.jsx + EditorComponent.jsx + app.scss):
+- Global **Ctrl+O** → native open dialog → `readTextFile` → new editor tab
+  bound via `config.filePath` (content stays out of the layout JSON, R10).
+- **Ctrl+S works for every editor tab**: file-backed → write buffer back;
+  plain in-memory → **Save As** flow (save dialog → write → bind
+  `filePath`/name/helpText via `updateNodeAttributes`). Handlers registered
+  per editor id, closing over `codeRef` (freshest buffer).
+- `loadedRef` guard: Save As rebinds `filePath` without re-reading the file
+  over the live buffer.
+- File-backed tabs restored from older layouts get their full-path tooltip
+  backfilled (`helpText`).
+- UI: floating round file-actions button (upward menu: Open/Save/Save As/
+  Minimap, `width:max-content` fix for the 26px shrink-wrap), language
+  selector moved bottom-right clear of Monaco's scrollbar.
+
+Verified live: Ctrl+S and the Save menu item wrote the editor buffer to disk
+byte-exact (checked with `ReadAllText`); Ctrl+O raised the native dialog
+(post-dialog path proven via seeded `filePath` tab reading content at
+mount); tooltip = full path. Backend `read/write_text_file` + dialog
+capabilities were intact throughout (ipc-verified pre-change).
+
+Also this session: **`ba9f29e`** — splits inherit the source terminal's
+shell (`sourceNode.getConfig().shellId` → `defaultShell` fallback), verified
+end-to-end (cmd split → cmd pane via `%COMSPEC%`).
+
 ## 2026-12-14 — `npm run build` failure: corrupt 0-byte release artifact (no code change)
 
 User reported `npm run build` failing after the dep-upgrade pass. Error:
