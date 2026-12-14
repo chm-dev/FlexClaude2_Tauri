@@ -7,6 +7,23 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-14 — terminal 3px inset + flexlayout panel-bg fix
+
+### `43686e1` — user-requested CSS, cascade-order fix
+
+User: `.terminal-wrapper { padding: 3px }` + `.xterm { height: calc(100% -
+3px) }`, "3px is connected so you can put it into variable" → new
+`--terminal-inset: 3px` in `:root`, used by both (replaces the same-day
+`padding: 0` from `21f58fe`). Also: the three tabset chrome classes
+(`__tabset_tabbar_outer`, `__tabset-selected`, `__tabset-maximized`) "should
+have background var(--panel-bg)" — **the `5f2ef92` rule never took effect**:
+`style.scss` `@use`s app.scss *before* flex_theme.scss (which inlines
+flexlayout's `_base`), so flexlayout's equal-specificity rules win, and
+selected/maximized additionally paint a gradient `background-image`. Fixed
+with `background: var(--panel-bg) !important` (shorthand also kills the
+gradient), matching the existing `.flexlayout__tab`/`__tabset_header`
+override pattern. All four rules verified in `build/assets/index-*.css`.
+
 ## 2026-12-14 — theme: unified panel chrome (`--panel-bg`), top bar bg
 
 ### `5f2ef92` — user-supplied CSS, literal colour var-ised
