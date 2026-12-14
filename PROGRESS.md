@@ -7,6 +7,28 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-14 — Post-M6 roadmap agreed; branch created; HANDOFF rewritten
+
+User asked for proposed new features and polish items for the post-M6 app.
+Proposals grounded in the code (dead `onAddSplitTerminal` wiring in
+`TopBar.jsx`, console.log noise in production, missing `config.json.bak`
+despite R14, append-only `app.log`, localStorage scrollback quota, etc.);
+user approved and asked for a branch + plan + fresh handoff.
+
+- Branch `feature/post-m6-improvements` created from `main@e44ed38`
+  (tree clean at fork point).
+- Roadmap written into `PORTING_PLAN.md` §7, replacing the now-empty
+  "After M6 — deferred features" section: features **F1–F12** (per-tab cwd,
+  split-pane UI, more shortcut actions, web links, exit notifications, tray
+  icon, single instance, command palette, file-backed editor tabs, layout
+  presets, custom shell profiles, quake position/size) and polish **P1–P10**
+  (console gating, log rotation, config backup, spawn-failure state, id-based
+  tab counters, `global` block persistence, scrollback file store, dead code,
+  vitest, cosmetics). Batch 1 = **F2 → P1 → P3 → F6**. Pre-release gates
+  (M5 packaging, M4 perf battery, M3 B1/B2/B6) unchanged.
+- `HANDOFF.md` rewritten for the new state; next step is F2.
+- Changes uncommitted (committing is the user's).
+
 ## 2026-12-14 — Spreadsheet canvas: black → mid-gray background
 
 User request: the sheet itself (not the surrounding UI) had a black background

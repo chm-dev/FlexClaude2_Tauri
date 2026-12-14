@@ -657,42 +657,51 @@ features/fixes and is the product going forward.
    the verification pass.
 3. ~~Keep `TestDragButton.jsx` deletion as a separate, clearly-labelled commit (it is unreferenced).~~ **Done 2026-12-13** — deleted with the parity-improvements batch (zero references; renderer edits are no longer forbidden).
 
-### After M6 — deferred features (post-cutover backlog)
+### After M6 — roadmap (2026-12-14)
 
-Not milestones: additive, post-parity work deferred by user decision.
-**All three items were implemented and live-verified 2026-12-13** (uncommitted
-at the time of writing; evidence in PROGRESS.md, decisions D23/D24 in §11).
-The backlog is now empty; what is scheduled next lives in `HANDOFF.md`
-"Next steps".
+The three post-cutover backlog items (quake slide animation, application
+preferences, shortcut settings) were implemented and live-verified 2026-12-13;
+details and evidence in PROGRESS.md (decisions D23/D24, §11). That backlog is
+closed. The roadmap below was agreed with the user 2026-12-14 on branch
+`feature/post-m6-improvements`. Not milestones — additive work.
 
-1. **Quake toggle slide animation — implemented 2026-12-13** (evidence:
-   PROGRESS.md). (deferred 2026-12-12; the original cut on 2026-12-10, §2.4).
-   The Electron app slides the window in/out over ~150 ms
-   (`src/toggleAnimation.js`, 9 frames); the Tauri app does a plain
-   `hide()`/`show()`. The later version would animate the window rect in Rust
-   (tao `set_outer_position`/`set_inner_size` per frame, or a short timer
-   chain) — no renderer involvement, and *not* a port of `toggleAnimation.js`
-   (M6 deletes that file). Consequences to re-open when implementing: an
-   `animating` flag of the kind §2.2 removed, so `Resized`/`Moved` bounds
-   saves don't fire a write storm during the animation; and the 250 ms
-   `toggleTimeout` debounce that went with it.
-2. **Application preferences — implemented 2026-12-13** (evidence:
-   PROGRESS.md; design = D23). (user, 2026-12-13). A settings surface —
-   high-level, no design yet — for terminal/shell configs (default shell,
-   shell args/profiles), fonts (family, size) and color themes, plus similar
-   per-app settings. New work, not a port: the Electron app has no settings
-   UI. Re-open when designing: config schema versioning/migration (the
-   Electron `config.json` keys must survive — M2.3), live-apply vs
-   restart for font/theme changes, and interaction with the scrollback
-   storage (`scrollback:<id>` entries are keyed per terminal id).
-3. **Keyboard navigation and shortcut settings — implemented 2026-12-13**
-   (evidence: PROGRESS.md; design = D23). (user, 2026-12-13).
-   User-configurable global shortcuts (e.g. the quake toggle) and
-   in-app keyboard navigation, with the settings UI living inside the
-   preferences surface above. Re-open when designing: today's shortcuts are
-   hardcoded (`` Alt+` ``, Ctrl+T top bar), the R4 registration-failure path
-   must keep working when a user picks an occupied shortcut, and conflicts
-   with other apps need detection/feedback.
+**Batch 1 (next, in this order): F2 → P1 → P3 → F6.**
+
+Pre-release gates (already scheduled, deferred by user decision — unchanged):
+M5 packaging/updater, M4 perf battery, M3 B1/B2/B6. Run them before any
+roadmap item ships.
+
+#### New features
+
+| # | Feature | Notes / anchor |
+|---|---|---|
+| F1 | Per-tab working directory | New/split terminals always spawn in home. Track cwd per PTY (OSC 7 reporting or a shell hook at spawn), store in `pty/session.rs`, pass to `create_terminal` for new tabs in that cwd. |
+| F2 | Split-pane UI | `App.jsx::addSplitTerminal` exists and `TopBar` receives the prop, but nothing ever calls it — dead wiring. Expose via tab context menu and/or a shortcut action. Nearly free. |
+| F3 | More shortcut actions | Today only 5 (`shortcuts.js SHORTCUT_ACTIONS`): add close-tab (Ctrl+W), direct tab jump (Ctrl+1…9), copy/paste. Mirror in Rust `settings.rs Shortcuts::default()`; conflict detection comes for free. |
+| F4 | Web links | xterm WebLinksAddon + Ctrl+click; load alongside SearchAddon in `TerminalComponent.jsx`. |
+| F5 | Process-exit notification | Toast/notification when a PTY exits (tab currently just disappears); `terminal-exit` channel already exists. |
+| F6 | System tray icon | Show/hide, settings, quit. Resolves the "settings gear unreachable with TopBar hidden" rough edge. |
+| F7 | Single instance | `tauri-plugin-single-instance`; second launch focuses the existing window. D17 was never implemented: today a second launch either fails hotkey registration (fatal exit) or duplicates a windowless window. |
+| F8 | Command palette | Ctrl+Shift+P: jump to tabs, toggle top bar, open settings; pairs with the existing shortcut surface. |
+| F9 | File-backed editor tabs | Monaco content lives in the layout JSON (R10 write amplification). Open/Save via native dialogs, language from extension; keep in-memory as fallback. |
+| F10 | Named layout presets | Save/switch workspace arrangements; FlexLayout model already serializes cleanly. |
+| F11 | Custom shell profiles | Revive the dead `shells` config key (§1.6/C9): UI for name/executable/args. |
+| F12 | Quake position/size settings | Edge (top/bottom/left/right) + height %, remembered per monitor; today fixed full-width × half-height. |
+
+#### Polish
+
+| # | Item | Notes / anchor |
+|---|---|---|
+| P1 | Gate `console.log` out of prod builds | `App.jsx`/`TopBar.jsx`/`TerminalComponent.jsx` log drag payloads and layout JSON in production. Vite `esbuild.drop` or `import.meta.env.DEV` gates. |
+| P2 | Cap/rotate `app.log` | `log.rs` is append-only; a long-running quake app can grow it unbounded. |
+| P3 | `config.json.bak` + fallback | R14 proposed it; not implemented (no `.bak` handling in `config.rs`). Cheap robustness for the file holding all layout state. |
+| P4 | Terminal spawn failure state | `createTerminal` failure only `console.error`s → blank tab. In-tab error state + Retry. |
+| P5 | Derive tab counters from ids | `App.jsx` re-derives counters by `parseInt` on tab *names*; renaming a tab can cause id collisions. Parse ids instead. |
+| P6 | Persist the layout `global` block | §1.8.4 defect: saved file carries `"global": {}`, so `defaultJson.global` options silently stop applying after the first save. |
+| P7 | Scrollback to a backend file store | localStorage (~5 MB quota, sync writes, oldest-first eviction) → backend files keyed by terminal id. Optional "history restored" watermark on restored tabs. |
+| P8 | Dead-code sweep | `src/App.css` (app uses SCSS — verify unused); split wiring folds into F2. |
+| P9 | JS tests (vitest) | 34 Rust tests, zero JS. Pure logic first: scrollback capture/trim, `parseBinding`/`matchesBinding`, settings merge. |
+| P10 | Cosmetics | Sass deprecation warnings under Vite; `wsl` never run end-to-end under this code. |
 
 ---
 
