@@ -306,7 +306,7 @@ const restoreScrollback = (terminal, terminalId) => {
 // tooling. Shipped builds (vite build, DEV=false) keep WebGL for performance.
 const ENABLE_WEBGL = !import.meta.env.DEV;
 
-const TerminalComponent = ({ terminalId, shellId, onResize, onProcessExit, registerFocusable, unregisterFocusable }) => {
+const TerminalComponent = ({ terminalId, shellId, initialCwd, onResize, onProcessExit, registerFocusable, unregisterFocusable }) => {
   const terminalRef = useRef(null);
   const xtermRef = useRef(null);
   const fitAddonRef = useRef(null);
@@ -768,7 +768,9 @@ const TerminalComponent = ({ terminalId, shellId, onResize, onProcessExit, regis
       // (see `Terminal::reattach` in session.rs). Restored history and replay
       // are complementary by construction, so nothing duplicates or is lost.
       const sinceMs = scrollbackTimestamp(scrollbackKey(terminalId));
-      window.electronAPI.createTerminal(terminalId, shellId, sinceMs).then(() => {
+      // `initialCwd` (F1): spawn directory inherited from the terminal this
+      // tab was split off / added next to. null → home (backend default).
+      window.electronAPI.createTerminal(terminalId, shellId, sinceMs, initialCwd).then(() => {
         console.log('Terminal created successfully:', terminalId);
         setIsReady(true);
         isReadyRef.current = true; // Update ref immediately for any pending resize
@@ -925,7 +927,7 @@ const TerminalComponent = ({ terminalId, shellId, onResize, onProcessExit, regis
           console.warn('Error disposing terminal:', error);
         }
       }
-    };  }, [terminalId, shellId]);
+    };  }, [terminalId, shellId, initialCwd]);
 
   // Register/unregister with focus manager
   useEffect(() => {

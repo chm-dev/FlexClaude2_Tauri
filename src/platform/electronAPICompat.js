@@ -24,7 +24,10 @@ window.electronAPI = {
   // (R12 handshake). When the PTY survives a page reload, the backend replays
   // everything produced after this timestamp so the gap in the DOM is filled.
   // `null` (no stored entry) replays nothing.
-  createTerminal(terminalId, shellId, sinceMs = null) {
+  // `cwd` (F1): spawn directory inherited from another terminal — passed by
+  // App.jsx when splitting or adding a tab from an existing terminal. The
+  // backend ignores it (spawns in home) when null or not a directory.
+  createTerminal(terminalId, shellId, sinceMs = null, cwd = null) {
     const data = new Channel();
     data.onmessage = (b64) => {
       const bytes = decodeBase64(b64); // base64 string -> Uint8Array
@@ -36,8 +39,11 @@ window.electronAPI = {
       for (const cb of listeners['terminal-exit']) cb(terminalId);
     };
     live.set(terminalId, { data, exit });
-    return invoke('create_terminal', { terminalId, shellId, onData: data, onExit: exit, sinceMs });
+    return invoke('create_terminal', { terminalId, shellId, onData: data, onExit: exit, sinceMs, cwd });
   },
+  // F1: cwd a terminal has reported via OSC 7 (null when unknown), for a
+  // split or new tab to inherit.
+  getTerminalCwd: (terminalId) => invoke('get_terminal_cwd', { terminalId }),
   writeTerminal: (terminalId, data) => invoke('write_terminal', { terminalId, data }),
   resizeTerminal: (terminalId, cols, rows) => invoke('resize_terminal', { terminalId, cols, rows }),
   closeTerminal: (terminalId) => {

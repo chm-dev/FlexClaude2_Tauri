@@ -40,6 +40,9 @@ pub fn create_terminal(
     // replayed — output made while no page was listening (page reload).
     // `None` (fresh page state, no stored entry) replays nothing.
     since_ms: Option<u64>,
+    // F1: spawn directory inherited from another terminal (split / new tab).
+    // `None` or a path that is not a directory → the shell default (home).
+    cwd: Option<String>,
 ) -> Value {
     // The Channels live in a shared holder from the start, so a recreate that
     // lands while this spawn is still in flight can swap them in instead of
@@ -82,10 +85,16 @@ pub fn create_terminal(
         pixel_height: 0,
     };
 
+    // F1: only spawn in the inherited cwd when it is a real directory — a
+    // stale path (folder deleted since the split was prepared) must not fail
+    // the spawn; it falls back to the shell default.
+    let spawn_cwd = cwd.filter(|p| std::path::Path::new(p).is_dir());
+
     match session::spawn(
         terminal_id.clone(),
         generation,
         &shell,
+        spawn_cwd.as_deref(),
         holder,
         initial,
         state.terminals.clone(),
@@ -139,5 +148,23 @@ pub fn close_terminal(state: State<'_, AppState>, terminal_id: String) -> Value 
         ok(&[])
     } else {
         err("Terminal not found")
+    }
+}
+
+/// F1: the working directory a terminal has reported via OSC 7, for a split
+/// or new tab to inherit. `{success:true, cwd:null}` when the shell has not
+/// reported one (cmd.exe, wsl) — the renderer then passes no cwd and the new
+/// terminal spawns in home, as before.
+#[tauri::command]
+pub fn get_terminal_cwd(state: State<'_, AppState>, terminal_id: String) -> Value {
+    match state.terminals.ready(&terminal_id) {
+        Some(terminal) => ok(&[(
+            "cwd",
+            match terminal.cwd() {
+                Some(c) => json!(c),
+                None => Value::Null,
+            },
+        )]),
+        None => err("Terminal not found"),
     }
 }

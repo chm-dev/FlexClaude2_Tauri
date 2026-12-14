@@ -196,11 +196,29 @@ const App = () => {
   // effect below: the effect's dep array evaluates this binding during
   // render (a later `const` would be a TDZ ReferenceError), and the dep
   // on `terminalCounter` keeps the counter fresh for the shortcut path.
-  const addSplitTerminal = useCallback((shellId) => {
+  // F1: cwd of the terminal in the active tabset (OSC 7 reporting), for
+  // splits/new tabs to inherit. null when unknown (cmd.exe/wsl never report)
+  // or the active tab is not a terminal — the new terminal then spawns in
+  // home, the pre-F1 behaviour.
+  const getActiveTerminalCwd = async () => {
+    try {
+      const tabset = model?.getActiveTabset?.();
+      const node = tabset?.getSelectedNode?.();
+      const id = node?.getId?.();
+      if (!id) return null;
+      const res = await window.electronAPI.getTerminalCwd(id);
+      return res?.success ? (res.cwd ?? null) : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const addSplitTerminal = useCallback(async (shellId) => {
     if (!model) return;
     const activeTabset = model.getActiveTabset();
     if (!activeTabset) return;
 
+    const cwd = await getActiveTerminalCwd();
     const newCounter = terminalCounter + 1;
     setTerminalCounter(newCounter);
 
@@ -211,8 +229,11 @@ const App = () => {
       id: `terminal-${newCounter}`
     };
     const shell = shellId ?? settings.defaultShell;
-    if (shell) {
-      tab.config = { shellId: shell };
+    const config = {};
+    if (shell) config.shellId = shell;
+    if (cwd) config.cwd = cwd;
+    if (Object.keys(config).length > 0) {
+      tab.config = config;
     }
 
     model.doAction(
@@ -280,6 +301,7 @@ const App = () => {
               key={id}
               terminalId={id}
               shellId={config?.shellId}
+              initialCwd={config?.cwd}
               onResize={(cols, rows) => handleTerminalResize(id, cols, rows)}
               onProcessExit={handleTerminalProcessExit}
               registerFocusable={registerFocusable}
@@ -413,7 +435,10 @@ const App = () => {
     setCurrentDragData(dragData);
   };
 
-  const addNewTerminal = () => {
+  const addNewTerminal = async () => {
+    // F1: inherit the active terminal's cwd when it reports one (see
+    // addSplitTerminal); null → home, the pre-F1 behaviour.
+    const cwd = await getActiveTerminalCwd();
     const newCounter = terminalCounter + 1;
     setTerminalCounter(newCounter);
 
@@ -425,8 +450,11 @@ const App = () => {
     };
     // Honour the configured default shell (D23); no config means the backend
     // picks the first available shell, as before.
-    if (settings.defaultShell) {
-      tab.config = { shellId: settings.defaultShell };
+    const config = {};
+    if (settings.defaultShell) config.shellId = settings.defaultShell;
+    if (cwd) config.cwd = cwd;
+    if (Object.keys(config).length > 0) {
+      tab.config = config;
     }
 
     layoutRef.current.addTabToActiveTabSet(tab);

@@ -112,6 +112,40 @@ fn shell_exists(executable: &str) -> bool {
     matches!(cmd.status(), Ok(status) if status.success())
 }
 
+/// F1: cwd-tracking hook for the PowerShell-family shells. Neither `pwsh`
+/// (PowerShell 7) nor `wps` (Windows PowerShell) emits OSC 7 natively under
+/// ConPTY, so the spawn args gain a `-Command` preamble that wraps the
+/// `prompt` function: every prompt render writes an OSC 7 file URI for the
+/// current directory, which the PTY reader parses (`pty/session.rs`). The
+/// wrapper *chains* to the user's prompt (profile or built-in default) — it
+/// never replaces it — and is installed after the profile loads, so it wins
+/// over profile prompts without clobbering them.
+///
+/// cmd.exe has no comparable hook mechanism and `wsl.exe` hands off to the
+/// distro's login shell; those terminals keep cwd unknown, and splits off
+/// them fall back to home (the pre-F1 behaviour).
+const CWD_HOOK: &str = concat!(
+    "$__fc_orig = $function:prompt; ",
+    "$function:global:prompt = { ",
+    "try { ",
+    "$e = [char]27; $b = [char]7; ",
+    "[Console]::Write(\"$e]7;file:///\" + ((Get-Location).Path -replace '\\\\','/') + $b) ",
+    "} catch {}; ",
+    "if ($__fc_orig) { & $__fc_orig } else { \"PS $(Get-Location)> \" } ",
+    "} ",
+);
+
+/// Returns `shell` with the OSC 7 prompt hook added (pwsh/wps only).
+pub fn with_cwd_hook(shell: &ShellDef) -> ShellDef {
+    if shell.id != "powershell" && shell.id != "wps" {
+        return shell.clone();
+    }
+    let mut out = shell.clone();
+    out.args.push("-Command".to_owned());
+    out.args.push(CWD_HOOK.to_owned());
+    out
+}
+
 /// Available shells, in order. Computed once per process: the Electron app
 /// re-runs `where` for all four shells on every spawn, which is pure waste and
 /// does not change anything observable within a session.

@@ -79,6 +79,153 @@ impl ReplayBuf {
     }
 }
 
+/// Upper bound on a single OSC 7 payload; anything longer aborts the scan
+/// (guards against a stray `\x1b]7;` swallowing the stream).
+const OSC7_MAX_PAYLOAD: usize = 4096;
+
+/// F1: incremental scanner for OSC 7 (`ESC ] 7 ; file://host/path BEL/ST`),
+/// the shell's way of reporting its working directory. cmd.exe and Windows
+/// PowerShell do not emit it natively; `shells::with_cwd_hook` wraps the
+/// `prompt` function of pwsh/wps so it does, and any shell with integration
+/// (WSL + shell hooks, etc.) works without changes here.
+///
+/// Stateful by design: ConPTY hands the reader arbitrary chunks, so a
+/// sequence can split across them — including between `\x1b` and `]`.
+pub struct Osc7Scanner {
+    state: OscState,
+    payload: Vec<u8>,
+}
+
+enum OscState {
+    /// Looking for `\x1b`.
+    Idle,
+    /// Saw `\x1b`, expecting `]`.
+    Esc,
+    /// Saw `\x1b]`, expecting `7`.
+    Bracket,
+    /// Saw `\x1b]7`, expecting `;`.
+    Start,
+    /// Collecting the payload until BEL or `ESC \`.
+    Payload,
+    /// Payload saw `ESC`; next byte must be `\` (end) or the sequence aborts.
+    PayloadEsc,
+}
+
+impl Osc7Scanner {
+    pub fn new() -> Self {
+        Self { state: OscState::Idle, payload: Vec::new() }
+    }
+
+    /// Feed one reader chunk; returns every Windows path parsed out of
+    /// complete OSC 7 sequences in it (usually none, occasionally one).
+    pub fn scan(&mut self, chunk: &[u8]) -> Vec<String> {
+        let mut found = Vec::new();
+        for &b in chunk {
+            match self.state {
+                OscState::Idle => {
+                    if b == 0x1b {
+                        self.state = OscState::Esc;
+                    }
+                }
+                OscState::Esc => {
+                    self.state = if b == b']' { OscState::Bracket } else { OscState::Idle };
+                }
+                OscState::Bracket => {
+                    self.state = if b == b'7' { OscState::Start } else { OscState::Idle };
+                }
+                OscState::Start => {
+                    if b == b';' {
+                        self.payload.clear();
+                        self.state = OscState::Payload;
+                    } else {
+                        self.state = OscState::Idle;
+                    }
+                }
+                OscState::Payload => {
+                    if b == 0x07 {
+                        if let Some(p) = parse_osc7_payload(&self.payload) {
+                            found.push(p);
+                        }
+                        self.state = OscState::Idle;
+                    } else if b == 0x1b {
+                        self.state = OscState::PayloadEsc;
+                    } else if self.payload.len() < OSC7_MAX_PAYLOAD {
+                        self.payload.push(b);
+                    } else {
+                        self.state = OscState::Idle;
+                    }
+                }
+                OscState::PayloadEsc => {
+                    if b == b'\\' {
+                        if let Some(p) = parse_osc7_payload(&self.payload) {
+                            found.push(p);
+                        }
+                        self.state = OscState::Idle;
+                    } else if b == 0x1b {
+                        // `\x1b\x1b`: the second one may open a new sequence.
+                        self.state = OscState::Esc;
+                    } else {
+                        // Any other escape (e.g. a title OSC) aborts this one.
+                        self.state = OscState::Idle;
+                    }
+                }
+            }
+        }
+        found
+    }
+}
+
+impl Default for Osc7Scanner {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// `file://host/path` payload → Windows path, or `None` when it is not one
+/// we can use. Only the empty-host form (`file:///C:/...`) is accepted: a
+/// non-empty host means a remote/WSL path with no Windows mapping. The path
+/// is percent-decoded (lenient: an invalid `%xx` stays literal) and must be
+/// a drive path (`C:/...`, the leading `/` before the drive dropped) —
+/// Unix-style paths are skipped.
+fn parse_osc7_payload(payload: &[u8]) -> Option<String> {
+    let s = std::str::from_utf8(payload).ok()?;
+    let rest = s.strip_prefix("file://")?;
+    let slash = rest.find('/')?;
+    if !rest[..slash].is_empty() {
+        return None; // remote/WSL host — cannot map to a Windows path
+    }
+    let path = percent_decode(&rest[slash + 1..])?;
+    let bytes = path.as_bytes();
+    if bytes.len() < 3 || bytes[1] != b':' || bytes[2] != b'/' {
+        return None; // not a Windows drive path
+    }
+    Some(path)
+}
+
+fn percent_decode(s: &str) -> Option<String> {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            match (
+                (bytes[i + 1] as char).to_digit(16),
+                (bytes[i + 2] as char).to_digit(16),
+            ) {
+                (Some(hi), Some(lo)) => {
+                    out.push((hi * 16 + lo) as u8);
+                    i += 3;
+                    continue;
+                }
+                _ => {} // literal '%'
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8(out).ok()
+}
+
 fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -137,6 +284,11 @@ pub struct Terminal {
     closing: Arc<AtomicBool>,
     /// Recent output kept for reattach replay (R12) — see `ReplayBuf`.
     replay: Arc<Mutex<ReplayBuf>>,
+    /// F1: working directory reported by the shell via OSC 7 (see
+    /// [`Osc7Scanner`]), updated by the reader thread. `None` until the
+    /// shell reports one — split/new-tab then inherits nothing and spawns
+    /// in home, the pre-F1 behaviour.
+    cwd: Arc<Mutex<Option<String>>>,
 }
 
 impl Terminal {
@@ -189,6 +341,12 @@ impl Terminal {
         let _ = self.tx.send(PtyCmd::Close);
         let _ = self.killer.lock().unwrap().kill();
     }
+
+    /// F1: the shell's current working directory, if it has reported one
+    /// (OSC 7). Read by `get_terminal_cwd` so a split can inherit it.
+    pub fn cwd(&self) -> Option<String> {
+        self.cwd.lock().unwrap().clone()
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -196,6 +354,10 @@ pub fn spawn(
     id: String,
     generation: u64,
     shell: &ShellDef,
+    // F1: explicit spawn directory (inherited from the terminal being split
+    // off). `None` keeps the shell default — home. The caller validates that
+    // the path is a real directory before passing it.
+    cwd: Option<&str>,
     // Shared sink holder — the same `Arc` the manager's `Starting` slot holds,
     // so a recreate landing mid-spawn swaps the Channels and the coalescer
     // below picks them up on its next flush (plan §3.3.1).
@@ -217,10 +379,19 @@ pub fn spawn(
     // `CommandBuilder` starts from the process environment, so this only adds
     // or overrides. `TERM` is set by hand because, unlike node-pty, there is no
     // `name` option to derive it from (plan §2.3, R6).
+    // F1: pwsh/wps get a `prompt` wrapper that reports the cwd via OSC 7 so
+    // splits can inherit it; other shells are used verbatim.
+    let shell = shells::with_cwd_hook(shell);
     let mut cmd = CommandBuilder::new(&shell.executable);
     cmd.args(&shell.args);
-    let cwd = shells::resolve_env_variables(&shell.cwd);
-    if !cwd.is_empty() {
+    let cwd = match cwd {
+        Some(c) => Some(c.to_owned()),
+        None => {
+            let resolved = shells::resolve_env_variables(&shell.cwd);
+            if resolved.is_empty() { None } else { Some(resolved) }
+        }
+    };
+    if let Some(cwd) = cwd {
         cmd.cwd(cwd);
     }
     cmd.env("TERM", "xterm-color");
@@ -315,27 +486,39 @@ pub fn spawn(
             .map_err(|e| format!("owner thread: {e}"))?;
     }
 
+    // F1: cwd reported by the shell (OSC 7), scanned off the raw output in
+    // the reader thread. The bytes themselves are passed through untouched —
+    // xterm.js consumes the OSC sequence, nothing is stripped here.
+    let cwd_tracker: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+
     // ── reader: blocking pipe reads, forwarded to the coalescer ────────────
-    std::thread::Builder::new()
-        .name(format!("pty-reader-{id}"))
-        .spawn(move || {
-            let mut reader = reader;
-            let mut buf = vec![0u8; READ_BUF];
-            loop {
-                match reader.read(&mut buf) {
-                    Ok(0) => break, // EOF: the master was dropped
-                    Ok(n) => {
-                        if chunk_tx.send(buf[..n].to_vec()).is_err() {
-                            break; // coalescer is gone
+    {
+        let mut scanner = Osc7Scanner::new();
+        let cwd_for_reader = Arc::clone(&cwd_tracker);
+        std::thread::Builder::new()
+            .name(format!("pty-reader-{id}"))
+            .spawn(move || {
+                let mut reader = reader;
+                let mut buf = vec![0u8; READ_BUF];
+                loop {
+                    match reader.read(&mut buf) {
+                        Ok(0) => break, // EOF: the master was dropped
+                        Ok(n) => {
+                            for path in scanner.scan(&buf[..n]) {
+                                *cwd_for_reader.lock().unwrap() = Some(path);
+                            }
+                            if chunk_tx.send(buf[..n].to_vec()).is_err() {
+                                break; // coalescer is gone
+                            }
                         }
+                        Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                        Err(_) => break,
                     }
-                    Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-                    Err(_) => break,
                 }
-            }
-            // chunk_tx drops here, which is the coalescer's stop signal.
-        })
-        .map_err(|e| format!("reader thread: {e}"))?;
+                // chunk_tx drops here, which is the coalescer's stop signal.
+            })
+            .map_err(|e| format!("reader thread: {e}"))?;
+    }
 
     // Replay buffer (R12): every flushed batch is recorded here, whether or
     // not a renderer was listening — that is exactly the gap reattach fills.
@@ -415,6 +598,7 @@ pub fn spawn(
         sinks,
         closing,
         replay,
+        cwd: cwd_tracker,
     }))
 }
 
@@ -624,6 +808,7 @@ mod tests {
             "race-test".to_owned(),
             generation,
             &shell,
+            None,
             Arc::clone(&holder),
             size(),
             manager.clone(),
@@ -745,6 +930,7 @@ mod tests {
             sinks: Arc::new(Mutex::new(None)),
             closing: Arc::new(AtomicBool::new(false)),
             replay: Arc::new(Mutex::new(ReplayBuf::new())),
+            cwd: Arc::new(Mutex::new(None)),
         };
 
         // Three batches at t=100, 200, 300; the renderer's last capture was
@@ -790,5 +976,59 @@ mod tests {
         assert_eq!(buf.bytes, REPLAY_MAX_BYTES);
         let ts: Vec<u64> = buf.chunks.iter().map(|(t, _)| *t).collect();
         assert_eq!(ts, vec![2, 3]);
+    }
+
+    // ── F1: OSC 7 scanner ──────────────────────────────────────────────────
+
+    #[test]
+    fn osc7_bel_terminated_sequence_yields_the_path() {
+        let mut s = Osc7Scanner::new();
+        let chunk = b"hello\x1b]7;file:///C:/Users/test\x07world";
+        assert_eq!(s.scan(chunk), vec!["C:/Users/test".to_owned()]);
+        assert!(s.scan(b"nothing here").is_empty());
+    }
+
+    #[test]
+    fn osc7_st_terminated_sequence_yields_the_path() {
+        let mut s = Osc7Scanner::new();
+        let chunk = b"\x1b]7;file:///D:/work\x1b\\rest";
+        assert_eq!(s.scan(chunk), vec!["D:/work".to_owned()]);
+    }
+
+    /// The sequence split across chunk boundaries at every possible point —
+    /// ConPTY delivers arbitrary chunks, including inside `\x1b`.
+    #[test]
+    fn osc7_split_across_chunks_is_still_parsed() {
+        let full = b"\x1b]7;file:///C:/dir%20with%20space\x07";
+        for split in 1..full.len() {
+            let mut s = Osc7Scanner::new();
+            let mut found: Vec<String> = Vec::new();
+            found.extend(s.scan(&full[..split]));
+            found.extend(s.scan(&full[split..]));
+            assert_eq!(found, vec!["C:/dir with space".to_owned()], "split at {split}");
+        }
+    }
+
+    #[test]
+    fn osc7_rejects_remote_hosts_and_unix_paths() {
+        let mut s = Osc7Scanner::new();
+        // Non-empty host: WSL/remote — no Windows mapping.
+        assert!(s.scan(b"\x1b]7;file://wslbox/home/u\x07").is_empty());
+        // Unix path (no drive letter).
+        assert!(s.scan(b"\x1b]7;file:///usr/bin\x07").is_empty());
+    }
+
+    #[test]
+    fn osc7_ignores_other_osc_sequences_and_stray_escapes() {
+        let mut s = Osc7Scanner::new();
+        // A title OSC between prompt renders must not disturb the scanner.
+        assert!(s.scan(b"\x1b]0;some title\x07more text").is_empty());
+        // A complete OSC 7 after noise.
+        assert_eq!(
+            s.scan(b"\x1b]0;t\x07\x1b]7;file:///E:/x\x07"),
+            vec!["E:/x".to_owned()]
+        );
+        // ESC in the middle of a payload aborts it without a false positive.
+        assert!(s.scan(b"\x1b]7;file:///C:/trunc\x1bX").is_empty());
     }
 }
