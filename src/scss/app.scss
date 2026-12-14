@@ -472,7 +472,10 @@
       background     : transparent;
       border         : none;
       color          : var(--text-primary);
-      font-size      : 15px;
+      // 2x glyph per user request (2026-12-14); line-height 1 keeps the
+      // larger cog optically centered in the unchanged button box.
+      font-size      : 30px;
+      line-height    : 1;
       cursor         : pointer;
       transition     : all 0.2s ease;
       border-radius  : 2px;
@@ -514,14 +517,6 @@
         &.close:hover {
           background: #e81123;
           color     : white;
-        }
-
-        &.minimize:hover {
-          background: var(--accent-color);
-        }
-
-        &.maximize:hover {
-          background: var(--accent-color);
         }
       }
     }

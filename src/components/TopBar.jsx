@@ -178,20 +178,6 @@ const TopBar = ({ onAddTerminal, onAddEditor, onAddSpreadsheet, onAddSplitTermin
         </button>
         <div className="window-controls">
           <button 
-            className="window-control minimize"
-            onClick={() => handleWindowControl('minimize')}
-            title="Minimize"
-          >
-            ‒
-          </button>
-          <button 
-            className="window-control maximize"
-            onClick={() => handleWindowControl('maximize')}
-            title="Maximize/Restore"
-          >
-            ⬜
-          </button>
-          <button 
             className="window-control close"
             onClick={() => handleWindowControl('close')}
             title="Close"
