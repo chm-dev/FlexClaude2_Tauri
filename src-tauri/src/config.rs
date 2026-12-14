@@ -25,6 +25,10 @@ use crate::settings::Settings;
 const WRITE_INTERVAL: Duration = Duration::from_millis(260);
 
 const FILE_NAME: &str = "config.json";
+/// Previous-generation backup (plan §8, R14): copied from `config.json`
+/// before the first overwrite of a session, and consulted on load when
+/// `config.json` is missing or corrupt.
+const BACKUP_FILE_NAME: &str = "config.json.bak";
 /// The layout key, exactly as the Electron file spells it (`main.js:304`,
 /// `main.js:317`; M2 criterion 3).
 const LAYOUT_KEY: &str = "layout";
@@ -58,6 +62,9 @@ struct Inner {
     write_lock: Mutex<()>,
     /// Successful disk writes, for the debounce test (M2 criterion 7).
     writes: AtomicUsize,
+    /// True once the pre-overwrite backup has been taken (R14): a session
+    /// preserves exactly one `.bak` — the config as first found.
+    backup_done: AtomicBool,
 }
 
 pub struct Config {
@@ -84,15 +91,9 @@ impl Config {
         let path = config_dir.join(FILE_NAME);
         let _ = fs::create_dir_all(config_dir);
 
-        let mut doc = Map::new();
-        match fs::read(&path) {
-            Ok(bytes) => {
-                if let Ok(Value::Object(existing)) = serde_json::from_slice::<Value>(&bytes) {
-                    doc = existing;
-                }
-            }
-            Err(_) => {}
-        }
+        // R14 load order: config.json, then config.json.bak, then defaults.
+        let (mut doc, source) = load_document(&path);
+        crate::log::line(config_dir, &format!("config: loaded from {source}"));
 
         if !doc.contains_key(MIGRATION_MARKER) {
             migrate_from_electron(&mut doc);
@@ -104,6 +105,7 @@ impl Config {
             dirty: AtomicBool::new(false),
             write_lock: Mutex::new(()),
             writes: AtomicUsize::new(0),
+            backup_done: AtomicBool::new(false),
         });
 
         let (tx, rx) = mpsc::channel();
@@ -179,6 +181,7 @@ impl Config {
             return;
         }
         let _guard = self.inner.write_lock.lock().unwrap();
+        backup_once(&self.inner.path, &self.inner.backup_done);
         let value = self.serialize();
         match write_atomic(&self.inner.path, &value) {
             Ok(()) => {
@@ -240,6 +243,7 @@ fn writer_thread(inner: Arc<Inner>, rx: mpsc::Receiver<()>) {
             // deadlocking. The value is serialised under the lock so a flush
             // cannot slip a newer document in between.
             let _guard = inner.write_lock.lock().unwrap();
+            backup_once(&inner.path, &inner.backup_done);
             let value = {
                 let doc = inner.doc.lock().unwrap();
                 Value::Object(doc.clone())
@@ -252,6 +256,50 @@ fn writer_thread(inner: Arc<Inner>, rx: mpsc::Receiver<()>) {
             }
             last_write = Some(Instant::now());
         }
+    }
+}
+
+/// Reads `path` as a JSON object. `None` when the file is missing,
+/// unreadable, or not an object — any of which mean "this file cannot seed
+/// the document".
+fn read_doc(path: &Path) -> Option<Map<String, Value>> {
+    let bytes = fs::read(path).ok()?;
+    match serde_json::from_slice::<Value>(&bytes) {
+        Ok(Value::Object(map)) => Some(map),
+        _ => None,
+    }
+}
+
+/// R14 load order: `config.json`, then `config.json.bak`, then an empty
+/// document (which `Settings`/layout accessors turn into defaults). Returns
+/// the document plus a source label for the startup log.
+fn load_document(path: &Path) -> (Map<String, Value>, &'static str) {
+    if let Some(doc) = read_doc(path) {
+        return (doc, FILE_NAME);
+    }
+    if let Some(doc) = read_doc(&path.with_file_name(BACKUP_FILE_NAME)) {
+        return (doc, BACKUP_FILE_NAME);
+    }
+    (Map::new(), "defaults")
+}
+
+/// R14: before the first overwrite of a session, preserve the config as
+/// found — `config.json` → `config.json.bak`. Exactly once per session: a
+/// later write never rotates the backup away. A missing source is a no-op
+/// (nothing to back up yet); any other copy error is logged and retried on
+/// the next write. Called under `write_lock`, before `write_atomic`.
+fn backup_once(path: &Path, done: &AtomicBool) {
+    if done.load(Ordering::SeqCst) {
+        return;
+    }
+    let backup = path.with_file_name(BACKUP_FILE_NAME);
+    match fs::copy(path, &backup) {
+        Ok(_) => done.store(true, Ordering::SeqCst),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            // Nothing on disk yet: nothing to back up.
+            done.store(true, Ordering::SeqCst);
+        }
+        Err(e) => eprintln!("config backup failed ({} -> {:?}): {e}", path.display(), backup),
     }
 }
 
@@ -531,6 +579,88 @@ mod tests {
         let degraded = config.get_settings();
         assert_eq!(degraded.font_family, Settings::default().font_family);
         assert_eq!(degraded.font_size, 14);
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    /// R14 write side: the first successful write of a session preserves the
+    /// config it replaces as `config.json.bak`; later writes never rotate the
+    /// backup away.
+    #[test]
+    fn first_write_backs_up_the_replaced_config_once() {
+        let dir = std::env::temp_dir().join(format!("fct-bak-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        // A config as a previous session left it, migration already done.
+        let original = serde_json::json!({
+            MIGRATION_MARKER: ELECTRON_DIR,
+            "layout": { "generation": "original" }
+        });
+        fs::write(dir.join(FILE_NAME), serde_json::to_vec_pretty(&original).unwrap()).unwrap();
+
+        let config = Config::load(&dir);
+        config.set_layout(serde_json::json!({ "generation": "first" }));
+        config.flush();
+
+        let backup = dir.join(BACKUP_FILE_NAME);
+        let backed: Value = serde_json::from_slice(&fs::read(&backup).unwrap()).unwrap();
+        assert_eq!(
+            backed["layout"]["generation"], "original",
+            "the backup did not capture the config as first found"
+        );
+
+        // A second write must not replace the backup.
+        config.set_layout(serde_json::json!({ "generation": "second" }));
+        config.flush();
+        let backed: Value = serde_json::from_slice(&fs::read(&backup).unwrap()).unwrap();
+        assert_eq!(backed["layout"]["generation"], "original");
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    /// R14 load side: `config.json` → `config.json.bak` → defaults, and the
+    /// choice is logged (tested via the source label `load_document` returns).
+    #[test]
+    fn load_falls_back_to_backup_then_defaults() {
+        let dir = std::env::temp_dir().join(format!("fct-fallback-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(FILE_NAME);
+
+        // Healthy config.json wins over a stale backup.
+        fs::write(&path, br#"{ "layout": "live" }"#).unwrap();
+        fs::write(dir.join(BACKUP_FILE_NAME), br#"{ "layout": "stale" }"#).unwrap();
+        let (doc, source) = load_document(&path);
+        assert_eq!(source, FILE_NAME);
+        assert_eq!(doc["layout"], "live");
+
+        // Corrupt config.json recovers from the backup.
+        fs::write(&path, b"{ not json").unwrap();
+        let (doc, source) = load_document(&path);
+        assert_eq!(source, BACKUP_FILE_NAME);
+        assert_eq!(doc["layout"], "stale");
+
+        // Both unreadable: an empty document (accessors then serve defaults).
+        fs::write(dir.join(BACKUP_FILE_NAME), b"also not json").unwrap();
+        let (doc, source) = load_document(&path);
+        assert_eq!(source, "defaults");
+        assert!(doc.is_empty());
+
+        // End to end through `Config::load` (marker present so the Electron
+        // migration stays out of the way): the recovered layout is served.
+        let recovered = serde_json::json!({
+            MIGRATION_MARKER: ELECTRON_DIR,
+            "layout": { "generation": "backup" }
+        });
+        fs::write(&path, b"{ not json").unwrap();
+        fs::write(
+            dir.join(BACKUP_FILE_NAME),
+            serde_json::to_vec_pretty(&recovered).unwrap(),
+        )
+        .unwrap();
+        let config = Config::load(&dir);
+        assert_eq!(config.get_layout(), Some(recovered["layout"].clone()));
 
         fs::remove_dir_all(&dir).ok();
     }
