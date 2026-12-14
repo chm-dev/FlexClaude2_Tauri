@@ -16,6 +16,20 @@ export default defineConfig(({ mode }) => ({
   build: {
     outDir: 'build',
   },
+  css: {
+    preprocessorOptions: {
+      scss: {
+        // P10: Dart Sass modern API (kills the legacy-js-api warnings; Vite 5
+        // still defaults to the legacy API).
+        api: 'modern',
+        // The only remaining @import is flexlayout-react/style/_base in
+        // flex_theme.scss — required by flexlayout 0.7's mixin-injection
+        // contract (@use compiles it in an isolated scope and breaks theming;
+        // see the comment there). Our own stylesheets are all @use now.
+        silenceDeprecations: ['import'],
+      },
+    },
+  },
   server: {
     port: 5173,
     strictPort: true,

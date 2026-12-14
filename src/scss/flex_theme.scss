@@ -1,4 +1,4 @@
-@import "./colors.module.scss";
+@use "./colors.module.scss" as *;
 
 $font-size: medium !default;
 $font-family: "Segoe UI",
@@ -166,6 +166,12 @@ sans-serif !default;
 
 @mixin border_tab_divider_mixin {}
 
+// Stays @import on purpose: flexlayout 0.7's theming contract inlines the
+// base stylesheet into the theme's scope so the mixins above apply to it.
+// @use would compile _base.scss in its own scope and every `@include
+// <theme>_mixin` inside it would fail with "Undefined mixin". The resulting
+// [import] deprecation warning is silenced in vite.config.js (P10); the file
+// itself (node_modules) emits no warnings.
 @import "flexlayout-react/style/_base";
 
 .flexlayout__tab_button_textbox {
