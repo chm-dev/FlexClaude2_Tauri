@@ -248,8 +248,9 @@ const App = () => {
   // `addSplitToActiveNode`; `Actions.addNode` with a non-center
   // DockLocation is the same code path drag-to-split uses
   // (`TabSetNode.drop` → sibling tabset in the parent row). The new
-  // terminal honours the default-shell setting (D23) unless a shellId is
-  // passed explicitly (shell-drag path). Defined before the keydown
+  // terminal inherits the source terminal's shell (explicit shellId first,
+  // then the source tab's config, then the default-shell setting D23).
+  // Defined before the keydown
   // effect below: the effect's dep array evaluates this binding during
   // render (a later `const` would be a TDZ ReferenceError), and the dep
   // on `terminalCounter` keeps the counter fresh for the shortcut path.
@@ -299,7 +300,10 @@ const App = () => {
 
   // Split: `targetTerminalId` (terminal context menu) splits the tabset of
   // that terminal; omitted (F2 shortcut / TopBar) keeps the active-tabset
-  // behaviour.
+  // behaviour. The new pane spawns the *source* terminal's shell ("split
+  // should spawn shell from which split was done"): an explicit shellId
+  // (shell-drag callers) wins first, then the source tab's config.shellId,
+  // then the default-shell setting (D23) as fallback.
   const addSplitTerminal = useCallback(async (shellId, targetTerminalId) => {
     if (!model) return;
     const targetNode = targetTerminalId ? model.getNodeById(targetTerminalId) : null;
@@ -311,7 +315,15 @@ const App = () => {
       : await getActiveTerminalCwd();
     const newCounter = terminalCounter + 1;
     setTerminalCounter(newCounter);
-    const shell = shellId ?? settings.defaultShell;
+    // Source terminal whose shell the split inherits: the target node when
+    // splitting from a specific terminal, else the active tabset's selected
+    // tab (shortcut / TopBar / palette paths). Non-terminal tabs contribute
+    // nothing and fall through to the default-shell setting.
+    const sourceNode = targetNode ?? activeTabset.getSelectedNode?.() ?? null;
+    const sourceShell = sourceNode?.getComponent?.() === 'terminal'
+      ? sourceNode.getConfig?.()?.shellId
+      : undefined;
+    const shell = shellId ?? sourceShell ?? settings.defaultShell;
 
     const tab = {
       type: 'tab',
