@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback, lazy, Suspense } from 'react';
+import { listen } from '@tauri-apps/api/event';
 import { Layout, Model, TabNode, Actions, DockLocation } from 'flexlayout-react';
 import { useFocusManager } from './hooks/useFocusManager.js';
 import { useSettings } from './hooks/useSettings.jsx';
@@ -247,6 +248,23 @@ const App = () => {
       document.removeEventListener('keydown', handleKeyDown, true);
     };
   }, [settings.shortcuts, settingsOpen, addSplitTerminal]);
+
+  // Tray menu "Settings" (roadmap F6): the tray is the always-reachable
+  // entry point while the TopBar — and its gear — is hidden by default.
+  useEffect(() => {
+    let cancelled = false;
+    let unlisten;
+    listen('open-settings', () => {
+      setSettingsOpen(true);
+    }).then((fn) => {
+      if (cancelled) fn();
+      else unlisten = fn;
+    });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, []);
 
   const factory = node => {
     if (!model) return null; // Model might not be ready yet

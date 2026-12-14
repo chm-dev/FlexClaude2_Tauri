@@ -12,7 +12,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use tauri::{
-    Manager, PhysicalPosition, PhysicalSize, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent,
+    Emitter, Manager, PhysicalPosition, PhysicalSize, RunEvent, WebviewUrl, WebviewWindowBuilder,
+    WindowEvent, image::Image, menu::{Menu, MenuItem}, tray::{
+        MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent,
+    },
     window::Color,
 };
 
@@ -61,6 +64,74 @@ fn show_startup_error(detail: &str, shortcut: &str, log_path: &std::path::Path) 
 #[cfg(not(windows))]
 fn show_startup_error(detail: &str, _shortcut: &str, _log_path: &std::path::Path) {
     eprintln!("FATAL: {detail}");
+}
+
+/// Show/hide the main window through the quake toggle, so the tray behaves
+/// exactly like the global shortcut (slide animation, debounce, bounds
+/// persistence — `window::quake::toggle`).
+fn toggle_main_window(app: &tauri::AppHandle) {
+    let Some(window) = app.get_webview_window(WINDOW_LABEL) else {
+        return;
+    };
+    let state = app.state::<AppState>();
+    window::quake::toggle(
+        &window,
+        state.focused.load(Ordering::SeqCst),
+        &state.config,
+        &state.quake,
+    );
+}
+
+/// System tray (roadmap F6): the settings gear lives in the TopBar, which is
+/// hidden by default, so the tray is the always-reachable entry point. Left
+/// click toggles the window like the quake shortcut; the menu (right click)
+/// offers Show/Hide, Settings (renderer event `open-settings`, the same modal
+/// `Ctrl+,` opens) and Quit (the `window_control("close")` path, so the run
+/// loop tears the PTYs down and flushes the config).
+fn build_tray(app: &tauri::App) -> tauri::Result<()> {
+    let toggle = MenuItem::with_id(app, "tray-toggle", "Show / Hide Window", true, None::<&str>)?;
+    let settings = MenuItem::with_id(app, "tray-settings", "Settings", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "tray-quit", "Quit", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&toggle, &settings, &quit])?;
+
+    TrayIconBuilder::new()
+        .icon(Image::from_bytes(include_bytes!("../icons/32x32.png"))?)
+        .tooltip("FlexClaude Terminal")
+        .menu(&menu)
+        // Menu on right click only, so a left click can toggle the window.
+        .show_menu_on_left_click(false)
+        .on_menu_event(|handle, event| {
+            match event.id().as_ref() {
+                "tray-toggle" => toggle_main_window(handle),
+                "tray-settings" => {
+                    if let Err(e) = handle.emit("open-settings", ()) {
+                        eprintln!("WARN: tray settings emit failed: {e}");
+                    }
+                }
+                "tray-quit" => match handle.get_webview_window(WINDOW_LABEL) {
+                    Some(window) => {
+                        let _ = window.close();
+                    }
+                    None => handle.exit(0),
+                },
+                _ => {}
+            }
+        })
+        .on_tray_icon_event(|tray, event| {
+            // Windows fires Click on both press and release; act on the
+            // release only, once per click.
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                toggle_main_window(tray.app_handle());
+            }
+        })
+        .build(app)?;
+
+    Ok(())
 }
 
 pub fn run() {
@@ -194,6 +265,13 @@ pub fn run() {
             if !hidden {
                 let _ = window.show();
                 let _ = window.set_focus();
+            }
+
+            // Tray creation is non-fatal (the job-object pattern above): log
+            // and carry on. The quake shortcut still guarantees reachability.
+            match build_tray(app) {
+                Ok(()) => log::line(&config_dir, "tray: created"),
+                Err(e) => log::line(&config_dir, &format!("tray: FAILED to create: {e}")),
             }
 
             Ok(())
