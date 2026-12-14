@@ -1,10 +1,18 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [react()],
   base: './',
   clearScreen: false,
+  // P1: keep debug logs out of production bundles. `pure` removes
+  // console.log/info/debug call statements (their return values are never
+  // used) while leaving console.warn/console.error intact for real error
+  // reporting. Dev builds are unaffected.
+  esbuild:
+    mode === 'production'
+      ? { pure: ['console.log', 'console.info', 'console.debug'] }
+      : {},
   build: {
     outDir: 'build',
   },
@@ -20,4 +28,4 @@ export default defineConfig({
       ignored: ['**/src-tauri/**', '**/node_modules/**', '**/build/**'],
     },
   },
-});
+}));
