@@ -32,6 +32,28 @@ const SHELL_TAB_NAMES = {
   wsl: 'wsl',
 };
 
+// Global FlexLayout options the app runs with (plan §1.8.4 / roadmap P6).
+// Hoisted out of `defaultJson` so the save path can re-apply them: FlexLayout
+// serializes only global options that differ from its own library defaults,
+// so a model built from these values writes an empty `global: {}` — and on
+// the next load `Model.fromJson` resets every option to the library default,
+// silently dropping the app's choices. `withGlobalOptions` below merges them
+// back in on every save.
+const DEFAULT_GLOBAL_OPTIONS = {
+  tabEnableClose: true,
+  tabEnableRename: true,
+  tabSetEnableClose: false,
+  tabSetEnableDrop: true,
+  tabSetEnableDrag: true,
+  tabSetEnableRename: false,
+  borderEnableDrop: true,
+};
+
+const withGlobalOptions = (json) => ({
+  ...json,
+  global: { ...DEFAULT_GLOBAL_OPTIONS, ...(json?.global ?? {}) },
+});
+
 const normalizeSpreadsheetData = (rawData) => {
   if (!Array.isArray(rawData) || rawData.length === 0) {
     return [{ name: 'Sheet1' }];
@@ -74,15 +96,7 @@ const App = () => {
 
   // Default layout configuration
   const defaultJson = {
-    global: {
-      tabEnableClose: true,
-        tabEnableRename: true,
-        tabSetEnableClose: false,
-        tabSetEnableDrop: true,
-        tabSetEnableDrag: true,
-        tabSetEnableRename: false,
-        borderEnableDrop: true
-      },
+    global: { ...DEFAULT_GLOBAL_OPTIONS },
       borders: [],
       layout: {
         type: 'row',
@@ -771,7 +785,9 @@ const App = () => {
     } else if (jsonOutput.layout) {
       updateNodeInJson(jsonOutput.layout);
     }
-    return jsonOutput;
+    // P6: keep the app's global options in the saved file (see the constant
+    // above — an empty `global: {}` would drop them on the next load).
+    return withGlobalOptions(jsonOutput);
   }, []);
 
   const saveNow = useCallback(() => {
@@ -797,7 +813,9 @@ const App = () => {
 
   const handleApplyPreset = useCallback((layoutJson) => {
     applyLayoutJson(layoutJson);
-    window.electronAPI?.saveLayout?.(layoutJson);
+    // P6: same global-option merge as the autosave path, so a preset saved
+    // before the fix does not re-introduce an empty `global: {}`.
+    window.electronAPI?.saveLayout?.(withGlobalOptions(layoutJson));
   }, [applyLayoutJson]);
 
   // Keep the latest `saveNow` reachable from the stable timer/pagehide
