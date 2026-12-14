@@ -40,8 +40,10 @@ export const DEFAULT_SHORTCUTS = {
   // Must match `Shortcuts::default()` in src-tauri/src/settings.rs. Arrow
   // keys arrive as `KeyboardEvent.key` = 'ArrowUp'/'ArrowDown'; the matcher
   // lower-cases both sides, so `arrowup` is the canonical token.
-  quakeHeightUp: 'ctrl+alt+arrowup',
-  quakeHeightDown: 'ctrl+alt+arrowdown',
+  // Inverted direction on purpose (2026-12-14, user preference): ArrowUp
+  // decreases console height, ArrowDown increases it.
+  quakeHeightUp: 'ctrl+alt+arrowdown',
+  quakeHeightDown: 'ctrl+alt+arrowup',
 };
 
 // `KeyboardEvent.key` values that are modifiers, not "the pressed key".

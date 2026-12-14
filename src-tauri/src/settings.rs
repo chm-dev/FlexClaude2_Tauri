@@ -87,8 +87,10 @@ impl Default for Shortcuts {
             copy_selection: "ctrl+shift+c".to_owned(),
             paste: "ctrl+v".to_owned(),
             open_command_palette: "ctrl+shift+p".to_owned(),
-            quake_height_up: "ctrl+alt+arrowup".to_owned(),
-            quake_height_down: "ctrl+alt+arrowdown".to_owned(),
+            // Direction is inverted on purpose (2026-12-14, user preference):
+            // ArrowUp decreases the console height, ArrowDown increases it.
+            quake_height_up: "ctrl+alt+arrowdown".to_owned(),
+            quake_height_down: "ctrl+alt+arrowup".to_owned(),
         }
     }
 }
@@ -300,8 +302,8 @@ mod tests {
         assert_eq!(s.shortcuts.copy_selection, "ctrl+shift+c");
         assert_eq!(s.shortcuts.paste, "ctrl+v");
         assert_eq!(s.shortcuts.open_command_palette, "ctrl+shift+p");
-        assert_eq!(s.shortcuts.quake_height_up, "ctrl+alt+arrowup");
-        assert_eq!(s.shortcuts.quake_height_down, "ctrl+alt+arrowdown");
+        assert_eq!(s.shortcuts.quake_height_up, "ctrl+alt+arrowdown");
+        assert_eq!(s.shortcuts.quake_height_down, "ctrl+alt+arrowup");
     }
 
     #[test]
