@@ -1,5 +1,6 @@
 mod commands;
 mod config;
+mod history;
 mod job;
 mod log;
 mod pty;
@@ -313,6 +314,9 @@ pub fn run() {
             commands::terminal::resize_terminal,
             commands::terminal::close_terminal,
             commands::terminal::get_terminal_cwd,
+            commands::history::save_terminal_history,
+            commands::history::load_terminal_history,
+            commands::history::delete_terminal_history,
             commands::clipboard::read_clipboard_text,
             commands::files::read_text_file,
             commands::files::write_text_file,

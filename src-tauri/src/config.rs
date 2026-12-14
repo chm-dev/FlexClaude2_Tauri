@@ -432,6 +432,21 @@ fn migrate_from_electron(doc: &mut Map<String, Value>) {
 mod tests {
     use super::*;
 
+    /// `flush()` is best-effort: the writer thread may have already consumed
+    /// the dirty flag and be mid-`write_atomic`, so a flush→read sequence
+    /// races the temp-file rename (the documented race behind the flaky
+    /// settings/presets tests — PROGRESS.md 2026-12-13). Poll for the file
+    /// instead, up to ~3 s; a genuinely lost write still fails loudly.
+    fn wait_for_file(path: &Path) -> Vec<u8> {
+        for _ in 0..300 {
+            if let Ok(bytes) = fs::read(path) {
+                return bytes;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        fs::read(path).unwrap_or_else(|e| panic!("{} never appeared: {e}", path.display()))
+    }
+
     /// M1 criterion 7: renaming over an existing file must succeed and leave
     /// the new content, with no temp file behind.
     #[test]
@@ -538,7 +553,7 @@ mod tests {
             "the reader thread never saw the file"
         );
 
-        let final_bytes = fs::read(&path).unwrap();
+        let final_bytes = wait_for_file(&path);
         let final_doc: Value = serde_json::from_slice(&final_bytes).unwrap();
         assert_eq!(final_doc["layout"], last, "the final write lost the last rewrite");
 
@@ -648,7 +663,7 @@ mod tests {
         // The debounced writer plus flush lands it on disk under `presets`,
         // and a fresh load (app restart) sees the same map.
         config.flush();
-        let bytes = fs::read(dir.join(FILE_NAME)).unwrap();
+        let bytes = wait_for_file(&dir.join(FILE_NAME));
         let doc: Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(doc[PRESETS_KEY]["home"], serde_json::json!({ "global": {} }));
         let reopened = Config::load(&dir);
@@ -686,7 +701,7 @@ mod tests {
 
         // The debounced writer plus flush lands it on disk under `settings`.
         config.flush();
-        let bytes = fs::read(dir.join(FILE_NAME)).unwrap();
+        let bytes = wait_for_file(&dir.join(FILE_NAME));
         let doc: Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(doc[SETTINGS_KEY]["fontSize"], 18);
 
@@ -730,7 +745,7 @@ mod tests {
         config.flush();
 
         let backup = dir.join(BACKUP_FILE_NAME);
-        let backed: Value = serde_json::from_slice(&fs::read(&backup).unwrap()).unwrap();
+        let backed: Value = serde_json::from_slice(&wait_for_file(&backup)).unwrap();
         assert_eq!(
             backed["layout"]["generation"], "original",
             "the backup did not capture the config as first found"

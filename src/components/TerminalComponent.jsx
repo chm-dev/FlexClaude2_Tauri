@@ -25,37 +25,40 @@ const SEARCH_DECORATIONS = {
 };
 
 // ---------------------------------------------------------------------------
-// Scrollback persistence
+// Scrollback persistence (P7: backend file store)
 // ---------------------------------------------------------------------------
 //
-// The buffer of an *alive* terminal is kept across app restarts in
-// localStorage — history only, no cwd/cursor/job state, no session
-// resumption. Each tab gets `scrollback:<terminalId>`; the entry is dropped
-// a grace period after the tab closes (FlexLayout keeps inactive tabs
-// mounted, so component unmount == tab close; the delay lets HMR/remounts
-// cancel the removal — see pendingScrollbackRemovals).
+// The buffer of an *alive* terminal is kept across app restarts in a backend
+// file — history only, no cwd/cursor/job state, no session resumption. Each
+// terminal gets `<app config dir>/terminal-history/<terminalId>.json`
+// (commands/history.rs); the file is dropped a grace period after the tab
+// closes (FlexLayout keeps inactive tabs mounted, so component unmount ==
+// tab close; the delay lets HMR/remounts cancel the removal — see
+// pendingScrollbackRemovals).
 //
-// localStorage is synchronous, so writes happen on a multi-second timer and
-// on lifecycle events (page hidden / pagehide), never per keystroke. The
-// origin quota is ~5 MB: entries are capped at SCROLLBACK_MAX_TEXT and
-// evicted oldest-first when the store reports a quota error. Best-effort —
-// a failed write is logged, never fatal.
+// Writes happen on a multi-second timer and on lifecycle events (page hidden
+// / pagehide), never per keystroke. The per-terminal text cap is
+// SCROLLBACK_MAX_TEXT, as before; the old localStorage store's ~5 MB origin
+// quota and oldest-first eviction are gone — files are per terminal, uncapped
+// in count, and the backend enforces a hard per-file size safety net.
+// Best-effort — a failed write is logged, never fatal.
 //
 // History is stored as PLAIN TEXT only (version 3). An earlier colored design
 // (v2) stored per-line attribute runs and rebuilt them as an SGR stream; that
 // proved fragile — literal-SGR fossils, marker stacking, and escape-state
 // desync — and the user opted to drop color for robustness. Plain text has no
 // escape state, so there is nothing for the parser to desync on. Version-2 and
-// legacy version-1 entries are still read (downgraded to text) and upgraded on
-// the next flush.
+// legacy version-1 entries are still read (downgraded to text): pre-P7
+// localStorage entries are migrated into the backend file on first read
+// (see loadScrollbackHistory), and the backend stores whatever envelope the
+// renderer writes, so old shapes keep working.
 
-const SCROLLBACK_KEY_PREFIX = 'scrollback:';
 const SCROLLBACK_MAX_TEXT = 128 * 1024; // cap per terminal (~100–150 KB per design)
 // xterm scrollback: how many lines the buffer keeps above the viewport. The
 // window is fixed at 40 rows, so 800 lines ≈ 20 screens of scroll-up history.
 // This bounds BOTH live scrolling and the persisted/restored history — capture
 // reads from the buffer, so it can never exceed this. SCROLLBACK_MAX_TEXT above
-// stays as a separate storage-quota safety net.
+// stays as a separate storage safety net.
 const SCROLLBACK_LINES = 800;
 const SCROLLBACK_FLUSH_INTERVAL_MS = 5000;
 const SCROLLBACK_VERSION = 3;
@@ -63,56 +66,19 @@ const SCROLLBACK_VERSION = 3;
 // the top of restored history. It is no longer written; it is stripped from
 // old saved entries on read so it doesn't linger after the upgrade.
 const LEGACY_SESSION_MARKER = '--- previous session ---';
+// Pre-P7 builds persisted to localStorage under this key prefix. The keys are
+// drained into the backend file store once (loadScrollbackHistory) and never
+// written again.
+const LEGACY_SCROLLBACK_KEY_PREFIX = 'scrollback:';
 
 // Unmount means "tab closed" (FlexLayout keeps inactive tabs mounted), so
-// cleanup drops the entry — but *deferred*. Vite HMR (dev) also unmounts and
-// remounts the component, and a synchronous removeItem there destroys the
-// history the remount's restore is about to read. A remount restores the
-// entry within milliseconds and cancels the pending removal; a real tab
-// close has no remount, so the entry is dropped after the grace period.
+// cleanup drops the history file — but *deferred*. Vite HMR (dev) also
+// unmounts and remounts the component, and a delete there destroys the
+// history the remount's restore is about to read. A remount restores within
+// milliseconds and cancels the pending removal; a real tab close has no
+// remount, so the file is dropped after the grace period.
 const SCROLLBACK_REMOVE_GRACE_MS = 1500;
-const pendingScrollbackRemovals = new Map(); // scrollback key -> timeout id
-
-const scrollbackKey = (terminalId) => `${SCROLLBACK_KEY_PREFIX}${terminalId}`;
-
-const isQuotaError = (e) =>
-  !!e &&
-  (e.name === 'QuotaExceededError' ||
-    e.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
-    e.code === 22 || // Chromium
-    e.code === 1014); // Firefox
-
-const scrollbackTimestamp = (key) => {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(key));
-    return typeof parsed?.t === 'number' ? parsed.t : 0;
-  } catch {
-    return 0;
-  }
-};
-
-// Remove the single oldest entry other than `keepKey`; returns true if one
-// was removed. Used to reclaim quota space, oldest-first.
-const evictOldestScrollback = (keepKey) => {
-  let oldestKey = null;
-  let oldestTs = Infinity;
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i);
-    if (!key || !key.startsWith(SCROLLBACK_KEY_PREFIX) || key === keepKey) continue;
-    const ts = scrollbackTimestamp(key);
-    if (ts < oldestTs) {
-      oldestTs = ts;
-      oldestKey = key;
-    }
-  }
-  if (!oldestKey) return false;
-  try {
-    localStorage.removeItem(oldestKey);
-  } catch {
-    return false;
-  }
-  return true;
-};
+const pendingScrollbackRemovals = new Map(); // terminalId -> timeout id
 
 // Walk the buffer newest→oldest, keeping the most recent lines up to the cap.
 // `normal` rather than `active`: full-screen apps (vim/less) switch `active`
@@ -173,7 +139,6 @@ const captureScrollbackLines = (terminal) => {
 };
 
 const persistScrollback = (terminalId, terminal) => {
-  const key = scrollbackKey(terminalId);
   let lines;
   try {
     lines = captureScrollbackLines(terminal);
@@ -182,28 +147,116 @@ const persistScrollback = (terminalId, terminal) => {
     return;
   }
   if (!lines || lines.length === 0) {
-    // Fresh or cleared buffer: drop any stale entry rather than keep it.
-    try {
-      localStorage.removeItem(key);
-    } catch (e) {
+    // Fresh or cleared buffer: drop the stored file rather than keep it stale.
+    window.electronAPI.deleteTerminalHistory(terminalId).catch((e) => {
       console.warn('Scrollback remove failed:', e);
-    }
+    });
     return;
   }
-  const payload = JSON.stringify({ t: Date.now(), v: SCROLLBACK_VERSION, lines });
-  // On quota exhaustion, evict other terminals' entries oldest-first and
-  // retry; give up quietly if the store stays full.
-  for (;;) {
-    try {
-      localStorage.setItem(key, payload);
-      return;
-    } catch (e) {
-      if (!isQuotaError(e) || !evictOldestScrollback(key)) {
-        console.warn('Scrollback persist failed:', e);
-        return;
-      }
-    }
+  const payload = { t: Date.now(), v: SCROLLBACK_VERSION, lines };
+  window.electronAPI.saveTerminalHistory(terminalId, payload).then((res) => {
+    if (res?.success === false) console.warn('Scrollback persist failed:', res.error);
+  }).catch((e) => {
+    console.warn('Scrollback persist failed:', e);
+  });
+};
+
+// Parse a stored history envelope — the backend file's payload or a pre-P7
+// localStorage entry — into `{savedAt, lines}`: plain text, oldest→newest,
+// ready to write. Returns null when there is nothing to restore. Handles the
+// current v3 shape plus the retired v1/v2 designs and the historical session
+// marker (see the section comment).
+const parseHistoryEntry = (parsed) => {
+  const savedAt = parsed && typeof parsed.t === 'number' ? parsed.t : 0;
+  // Version 3 (current): plain-text lines, restored verbatim.
+  if (parsed && Array.isArray(parsed.lines) && typeof parsed.lines[0] === 'string') {
+    // Strip the historical marker line from entries saved by older builds.
+    const sourceLines =
+      parsed.lines[0] === LEGACY_SESSION_MARKER ? parsed.lines.slice(1) : parsed.lines;
+    // Defensive trim: entries polluted by an earlier build carry the empty
+    // viewport rows below the cursor; drop them so the restore ends at real
+    // content and the next capture persists a clean entry. An all-blank entry
+    // (nothing but viewport garbage) restores nothing at all.
+    const trimmed = trimTrailingBlankLines(sourceLines);
+    return trimmed.length > 0 ? { savedAt, lines: trimmed } : null;
   }
+  // Version 2 (retired): per-line {t, r} colored runs. Colors are gone, so
+  // downgrade to the plain text of each line; the next flush persists v3.
+  if (parsed && Array.isArray(parsed.lines)) {
+    const texts = parsed.lines
+      .map((l) => (l && typeof l.t === 'string' ? l.t : ''))
+      .filter((t) => t.trim() !== '');
+    if (texts.length > 0) {
+      const trimmed = trimTrailingBlankLines(texts);
+      return trimmed.length > 0 ? { savedAt, lines: trimmed } : null;
+    }
+    return null;
+  }
+  // Legacy version 1: plain text only (raw string or {text}).
+  let text = '';
+  if (typeof parsed === 'string') text = parsed;
+  else if (parsed && typeof parsed.text === 'string') text = parsed.text;
+  if (!text) return null;
+  // Strip the historical marker line from entries saved by older builds.
+  if (text.startsWith(`${LEGACY_SESSION_MARKER}\n`)) {
+    text = text.slice(LEGACY_SESSION_MARKER.length + 1);
+  }
+  const trimmed = trimTrailingBlankLines(text.split('\n'));
+  return trimmed.length > 0 ? { savedAt, lines: trimmed } : null;
+};
+
+// Load one terminal's history from the backend file store. Resolves to
+// `{savedAt, lines}` (restorable) or null (nothing / failure). When the
+// backend has no file, a pre-P7 localStorage entry for this terminal is
+// migrated into it once — read, saved to the backend, and removed, so the
+// old store is drained, not dual-written.
+const loadScrollbackHistory = async (terminalId) => {
+  // Cancel a removal scheduled by a previous unmount (HMR remount): this
+  // remount is restoring the very entry that was queued for deletion.
+  const pending = pendingScrollbackRemovals.get(terminalId);
+  if (pending !== undefined) {
+    clearTimeout(pending);
+    pendingScrollbackRemovals.delete(terminalId);
+  }
+  try {
+    const res = await window.electronAPI.loadTerminalHistory(terminalId);
+    if (res?.success && res.exists && res.payload) {
+      return parseHistoryEntry(res.payload);
+    }
+  } catch (e) {
+    console.warn('Scrollback load failed:', e);
+  }
+  // One-time migration of the pre-P7 localStorage entry (if any).
+  const legacyKey = `${LEGACY_SCROLLBACK_KEY_PREFIX}${terminalId}`;
+  let raw = null;
+  try {
+    raw = localStorage.getItem(legacyKey);
+  } catch {
+    raw = null; // storage unavailable: nothing to migrate
+  }
+  if (raw === null) return null;
+  let parsed = null;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    parsed = null;
+  }
+  try {
+    localStorage.removeItem(legacyKey);
+  } catch (e) {
+    console.warn('Scrollback legacy cleanup failed:', e);
+  }
+  const migrated = parseHistoryEntry(parsed);
+  if (!migrated) return null;
+  // Persist the entry as-is (old envelope shapes parse on every later read);
+  // a failed migration save leaves the localStorage copy already removed —
+  // the entry is lost only if the backend write fails, logged below.
+  try {
+    await window.electronAPI.saveTerminalHistory(terminalId, parsed);
+  } catch (e) {
+    console.warn('Scrollback migration save failed:', e);
+  }
+  return migrated;
 };
 
 // Write the history back as PLAIN TEXT (no escape sequences at all).
@@ -235,70 +288,6 @@ const restorePlainLines = (terminal, lines, terminalId) => {
   if (rows > 1) out += `\x1b[${rows - 1}A`;
   terminal.write(out);
   console.log('Scrollback restored for terminal:', terminalId, 'lines=', lines.length);
-};
-
-const restoreScrollback = (terminal, terminalId) => {
-  const key = scrollbackKey(terminalId);
-  // Cancel a removal scheduled by a previous unmount (HMR remount): this
-  // remount is restoring the very entry that was queued for deletion.
-  const pending = pendingScrollbackRemovals.get(key);
-  if (pending !== undefined) {
-    clearTimeout(pending);
-    pendingScrollbackRemovals.delete(key);
-  }
-  let raw;
-  try {
-    raw = localStorage.getItem(key);
-  } catch {
-    return; // storage unavailable: nothing to restore
-  }
-  if (!raw) return;
-  let parsed = null;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    parsed = null;
-  }
-  // Version 3 (current): plain-text lines, restored verbatim.
-  if (parsed && Array.isArray(parsed.lines) && typeof parsed.lines[0] === 'string') {
-    // Strip the historical marker line from entries saved by older builds.
-    const sourceLines =
-      parsed.lines[0] === LEGACY_SESSION_MARKER ? parsed.lines.slice(1) : parsed.lines;
-    // Defensive trim: entries polluted by an earlier build carry the empty
-    // viewport rows below the cursor; drop them so the restore ends at real
-    // content and the next capture persists a clean entry. An all-blank entry
-    // (nothing but viewport garbage) restores nothing at all.
-    const trimmed = trimTrailingBlankLines(sourceLines);
-    if (trimmed.length > 0) {
-      restorePlainLines(terminal, trimmed, terminalId);
-    }
-    return;
-  }
-  // Version 2 (retired): per-line {t, r} colored runs. Colors are gone, so
-  // downgrade to the plain text of each line; the next flush persists v3.
-  if (parsed && Array.isArray(parsed.lines)) {
-    const texts = parsed.lines
-      .map((l) => (l && typeof l.t === 'string' ? l.t : ''))
-      .filter((t) => t.trim() !== '');
-    if (texts.length > 0) {
-      restorePlainLines(terminal, trimTrailingBlankLines(texts), terminalId);
-    }
-    return;
-  }
-  // Legacy version 1: plain text only.
-  let text = '';
-  if (typeof parsed === 'string') text = parsed;
-  else if (parsed && typeof parsed.text === 'string') text = parsed.text;
-  if (!text) return;
-  // Strip the historical marker line from entries saved by older builds.
-  if (text.startsWith(`${LEGACY_SESSION_MARKER}\n`)) {
-    text = text.slice(LEGACY_SESSION_MARKER.length + 1);
-  }
-  // `\r\n`, not `\n`: xterm's LF moves the cursor down but does not reset it
-  // to column 0, so a bare `\n` would stair-step every line by the length of
-  // the one before it. The shell always sends CRLF, so this matches it.
-  terminal.write(`${text.replace(/\n/g, '\r\n')}\r\n`);
-  console.log('Scrollback restored for terminal:', terminalId);
 };
 
 // The WebGL renderer draws to a canvas without `preserveDrawingBuffer`, so
@@ -672,6 +661,11 @@ const TerminalComponent = ({ terminalId, shellId, initialCwd, onResize, onProces
   useEffect(() => {
     if (!terminalRef.current) return;
 
+    // Set by cleanup: the scrollback load is async (backend IPC) and can
+    // resolve after this effect has torn down, so every async write path
+    // checks it before touching the terminal.
+    let disposed = false;
+
     // Create terminal instance. Appearance comes from settings (D23); the
     // live-apply effect below keeps it in sync when the user changes it.
     const terminal = new Terminal({
@@ -794,14 +788,30 @@ const TerminalComponent = ({ terminalId, shellId, initialCwd, onResize, onProces
     // removes the race between the restore write, the debounced first fit /
     // reflow, and the shell's first output — the source of the "new session
     // rendered above the restored history" bug.
+    // One history load per mount, shared by the restore write below and the
+    // R12 `sinceMs` spawn handshake (attemptSpawn).
+    const historyPromise = loadScrollbackHistory(terminalId);
+
     let restoreWritten = false;
+    let restoreStarted = false;
     let pendingOutput = [];
     const writeRestoreOnce = () => {
-      if (restoreWritten) return;
-      restoreScrollback(terminal, terminalId);
-      restoreWritten = true;
-      for (const out of pendingOutput) terminal.write(out);
-      pendingOutput = [];
+      if (restoreStarted) return;
+      restoreStarted = true;
+      // The load is async; live output stays gated in pendingOutput until it
+      // lands, so the ordering guarantee above is unchanged.
+      const writeRestored = (history) => {
+        if (disposed) return; // unmounted while loading: nothing to write
+        if (history) {
+          restorePlainLines(terminal, history.lines, terminalId);
+        }
+        restoreWritten = true;
+        for (const out of pendingOutput) terminal.write(out);
+        pendingOutput = [];
+      };
+      // The gate must open even if the load misbehaves — a stuck gate would
+      // freeze live output forever.
+      historyPromise.then(writeRestored, () => writeRestored(null));
     };
 
     // xterm pads the buffer with empty rows whenever `rows` INCREASES (the
@@ -899,8 +909,13 @@ const TerminalComponent = ({ terminalId, shellId, initialCwd, onResize, onProces
       // the resolved value is checked too — only transport errors land in
       // `.catch`.
       const attemptSpawn = () => {
-        const sinceMs = scrollbackTimestamp(scrollbackKey(terminalId));
-        return window.electronAPI.createTerminal(terminalId, shellId, sinceMs, initialCwd)
+        return historyPromise
+          .then((history) => {
+            // R12 handshake: unix ms of the last persisted capture, from the
+            // same load the restore write uses (0 = none stored).
+            const sinceMs = history ? history.savedAt : 0;
+            return window.electronAPI.createTerminal(terminalId, shellId, sinceMs, initialCwd);
+          })
           .then((result) => {
             if (result && result.success === false) {
               console.error('Failed to create terminal:', terminalId, result.error);
@@ -938,11 +953,11 @@ const TerminalComponent = ({ terminalId, shellId, initialCwd, onResize, onProces
 
     // Scrollback persistence: flush on a multi-second timer — skipped while
     // the buffer hasn't changed since the last flush (onWriteParsed fires for
-    // every parsed output batch, so idle terminals never touch localStorage)
-    // — plus on pagehide as the final flush, and whenever the page becomes
-    // hidden: the quake window is hidden much of the time and WebView2
-    // throttles timers of hidden pages, so the hide event is the reliable
-    // capture point. Never per keystroke: localStorage is synchronous.
+    // every parsed output batch, so idle terminals never write) — plus on
+    // pagehide as the final flush, and whenever the page becomes hidden: the
+    // quake window is hidden much of the time and WebView2 throttles timers
+    // of hidden pages, so the hide event is the reliable capture point. Never
+    // per keystroke: every flush is a backend IPC round-trip.
     let scrollbackDirty = true; // the restore above just wrote content
     const scrollbackParsedDisposable = terminal.onWriteParsed(() => {
       scrollbackDirty = true;
@@ -961,10 +976,11 @@ const TerminalComponent = ({ terminalId, shellId, initialCwd, onResize, onProces
 
     // Cleanup function
     return () => {
+      disposed = true;
       console.log('Cleaning up terminal:', terminalId);
 
-      // Scrollback persistence teardown: stop flushing and drop the entry
-      // after a grace period (see pendingScrollbackRemovals): a remount
+      // Scrollback persistence teardown: stop flushing and drop the history
+      // file after a grace period (see pendingScrollbackRemovals): a remount
       // within the window — HMR in dev — cancels the removal, a real tab
       // close lets it expire. FlexLayout keeps inactive tabs mounted, so
       // unmount means the tab closed, including the shell-exit path, where
@@ -978,16 +994,17 @@ const TerminalComponent = ({ terminalId, shellId, initialCwd, onResize, onProces
         console.warn('Error disposing scrollback handler:', error);
       }
       try {
-        const key = scrollbackKey(terminalId);
-        clearTimeout(pendingScrollbackRemovals.get(key));
+        clearTimeout(pendingScrollbackRemovals.get(terminalId));
         pendingScrollbackRemovals.set(
-          key,
+          terminalId,
           setTimeout(() => {
-            pendingScrollbackRemovals.delete(key);
+            pendingScrollbackRemovals.delete(terminalId);
             try {
-              localStorage.removeItem(key);
+              window.electronAPI.deleteTerminalHistory(terminalId).catch((error) => {
+                console.warn('Error removing scrollback file:', error);
+              });
             } catch (error) {
-              console.warn('Error removing scrollback entry:', error);
+              console.warn('Error removing scrollback file:', error);
             }
           }, SCROLLBACK_REMOVE_GRACE_MS)
         );

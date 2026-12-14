@@ -1,5 +1,6 @@
 pub mod clipboard;
 pub mod files;
+pub mod history;
 pub mod layout;
 pub mod presets;
 pub mod settings;

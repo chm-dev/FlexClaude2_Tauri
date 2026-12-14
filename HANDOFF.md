@@ -65,6 +65,17 @@ P2, P4–P10 (`PORTING_PLAN.md` §7).
 * Debounced saves lose ≤ ~250 ms on abrupt kill (accepted).
 * `npm run dev` prints Dart Sass deprecation warnings. Cosmetic (roadmap P10).
 
+## Future runs (explicitly deferred by user)
+
+* **flexlayout-react 0.7.15 → 0.11.2 upgrade** — breaking chain (0.9.0
+  functional-component rewrite, 0.10.6 getSelected semantics, 0.11.0 theme CSS
+  vars `--color-*`→`--fl-*`); requires rewriting `src/scss/flex_theme.scss` and
+  migrating to the new component API. Not in the current run.
+* **@xterm/xterm 5.5.0 → 6.0 upgrade** (with addon-fit/search/webgl lockstep
+  minors) — xterm 6 reworks viewport/scrollbar, removes `windowsMode`/
+  `fastScrollModifier`/canvas renderer. Terminal rendering is core; needs a
+  dedicated run. Not in the current run.
+
 ## Open questions
 
 * The plan has not had a start-to-finish consistency read since D22.

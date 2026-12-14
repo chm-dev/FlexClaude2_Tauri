@@ -61,6 +61,19 @@ window.electronAPI = {
   },
   getAvailableShells: () => invoke('get_available_shells'),
 
+  // P7 (plan §7): per-terminal scrollback files under the app config dir
+  // (`commands/history.rs`) — replaced the localStorage store. `payload` is
+  // the renderer's `{t, v, lines}` envelope, stored verbatim (backend stores
+  // opaquely, like `save_layout`). `loadTerminalHistory` resolves to
+  // `{success:true, exists:false}` with **no** `payload` key when nothing is
+  // stored (the `load_layout` convention) and `{..., exists:true, payload}`
+  // otherwise. `deleteTerminalHistory` is idempotent — the tab-close cleanup
+  // calls it unconditionally.
+  saveTerminalHistory: (terminalId, payload) =>
+    invoke('save_terminal_history', { terminalId, payload }),
+  loadTerminalHistory: (terminalId) => invoke('load_terminal_history', { terminalId }),
+  deleteTerminalHistory: (terminalId) => invoke('delete_terminal_history', { terminalId }),
+
   // F11: custom shell profiles (plan §7 F11) — user-defined
   // `{id, name, executable, args}` records under config.json's revived
   // `shells` key. `getCustomShells` returns the raw records (the Settings
