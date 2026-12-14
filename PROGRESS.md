@@ -7,6 +7,134 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-14 — Batch 2 complete: F1, F3–F12, user features, deps, P2/P4–P10
+
+Roadmap finished. One commit each (user policy: commit after every feature).
+Orchestrator spawned one subagent at a time (local GPU/VRAM); subagents did
+not commit except the two polish batches where they self-committed per
+feature to keep the log clean.
+
+**Features**
+
+- **F1 `22042eb`** — per-tab working directory. OSC 7 scanner in
+  `pty/session.rs`; `with_cwd_hook` wraps pwsh/wps startup to emit cwd;
+  `get_terminal_cwd` command; `create_terminal` accepts a `cwd` arg so
+  splits/tabs inherit the source tab's dir.
+- **Context menu `3051c84`** (user request) — terminal right-click menu:
+  Split / Copy / Search / Clear / Close (`TerminalComponent.jsx`). Paste
+  dropped: `navigator.clipboard.readText()` hangs in WebView2; real paste
+  came with F3 via Win32.
+- **F3 `fa9db24`** — shortcuts: `closeTab` (ctrl+w), `tabJump1..9`,
+  `copySelection`, `paste`. New `commands/clipboard.rs` (`read_clipboard_text`
+  Win32 — clipboard read from Rust, not the WebView API). Fixed a
+  `useSettings.jsx` merge bug (tabJump array vs flat `tabJump1..9` keys).
+- **F4 `f0f1790`** — web links: `@xterm/addon-web-links` + `tauri-plugin-opener`
+  (ctrl/meta+click opens default browser); capability
+  `opener:allow-open-url` + `allow-default-urls`.
+- **F5 `6c7b0ec`** — process-exit toast (`src/components/ToastStack.jsx`),
+  surfaces exit code; the old silent console.log path is gone.
+- **Tab naming `edf40b6`** (user request) — terminal tabs named after their
+  shell ("cmd", "cmd 2", "powershell", "powershell 2"…); `SHELL_TAB_NAMES`
+  maps cmd/powershell/"windows powershell"/wsl; id-based counter so renaming
+  can't collide.
+- **F7 `15a8b0b`** — `tauri-plugin-single-instance` 2.5.5: second launch
+  unminimizes + shows + focuses the existing window instead of spawning a
+  second app.
+- **F8 `28b3132`** — command palette (`src/components/CommandPalette.jsx`),
+  ctrl+shift+p, z-index 1300 over all overlays.
+- **F9 `68d316d`** — file-backed editor tabs: `commands/files.rs`
+  (`read_text_file`/`write_text_file`) + `tauri-plugin-dialog` for open/save;
+  `filePath` persisted in tab config; Ctrl+S saves; Monaco language from
+  extension.
+- **Editor UI `30457ce`** (user request) — bottom bar replaced by floating
+  controls bottom-left (language dropdown + minimap toggle); minimap choice
+  persisted as `editorMinimap` setting.
+- **F10 `8062fd2`** — named layout presets: preset map in config.json,
+  `commands/presets.rs`, Settings section, `applyLayoutJson` in App.jsx.
+- **F11 `62f2811`** — custom shell profiles: revived the dead top-level
+  `shells` key (ordered `{id,name,executable,args?}` records; empty list
+  removes the key); `CustomShell` + id assignment/reservation checks in
+  `shells.rs`; Settings "Shells" section (inline rows, no prompt()); picker
+  lists merge profiles after built-ins; missing executables hidden and fall
+  back to default at spawn. Custom shells get **no cwd hook** (cwd unknown →
+  splits/tabs from them start in home).
+- **F12 `5a52cb4`** — quake position/size: `quakeEdge`
+  (top|bottom|left|right, default top) + `quakeHeightPercent` (default 50,
+  clamped 10–100) in settings; `quake.rs` geometry computed from the
+  window's `current_monitor()` (park fully beyond the edge, animate
+  axis-agnostically, resize before parking); per-monitor satisfied via
+  existing bounds persistence — window reappears on its last monitor at that
+  monitor's geometry. 6 geometry unit tests. Live hotkey-toggle check blocked
+  by environment (synthetic `` Alt+` `` does not trigger `RegisterHotKey` in
+  a headless session); show path verified to land at the unit-tested
+  geometry.
+
+**Dependency upgrade pass `4e87bb2`** (user change request): `@tauri-apps/cli`
+2.13.1, `monaco-editor` 0.58.0, Rust `tauri` 2.13.1 / `tauri-build` 2.8.1 +
+lockfile patches (tokio 1.54, indexmap 2.15; chrono/jiff/schemars trees
+dropped, −374 lock lines). Skipped with reasons: **flexlayout-react 0.11.2**
+(breaking chain 0.9/0.10.6/0.11 — component rewrite, theme CSS vars
+re-namespaced; needs `flex_theme.scss` rewrite), **@xterm/xterm 6.0** (viewport/
+scrollbar rework, removed APIs; whole family stays 5.5.0), **react 19**,
+**vite 8** (+plugin-react 6 incompatible). `npm audit`: 7 pre-existing
+advisories (vite dev-server, dompurify via monaco) — only resolvable via the
+skipped majors. Vendored portable-pty + `[patch.crates-io]` untouched.
+
+**Polish**
+
+- **P2 `5ebc9ea`** — `app.log` rotation at 5 MB, keeps `.1`/`.2`, std-only,
+  best-effort rename (single writer guaranteed by F7).
+- **P4 `aaf7c02`** — terminal spawn failure shows an in-tab error overlay
+  with the backend error detail + Retry (re-invokes the same spawn). Live-
+  verified via monkey-patched `{success:false,error}` envelope (real spawn
+  failures unreachable on this machine — `shells::get` falls back to cmd).
+- **P5 `6daa961`** — editor/spreadsheet tab counters parse `node.id`
+  (`editor-<n>`/`spreadsheet-<n>`) instead of names (F9 tabs are named after
+  files → name-parsing could collide).
+- **P6 `c3e266a`** — layout `global` block persisted. Root cause in
+  flexlayout-react 0.7.15: `Model.toJson()` writes only options differing
+  from library defaults, and all app options equal defaults → saved
+  `"global": {}`, which on load resets `defaultJson.global`. Fix:
+  `withGlobalOptions()` merges the app's block back on every save path
+  (dropping the key would crash `Model.fromJson`).
+- **P7 `61a58be`** — scrollback moved from localStorage to
+  `%APPDATA%\com.example.flexclaude-terminal\terminal-history\<terminalId>.json`
+  (id-sanitized, atomic temp+rename, 1 MiB cap, renderer envelope stored
+  opaquely; `save/load/delete_terminal_history` commands). localStorage path
+  removed entirely; legacy entries drained once on first read; tab-close
+  deletes the file after a 1.5 s grace (restore happens on app restart with
+  the tab still in the layout). "History restored" watermark skipped (toast
+  infra is exit-specific). Also killed the pre-existing config-test flake:
+  test-only `wait_for_file` poll at 4 sites (no production change).
+- **P8 `082fb10`** — dead code: `src/App.css` deleted (zero imports; app is
+  SCSS), unused `DEFAULT_THEME_ID` export removed.
+- **P9 `2f2049a`** — vitest 2.1.9 (`vitest.config.js`, `npm run test`),
+  46 tests: scrollback capture/parse/trim (extracted to
+  `src/platform/scrollback.js`), settings merge + tabJump normalization
+  (extracted to `src/platform/settings.js`), `parseBinding`/`matchesBinding`/
+  `eventToBinding`/`bindingToLabel`/conflicts + a guard that
+  `SHORTCUT_ACTIONS` ids == `DEFAULT_SETTINGS.shortcuts` keys. Node env, no
+  jsdom, ~0.4 s.
+- **P10 `4d4ba91`** — zero Dart Sass warnings: `@use` migration in
+  `colors.module.scss` (`sass:color.scale` for `scale_color`), own imports in
+  `app.scss`/`flex_theme.scss`/`style.scss`, Vite `api:'modern'` +
+  `silenceDeprecations:['import']`. CSS output byte-identical except the inert
+  `:export{}` block position. The one kept `@import` (flexlayout base
+  stylesheet) is intentional — `@use` would break theme mixin scoping.
+  **WSL verified end-to-end** (was never run under this code): drag wsl shell
+  button → tab, `write_terminal` ran `uname -sr` in distro bash → proof file
+  `Linux 5.10.16.3-microsoft-standard-WSL2`. Pilot `drag` needs >5 px
+  movement and FlexLayout only honors `onExternalDrag` on dragenter.
+- **Top-bar title `a40e086`** (user request) — "FlexClaude2" text removed
+  from the top bar (+ dead `.top-bar-title` style).
+
+**Test state**: `cargo test` 66/66; `npm run test` 46/46; `npm run
+build:react` clean. Working tree clean at `a40e086`.
+
+Deferred to a future run (user decision, recorded in HANDOFF): flexlayout-react
+0.11.2 upgrade, @xterm/xterm 6.0 upgrade. Pre-release gates still parked by
+user: M5 packaging/updater, M4 perf battery, M3 B1/B2/B6.
+
 ## 2026-12-14 — Batch 1 implemented: F2, P1, P3, F6 (one commit each)
 
 Roadmap batch 1 delivered in order; user policy this session: commit after
