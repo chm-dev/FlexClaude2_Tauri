@@ -90,8 +90,6 @@ const presets = [
 
 export const TERMINAL_THEMES = presets;
 
-export const DEFAULT_THEME_ID = 'default';
-
 /** The preset for `id`, or the default when the id is unknown. */
 export function getTheme(id) {
   return presets.find((p) => p.id === id) ?? presets[0];
