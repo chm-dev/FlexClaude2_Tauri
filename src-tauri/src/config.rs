@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Map, Value};
 
 use crate::settings::Settings;
+use crate::shells::CustomShell;
 
 /// Coalesce to at most one write per interval (plan §2.5, M2 criterion 7).
 ///
@@ -39,6 +40,11 @@ const SETTINGS_KEY: &str = "settings";
 /// object. Stored in the same document as `layout`/`bounds`/`settings` —
 /// presets are small, and the debounced atomic writer covers them for free.
 const PRESETS_KEY: &str = "presets";
+/// F11 (plan §7): user-defined shell profiles — the Electron app's never-written
+/// `shells` key (plan §1.6/C9), revived as an ordered array of
+/// `{id, name, executable, args}` records. A value in the old Electron shape
+/// (`{available: {...}}`) fails to parse and degrades to "no profiles".
+const SHELLS_KEY: &str = "shells";
 const MIGRATION_MARKER: &str = "migratedFrom";
 /// The Electron app's own config directory (`%APPDATA%\flexclaude-terminal`).
 const ELECTRON_DIR: &str = "flexclaude-terminal";
@@ -220,6 +226,33 @@ impl Config {
             let mut doc = self.inner.doc.lock().unwrap();
             if let Ok(value) = serde_json::to_value(settings) {
                 doc.insert(SETTINGS_KEY.to_owned(), value);
+            }
+        }
+        self.mark_dirty();
+    }
+
+    /// F11: the stored user shell profiles, in order. A missing, corrupt, or
+    /// old-Electron-shaped `shells` value degrades to an empty list rather
+    /// than breaking startup (same posture as `get_settings`).
+    pub fn get_custom_shells(&self) -> Vec<CustomShell> {
+        self.inner
+            .doc
+            .lock()
+            .unwrap()
+            .get(SHELLS_KEY)
+            .and_then(|v| serde_json::from_value::<Vec<CustomShell>>(v.clone()).ok())
+            .unwrap_or_default()
+    }
+
+    /// F11: replace the whole profile list. An empty list removes the key, so
+    /// a config the user never touched keeps reading as `shells: ABSENT`.
+    pub fn set_custom_shells(&self, shells: &[CustomShell]) {
+        {
+            let mut doc = self.inner.doc.lock().unwrap();
+            if shells.is_empty() {
+                doc.remove(SHELLS_KEY);
+            } else if let Ok(value) = serde_json::to_value(shells) {
+                doc.insert(SHELLS_KEY.to_owned(), value);
             }
         }
         self.mark_dirty();
@@ -754,6 +787,54 @@ mod tests {
         .unwrap();
         let config = Config::load(&dir);
         assert_eq!(config.get_layout(), Some(recovered["layout"].clone()));
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    /// F11: custom shell profiles round-trip through the `shells` key; an
+    /// empty list removes the key; an old-Electron-shaped value degrades to
+    /// an empty list instead of breaking startup.
+    #[test]
+    fn custom_shells_round_trip_and_degrade() {
+        let dir = std::env::temp_dir().join(format!("fct-shells-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        // Marker present so the Electron migration stays out of the way, and
+        // the old Electron shape pre-seeded: it must not poison the load.
+        let path = dir.join(FILE_NAME);
+        fs::write(
+            &path,
+            serde_json::to_vec_pretty(&serde_json::json!({
+                MIGRATION_MARKER: ELECTRON_DIR,
+                SHELLS_KEY: { "available": { "cmd": { "name": "old" } } }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let config = Config::load(&dir);
+        assert!(config.get_custom_shells().is_empty());
+
+        // Round trip.
+        let profiles = vec![CustomShell {
+            id: "custom-1".to_owned(),
+            name: "Git Bash".to_owned(),
+            executable: "bash.exe".to_owned(),
+            args: vec!["--login".to_owned()],
+        }];
+        config.set_custom_shells(&profiles);
+        assert_eq!(config.get_custom_shells(), profiles);
+
+        // Empty list removes the key.
+        config.set_custom_shells(&[]);
+        assert!(config.get_custom_shells().is_empty());
+        assert!(config
+            .inner
+            .doc
+            .lock()
+            .unwrap()
+            .get(SHELLS_KEY)
+            .is_none());
 
         fs::remove_dir_all(&dir).ok();
     }

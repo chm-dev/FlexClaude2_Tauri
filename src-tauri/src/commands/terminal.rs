@@ -73,7 +73,9 @@ pub fn create_terminal(
         }
     }
 
-    let Some(shell) = shells::get(shell_id.as_deref()) else {
+    // F11: custom profiles resolve alongside the built-ins; a missing
+    // executable falls through to the default shell, as before.
+    let Some(shell) = shells::get(shell_id.as_deref(), &state.config.get_custom_shells()) else {
         state.terminals.close(&terminal_id);
         return err("No valid shell configuration found");
     };

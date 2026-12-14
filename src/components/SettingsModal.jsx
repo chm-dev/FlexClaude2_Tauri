@@ -251,6 +251,138 @@ function LayoutPresetsSection({ onSavePreset, onApplyPreset }) {
 }
 
 /**
+ * F11: custom shell profiles (plan §7 F11). Inline add/edit/remove of
+ * `{name, executable, args}` rows — no `prompt()` — saved as a whole list
+ * through `saveShells`; the backend validates, assigns missing ids and echoes
+ * the normalised records back. Custom shells appear alongside the built-ins
+ * in every shell picker; built-ins themselves are not editable here. Note:
+ * custom shells get no cwd-tracking hook, so splits from them start in home.
+ */
+function CustomShellsSection() {
+  const [profiles, setProfiles] = useState(null); // null = not loaded yet
+  const [error, setError] = useState(null);
+  const [saving, setSaving] = useState(false);
+
+  const refresh = () => {
+    window.electronAPI?.getCustomShells?.().then((result) => {
+      setProfiles(result?.success ? (result.shells ?? []) : []);
+    });
+  };
+
+  // Fresh list on every mount (the modal mounts on open, like the shell list).
+  useEffect(() => {
+    refresh();
+  }, []);
+
+  const update = (index, patch) => {
+    setProfiles((rows) =>
+      rows.map((row, i) => (i === index ? { ...row, ...patch } : row)),
+    );
+  };
+
+  const save = async () => {
+    setError(null);
+    // Drop rows the user never filled in; args are one space-separated
+    // string in the field, a list on the wire.
+    const payload = profiles
+      .map((row) => ({
+        id: row.id ?? '',
+        name: row.name,
+        executable: row.executable,
+        args: String(row.args ?? '')
+          .split(/\s+/)
+          .filter(Boolean),
+      }))
+      .filter(
+        (row) =>
+          row.name.trim() !== '' ||
+          row.executable.trim() !== '' ||
+          row.args.length > 0,
+      );
+    setSaving(true);
+    const result = await window.electronAPI?.saveShells?.(payload);
+    setSaving(false);
+    if (!result?.success) {
+      setError(result?.error ?? 'Could not save shell profiles');
+      return;
+    }
+    refresh();
+    // The TopBar and the default-shell dropdown reload on this event.
+    window.dispatchEvent(new Event('shells-changed'));
+  };
+
+  return (
+    <section className="settings-section">
+      <h3>Shells</h3>
+      <div className="settings-note">
+        Custom shells appear next to the built-ins in the shell pickers. They
+        do not report their working directory, so new tabs split from them
+        start in your home folder.
+      </div>
+      {profiles === null && (
+        <div className="settings-row">
+          <span className="settings-label">Loading…</span>
+        </div>
+      )}
+      {profiles !== null &&
+        profiles.map((profile, index) => (
+          <div
+            className="settings-row shell-profile-row"
+            key={profile.id || `new-${index}`}
+          >
+            <input
+              className="settings-input"
+              type="text"
+              spellCheck={false}
+              placeholder="Name"
+              aria-label="Shell name"
+              value={profile.name}
+              onChange={(e) => update(index, { name: e.target.value })}
+            />
+            <input
+              className="settings-input"
+              type="text"
+              spellCheck={false}
+              placeholder="Executable (e.g. C:\\Program Files\\Git\\bin\\bash.exe)"
+              aria-label="Shell executable"
+              value={profile.executable}
+              onChange={(e) => update(index, { executable: e.target.value })}
+            />
+            <input
+              className="settings-input"
+              type="text"
+              spellCheck={false}
+              placeholder="Args (space-separated)"
+              aria-label="Shell arguments"
+              value={Array.isArray(profile.args) ? profile.args.join(' ') : profile.args}
+              onChange={(e) => update(index, { args: e.target.value })}
+            />
+            <button
+              type="button"
+              className="preset-btn"
+              aria-label="Remove shell profile"
+              onClick={() =>
+                setProfiles((rows) => rows.filter((_, i) => i !== index))
+              }
+            >
+              Remove
+            </button>
+          </div>
+        ))}
+      {error && <div className="settings-note settings-note--error">{error}</div>}
+      <div className="settings-row">
+        <button type="button" className="preset-btn" onClick={() => setProfiles((rows) => [...rows, { id: '', name: '', executable: '', args: '' }])}>
+          Add shell
+        </button>
+        <button type="button" className="preset-btn" disabled={saving} onClick={save}>
+          Save
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/**
  * The preferences surface (plan §7 backlog, D23). Every control commits
  * immediately through `applyPatch` (theme select, checkbox, steppers) or on
  * blur/Enter (font family), so there is no Save button. The quake shortcut
@@ -271,6 +403,19 @@ export default function SettingsModal({ open, onClose, onSavePreset, onApplyPres
     });
     modalRef.current?.focus();
     return undefined;
+  }, [open]);
+
+  // F11: the Shells editor dispatches this after saving profiles — reload the
+  // default-shell dropdown so new/removed profiles show up without a reopen.
+  useEffect(() => {
+    if (!open) return undefined;
+    const handler = () => {
+      window.electronAPI?.getAvailableShells?.().then((result) => {
+        if (result?.success) setShells(result.shells ?? []);
+      });
+    };
+    window.addEventListener('shells-changed', handler);
+    return () => window.removeEventListener('shells-changed', handler);
   }, [open]);
 
   // Escape closes — but only when no capture field is listening (its own
@@ -426,6 +571,8 @@ export default function SettingsModal({ open, onClose, onSavePreset, onApplyPres
               </select>
             </div>
           </section>
+
+          <CustomShellsSection />
 
           <LayoutPresetsSection
             onSavePreset={onSavePreset}

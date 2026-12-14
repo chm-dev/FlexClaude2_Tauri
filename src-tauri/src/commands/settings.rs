@@ -37,10 +37,13 @@ pub fn save_settings(state: State<'_, AppState>, patch: Value) -> Value {
         return err(e);
     }
 
-    // The shell id must exist among the detected shells, otherwise every new
-    // terminal would silently fall back to `cmd`.
+    // The shell id must exist among the detected shells or the custom
+    // profiles (F11), otherwise every new terminal would silently fall back
+    // to `cmd`.
     if let Some(shell) = settings.default_shell.as_deref() {
-        if !crate::shells::available().iter().any(|s| s.id == shell) {
+        let known = crate::shells::available().iter().any(|s| s.id == shell)
+            || state.config.get_custom_shells().iter().any(|s| s.id == shell);
+        if !known {
             return err(format!("unknown shell '{shell}'"));
         }
     }

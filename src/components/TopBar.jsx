@@ -20,6 +20,10 @@ const TopBar = ({ onAddTerminal, onAddEditor, onAddSpreadsheet, onAddSplitTermin
       }
     };
     loadShells();
+    // F11: the Settings "Shells" editor dispatches this after saving profiles,
+    // so new/removed custom shells show up without an app restart.
+    window.addEventListener('shells-changed', loadShells);
+    return () => window.removeEventListener('shells-changed', loadShells);
   }, []);
 
   const componentTypes = [

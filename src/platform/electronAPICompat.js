@@ -61,6 +61,16 @@ window.electronAPI = {
   },
   getAvailableShells: () => invoke('get_available_shells'),
 
+  // F11: custom shell profiles (plan §7 F11) — user-defined
+  // `{id, name, executable, args}` records under config.json's revived
+  // `shells` key. `getCustomShells` returns the raw records (the Settings
+  // editor edits those; built-ins are never included); `saveShells` replaces
+  // the whole list and resolves to the normalised records (missing ids are
+  // assigned backend-side). `get_available_shells` above already lists the
+  // profiles alongside the built-ins for the pickers.
+  getCustomShells: () => invoke('get_custom_shells'),
+  saveShells: (shells) => invoke('save_shells', { shells }),
+
   // F9: file-backed editor tabs (plan §7 F9). Plain path args, the usual
   // `{success,...}` envelope (commands/files.rs). `readTextFile` returns
   // `content` (UTF-8 only — binary files fail); `writeTextFile` creates

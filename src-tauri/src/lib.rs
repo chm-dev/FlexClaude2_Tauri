@@ -317,6 +317,8 @@ pub fn run() {
             commands::files::read_text_file,
             commands::files::write_text_file,
             commands::shells::get_available_shells,
+            commands::shells::get_custom_shells,
+            commands::shells::save_shells,
             commands::layout::save_layout,
             commands::layout::load_layout,
             commands::presets::list_presets,
