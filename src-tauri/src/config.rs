@@ -35,6 +35,10 @@ const LAYOUT_KEY: &str = "layout";
 /// Application preferences (plan §7 backlog): theme, font, default shell,
 /// shortcut bindings — `settings.rs`.
 const SETTINGS_KEY: &str = "settings";
+/// Named layout snapshots (plan §7 F10): a map of preset name → layout JSON
+/// object. Stored in the same document as `layout`/`bounds`/`settings` —
+/// presets are small, and the debounced atomic writer covers them for free.
+const PRESETS_KEY: &str = "presets";
 const MIGRATION_MARKER: &str = "migratedFrom";
 /// The Electron app's own config directory (`%APPDATA%\flexclaude-terminal`).
 const ELECTRON_DIR: &str = "flexclaude-terminal";
@@ -149,6 +153,53 @@ impl Config {
             doc.insert(LAYOUT_KEY.to_owned(), layout);
         }
         self.mark_dirty();
+    }
+
+    /// The named layout presets (plan §7 F10): a map of preset name → layout
+    /// JSON object. A missing or non-object value degrades to an empty map.
+    pub fn get_presets(&self) -> Map<String, Value> {
+        self.inner
+            .doc
+            .lock()
+            .unwrap()
+            .get(PRESETS_KEY)
+            .and_then(|v| v.as_object().cloned())
+            .unwrap_or_default()
+    }
+
+    /// Store one preset under `name`, replacing any preset of the same name
+    /// (map semantics — a duplicate save overwrites; the F10 decision).
+    pub fn set_preset(&self, name: &str, layout: Value) {
+        {
+            let mut doc = self.inner.doc.lock().unwrap();
+            let entry = doc
+                .entry(PRESETS_KEY.to_owned())
+                .or_insert_with(|| Value::Object(Map::new()));
+            if !entry.is_object() {
+                *entry = Value::Object(Map::new());
+            }
+            entry
+                .as_object_mut()
+                .expect("presets entry just normalised to an object")
+                .insert(name.to_owned(), layout);
+        }
+        self.mark_dirty();
+    }
+
+    /// Remove one preset. Returns whether a preset was removed; marking dirty
+    /// only on an actual change keeps the writer from waking for no-ops.
+    pub fn delete_preset(&self, name: &str) -> bool {
+        let removed = {
+            let mut doc = self.inner.doc.lock().unwrap();
+            doc.get_mut(PRESETS_KEY)
+                .and_then(|v| v.as_object_mut())
+                .map(|presets| presets.remove(name).is_some())
+                .unwrap_or(false)
+        };
+        if removed {
+            self.mark_dirty();
+        }
+        removed
     }
 
     /// The application preferences, with defaults for anything missing (plan
@@ -529,6 +580,48 @@ mod tests {
 
         // The key name on the wire is the Electron one.
         assert!(doc["bounds"].get("scaleFactor").is_some());
+    }
+
+    /// Presets (F10) live under their own key of the same opaque document:
+    /// they round-trip verbatim, a duplicate name overwrites (the F10
+    /// decision), delete is idempotent, and `layout`/`bounds` are untouched.
+    #[test]
+    fn presets_round_trip_and_overwrite_on_duplicate_name() {
+        let dir = std::env::temp_dir().join(format!("fct-presets-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let config = Config::load(&dir);
+        assert!(config.get_presets().is_empty());
+
+        let first = serde_json::json!({ "global": {}, "marker": "first" });
+        config.set_preset("work", first.clone());
+        assert_eq!(config.get_presets()["work"], first);
+
+        // Duplicate name: overwrite, not append or reject.
+        let second = serde_json::json!({ "global": {}, "marker": "second" });
+        config.set_preset("work", second.clone());
+        assert_eq!(config.get_presets().len(), 1);
+        assert_eq!(config.get_presets()["work"], second);
+
+        // Other keys survive; delete removes exactly one name.
+        config.set_layout(serde_json::json!({ "global": {} }));
+        config.set_preset("home", serde_json::json!({ "global": {} }));
+        assert!(config.delete_preset("work"));
+        assert!(!config.delete_preset("work"), "second delete is a no-op");
+        assert_eq!(config.get_presets().len(), 1);
+        assert_eq!(config.get_layout(), Some(serde_json::json!({ "global": {} })));
+
+        // The debounced writer plus flush lands it on disk under `presets`,
+        // and a fresh load (app restart) sees the same map.
+        config.flush();
+        let bytes = fs::read(dir.join(FILE_NAME)).unwrap();
+        let doc: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(doc[PRESETS_KEY]["home"], serde_json::json!({ "global": {} }));
+        let reopened = Config::load(&dir);
+        assert_eq!(reopened.get_presets().len(), 1);
+
+        fs::remove_dir_all(&dir).ok();
     }
 
     /// Settings live under their own key of the same opaque document

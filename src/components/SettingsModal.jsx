@@ -148,13 +148,116 @@ function FontSizeInput({ value, min, max, onCommit, ...rest }) {
 }
 
 /**
+ * F10: named layout presets. Lists saved presets (name → layout JSON) with
+ * Apply/Delete, plus an inline "save current layout as…" field — no
+ * `prompt()`, which is unreliable in WebView2. Saving a name that already
+ * exists overwrites it (documented decision); applying swaps the layout and
+ * closes the modal so the result is visible.
+ */
+function LayoutPresetsSection({ onSavePreset, onApplyPreset }) {
+  const [presets, setPresets] = useState(null); // null = not loaded yet
+  const [name, setName] = useState('');
+  const [error, setError] = useState(null);
+
+  const refresh = () => {
+    window.electronAPI?.listPresets?.().then((result) => {
+      setPresets(result?.success ? (result.presets ?? {}) : {});
+    });
+  };
+
+  // Fresh list on every mount (the modal mounts on open, like the shell list).
+  useEffect(() => {
+    refresh();
+  }, []);
+
+  const save = async () => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    setError(null);
+    const result = await onSavePreset?.(trimmed);
+    if (result && !result.ok) {
+      setError(result.error);
+      return;
+    }
+    setName('');
+    refresh();
+  };
+
+  const remove = async (presetName) => {
+    await window.electronAPI?.deletePreset?.(presetName);
+    refresh();
+  };
+
+  const entries = presets === null ? [] : Object.entries(presets);
+
+  return (
+    <section className="settings-section">
+      <h3>Layout presets</h3>
+      {presets === null && (
+        <div className="settings-row">
+          <span className="settings-label">Loading…</span>
+        </div>
+      )}
+      {presets !== null && entries.length === 0 && (
+        <div className="settings-row">
+          <span className="settings-label">No presets saved yet.</span>
+        </div>
+      )}
+      {entries.map(([presetName, layoutJson]) => (
+        <div className="settings-row" key={presetName}>
+          <span className="settings-label">{presetName}</span>
+          <span className="preset-actions">
+            <button
+              type="button"
+              className="preset-btn"
+              onClick={() => onApplyPreset?.(layoutJson)}
+            >
+              Apply
+            </button>
+            <button
+              type="button"
+              className="preset-btn"
+              onClick={() => remove(presetName)}
+            >
+              Delete
+            </button>
+          </span>
+        </div>
+      ))}
+      <div className="settings-row">
+        <input
+          className="settings-input"
+          type="text"
+          spellCheck={false}
+          placeholder="Save current layout as…"
+          aria-label="New preset name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') save();
+          }}
+        />
+        <button type="button" className="preset-btn" onClick={save}>
+          Save
+        </button>
+      </div>
+      <div className="settings-note">
+        Saving an existing name replaces that preset. Applying one closes open
+        terminals.
+      </div>
+      {error && <div className="settings-note settings-note--error">{error}</div>}
+    </section>
+  );
+}
+
+/**
  * The preferences surface (plan §7 backlog, D23). Every control commits
  * immediately through `applyPatch` (theme select, checkbox, steppers) or on
  * blur/Enter (font family), so there is no Save button. The quake shortcut
  * goes through `applyQuakeShortcut`, which re-registers the global hotkey in
  * Rust first and only persists on success.
  */
-export default function SettingsModal({ open, onClose }) {
+export default function SettingsModal({ open, onClose, onSavePreset, onApplyPreset }) {
   const { settings, applyPatch, applyQuakeShortcut } = useSettings();
   const [shells, setShells] = useState([]);
   const modalRef = useRef(null);
@@ -323,6 +426,14 @@ export default function SettingsModal({ open, onClose }) {
               </select>
             </div>
           </section>
+
+          <LayoutPresetsSection
+            onSavePreset={onSavePreset}
+            onApplyPreset={(layoutJson) => {
+              onApplyPreset?.(layoutJson);
+              onClose();
+            }}
+          />
 
           <section className="settings-section">
             <h3>Shortcuts</h3>

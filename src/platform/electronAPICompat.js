@@ -83,6 +83,14 @@ window.electronAPI = {
   saveLayout: (layoutJson) => invoke('save_layout', { layoutJson }),
   loadLayout: () => invoke('load_layout'),
 
+  // Named layout presets (plan §7 F10). `presets` is a map of name → layout
+  // object; `savePreset` overwrites a same-named preset (documented
+  // decision). Applying is renderer-side: App.jsx feeds the preset's layout
+  // through the same path as the startup `loadLayout`.
+  listPresets: () => invoke('list_presets'),
+  savePreset: (name, layoutJson) => invoke('save_preset', { name, layoutJson }),
+  deletePreset: (name) => invoke('delete_preset', { name }),
+
   // Application preferences (plan §7 backlog, D23). All three resolve to
   // `{success:true, settings}` / `{success:true, shortcut}` or
   // `{success:false, error}` and never reject. `saveSettings` takes a partial

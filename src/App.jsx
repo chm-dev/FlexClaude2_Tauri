@@ -129,6 +129,79 @@ const App = () => {
     enabled: !settingsOpen && !paletteOpen,
   });
 
+  // Applies a saved layout JSON object: extracts per-tab editor/spreadsheet
+  // state, resets the per-component counters from the tab ids, and swaps in
+  // the new FlexLayout model. Shared by the startup load and F10 preset
+  // apply. Terminals in the previous model unmount with it — their PTYs
+  // close (expected behaviour for a layout swap).
+  const applyLayoutJson = useCallback((loadedModelJson) => {
+    const newEditorStates = {};
+    const newSpreadsheetStates = {};
+    let maxTerm = 0;
+    let maxEdit = 0;
+    let maxSpreadsheet = 0;
+
+    // Recursive function to traverse the layout JSON
+    const processNodeConfig = (node) => {
+      if (node.type === 'tab') { // In JSON, it's 'type', not getNodeType()
+        if (node.component === 'editor') {
+          const editorId = node.id;
+          // Ensure config exists and has the properties before trying to access them
+          if (node.config && (node.config.editorContent !== undefined || node.config.editorLanguage !== undefined)) {
+            newEditorStates[editorId] = {
+              content: node.config.editorContent || '', // Default to empty string if undefined
+              language: node.config.editorLanguage || 'javascript' // Default language
+            };
+          }
+          // Extract number from name for counter
+          const nameParts = node.name.split(' ');
+          const num = parseInt(nameParts[nameParts.length - 1]);
+          if (!isNaN(num) && num > maxEdit) maxEdit = num;
+
+        } else if (node.component === 'terminal') {
+          // Terminal tab names are shell-based ("cmd", "cmd 2",
+          // "windows powershell"), so the load-time counter must come
+          // from the tab id (`terminal-<n>`), not parseInt on the
+          // name (P5 guard — ids, not names, stay numeric).
+          const num = parseInt(node.id?.split('-').pop());
+          if (!isNaN(num) && num > maxTerm) maxTerm = num;
+        } else if (node.component === 'spreadsheet') {
+          const spreadsheetId = node.id;
+          if (node.config && node.config.spreadsheetData !== undefined) {
+            newSpreadsheetStates[spreadsheetId] = {
+              data: normalizeSpreadsheetData(node.config.spreadsheetData)
+            };
+          }
+
+          const nameParts = node.name.split(' ');
+          const num = parseInt(nameParts[nameParts.length - 1]);
+          if (!isNaN(num) && num > maxSpreadsheet) maxSpreadsheet = num;
+        }
+      }
+      if (node.children) {
+        node.children.forEach(processNodeConfig);
+      }
+    };
+
+    // Start processing from the main layout children or root
+    if (loadedModelJson.layout && loadedModelJson.layout.children) {
+      loadedModelJson.layout.children.forEach(processNodeConfig);
+    } else if (loadedModelJson.layout) { // Handle cases where layout might be a single tabset/tab
+        processNodeConfig(loadedModelJson.layout)
+    }
+
+
+    setEditorStates(newEditorStates);
+    editorStatesRef.current = newEditorStates;
+    setSpreadsheetStates(newSpreadsheetStates);
+    spreadsheetStatesRef.current = newSpreadsheetStates;
+    setModel(Model.fromJson(loadedModelJson)); // Create the model instance for FlexLayout
+
+    setTerminalCounter(maxTerm || 1); // Fallback to 1 if no tabs found or numbers are weird
+    setEditorCounter(maxEdit || 1);
+    setSpreadsheetCounter(maxSpreadsheet || 1);   // Fallback to 1
+  }, []);
+
   useEffect(() => {
     const loadLayout = async () => {
       if (window.electronAPI && window.electronAPI.loadLayout) {
@@ -136,73 +209,7 @@ const App = () => {
           const result = await window.electronAPI.loadLayout();
           if (result.success && result.layoutJson) {
             console.log('Loaded layout from store:', result.layoutJson);
-            const loadedModelJson = result.layoutJson; // Work with the raw JSON
-
-            const newEditorStates = {};
-            const newSpreadsheetStates = {};
-            let maxTerm = 0;
-            let maxEdit = 0;
-            let maxSpreadsheet = 0;
-
-            // Recursive function to traverse the layout JSON
-            const processNodeConfig = (node) => {
-              if (node.type === 'tab') { // In JSON, it's 'type', not getNodeType()
-                if (node.component === 'editor') {
-                  const editorId = node.id;
-                  // Ensure config exists and has the properties before trying to access them
-                  if (node.config && (node.config.editorContent !== undefined || node.config.editorLanguage !== undefined)) {
-                    newEditorStates[editorId] = {
-                      content: node.config.editorContent || '', // Default to empty string if undefined
-                      language: node.config.editorLanguage || 'javascript' // Default language
-                    };
-                  }
-                  // Extract number from name for counter
-                  const nameParts = node.name.split(' ');
-                  const num = parseInt(nameParts[nameParts.length - 1]);
-                  if (!isNaN(num) && num > maxEdit) maxEdit = num;
-
-                } else if (node.component === 'terminal') {
-                  // Terminal tab names are shell-based ("cmd", "cmd 2",
-                  // "windows powershell"), so the load-time counter must come
-                  // from the tab id (`terminal-<n>`), not parseInt on the
-                  // name (P5 guard — ids, not names, stay numeric).
-                  const num = parseInt(node.id?.split('-').pop());
-                  if (!isNaN(num) && num > maxTerm) maxTerm = num;
-                } else if (node.component === 'spreadsheet') {
-                  const spreadsheetId = node.id;
-                  if (node.config && node.config.spreadsheetData !== undefined) {
-                    newSpreadsheetStates[spreadsheetId] = {
-                      data: normalizeSpreadsheetData(node.config.spreadsheetData)
-                    };
-                  }
-
-                  const nameParts = node.name.split(' ');
-                  const num = parseInt(nameParts[nameParts.length - 1]);
-                  if (!isNaN(num) && num > maxSpreadsheet) maxSpreadsheet = num;
-                }
-              }
-              if (node.children) {
-                node.children.forEach(processNodeConfig);
-              }
-            };
-
-            // Start processing from the main layout children or root
-            if (loadedModelJson.layout && loadedModelJson.layout.children) {
-              loadedModelJson.layout.children.forEach(processNodeConfig);
-            } else if (loadedModelJson.layout) { // Handle cases where layout might be a single tabset/tab
-                processNodeConfig(loadedModelJson.layout)
-            }
-
-
-            setEditorStates(newEditorStates);
-            editorStatesRef.current = newEditorStates;
-            setSpreadsheetStates(newSpreadsheetStates);
-            spreadsheetStatesRef.current = newSpreadsheetStates;
-            setModel(Model.fromJson(loadedModelJson)); // Create the model instance for FlexLayout
-
-            setTerminalCounter(maxTerm || 1); // Fallback to 1 if no tabs found or numbers are weird
-            setEditorCounter(maxEdit || 1);
-            setSpreadsheetCounter(maxSpreadsheet || 1);   // Fallback to 1
+            applyLayoutJson(result.layoutJson);
             return;
           } else if (result.error) {
             console.error('Failed to load layout:', result.error);
@@ -771,6 +778,26 @@ const App = () => {
     }
   }, [model, buildLayoutJson]);
 
+  // F10: layout presets. Save snapshots the current layout (the same JSON
+  // the debounced autosave writes); apply swaps the FlexLayout model through
+  // the startup load path and persists the applied layout, so the next
+  // launch restores it even without a further structural change (a pure
+  // `setModel` swap does not trigger `onModelChange`). Duplicate preset
+  // names overwrite (map semantics, documented). Terminals in the old
+  // layout close with the swap — expected.
+  const handleSavePreset = useCallback(async (name) => {
+    if (!model || !window.electronAPI?.savePreset) {
+      return { ok: false, error: 'No layout available' };
+    }
+    const res = await window.electronAPI.savePreset(name, buildLayoutJson(model));
+    return res?.success ? { ok: true } : { ok: false, error: res?.error ?? 'Save failed' };
+  }, [model, buildLayoutJson]);
+
+  const handleApplyPreset = useCallback((layoutJson) => {
+    applyLayoutJson(layoutJson);
+    window.electronAPI?.saveLayout?.(layoutJson);
+  }, [applyLayoutJson]);
+
   // Keep the latest `saveNow` reachable from the stable timer/pagehide
   // callbacks without re-subscribing them on every model change.
   useEffect(() => {
@@ -900,7 +927,12 @@ const App = () => {
       </div>
       {settingsOpen && (
         <Suspense fallback={null}>
-          <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+          <SettingsModal
+            open={settingsOpen}
+            onClose={() => setSettingsOpen(false)}
+            onSavePreset={handleSavePreset}
+            onApplyPreset={handleApplyPreset}
+          />
         </Suspense>
       )}
       {/* F8: always mounted (renders null while closed) so the chunk is

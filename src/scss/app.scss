@@ -857,6 +857,37 @@
     }
   }
 
+  // F10 layout presets (SettingsModal.jsx).
+  .preset-actions {
+    display: flex;
+    gap    : 4px;
+  }
+
+  .preset-btn {
+    background   : var(--bg-primary);
+    color        : var(--text-primary);
+    border       : 1px solid var(--border-color);
+    border-radius: 3px;
+    padding      : 4px 10px;
+    font-size    : 12px;
+    cursor       : pointer;
+    white-space  : nowrap;
+
+    &:hover {
+      background: var(--hover-bg);
+    }
+  }
+
+  .settings-note {
+    padding    : 2px 0 4px;
+    font-size  : 11px;
+    color      : var(--text-secondary);
+
+    &--error {
+      color: var(--error-color, #e57373);
+    }
+  }
+
   input[type='checkbox'] {
     accent-color: var(--accent-color);
     width       : 16px;
