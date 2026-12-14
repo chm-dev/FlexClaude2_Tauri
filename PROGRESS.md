@@ -7,6 +7,20 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-14 — top bar: minimize/maximize buttons removed, cog 2x
+
+### `b209700` — cosmetic user-requested tweaks
+
+User: "remove minimize and maximize buttons on top bar" + "resize the cog
+icon so it is 2x bigger". Removed the minimize (‒) and maximize (⬜) buttons
+from `TopBar.jsx` (close ✕ stays); the `window_control` backend still
+supports all three actions — only the UI is gone — and the dead
+`.minimize:hover`/`.maximize:hover` rules were dropped from `app.scss`. Cog:
+`.settings-button` font-size 15px → 30px with `line-height: 1`; button box
+unchanged (transparent, glyph centered, fits the 40px bar). `npm run
+build:react` clean; 58/58 vitest (no TopBar coverage). Not live-verified —
+user's app instance was running.
+
 ## 2026-12-14 — quake-height shortcut default direction inverted
 
 ### `0b491f1` — ArrowUp decreases / ArrowDown increases
