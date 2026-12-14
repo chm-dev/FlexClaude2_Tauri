@@ -153,9 +153,10 @@ const App = () => {
               language: node.config.editorLanguage || 'javascript' // Default language
             };
           }
-          // Extract number from name for counter
-          const nameParts = node.name.split(' ');
-          const num = parseInt(nameParts[nameParts.length - 1]);
+          // P5: counter from the tab id (`editor-<n>`), not the name —
+          // file-backed editor tabs are named after the file, so parseInt on
+          // the name could pick a wrong (or colliding) counter.
+          const num = parseInt(node.id?.split('-').pop());
           if (!isNaN(num) && num > maxEdit) maxEdit = num;
 
         } else if (node.component === 'terminal') {
@@ -173,8 +174,9 @@ const App = () => {
             };
           }
 
-          const nameParts = node.name.split(' ');
-          const num = parseInt(nameParts[nameParts.length - 1]);
+          // P5: same id-based counter derivation as editor/terminal —
+          // spreadsheet tab ids are `spreadsheet-<n>`.
+          const num = parseInt(node.id?.split('-').pop());
           if (!isNaN(num) && num > maxSpreadsheet) maxSpreadsheet = num;
         }
       }
