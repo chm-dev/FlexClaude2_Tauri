@@ -136,6 +136,34 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
 
 pub fn run() {
     let builder = tauri::Builder::default()
+        // Single instance (roadmap F7, closes D17). Registered first on
+        // purpose: plugins init in add-order, so a second launch is detected
+        // during plugin init — before `setup` runs — and exits after handing
+        // its args to this instance. It therefore never reaches the quake
+        // shortcut registration that would otherwise fail fatally (D22 stays
+        // the first instance's behaviour) nor duplicate a windowless window.
+        // The callback restores the existing window: it is skip-taskbar and
+        // may be hidden (quake toggle / `--hidden` start) or minimized
+        // (Win+Down), so unminimize + show + focus — the same show path the
+        // quake fallback uses. Mid-startup (window not built yet) there is
+        // nothing to focus; the second instance still exits, which is fine.
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            let config_dir = app
+                .path()
+                .app_config_dir()
+                .unwrap_or_else(|_| std::env::temp_dir());
+            log::line(
+                &config_dir,
+                &format!("single-instance: second launch (args={args:?}, cwd={cwd}) -> focusing main window"),
+            );
+
+            let Some(window) = app.get_webview_window(WINDOW_LABEL) else {
+                return;
+            };
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
+        }))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
