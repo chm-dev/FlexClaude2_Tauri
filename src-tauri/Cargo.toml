@@ -18,6 +18,12 @@ tauri-plugin-single-instance = "2.5.5"
 # WebLinksAddon handler in TerminalComponent routes through `openUrl`, since
 # `window.open` would not reach the system browser from this webview.
 tauri-plugin-opener = "2"
+# Native open/save dialogs for file-backed editor tabs (roadmap F9): the
+# renderer calls `open()` from @tauri-apps/plugin-dialog, file content goes
+# through the small `read_text_file`/`write_text_file` commands in
+# commands/files.rs (they follow the repo's never-reject `{success,...}`
+# contract; plugin-fs would reject and needs scope config).
+tauri-plugin-dialog = "2"
 # Debug-only UI automation bridge (named pipe + JSON-RPC) for the `tauri-pilot`
 # CLI / MCP. Registered behind `cfg(debug_assertions)` in lib.rs; in release
 # builds it compiles to a no-op init. See HANDOFF.md.

@@ -60,6 +60,13 @@ window.electronAPI = {
     return invoke('close_terminal', { terminalId });
   },
   getAvailableShells: () => invoke('get_available_shells'),
+
+  // F9: file-backed editor tabs (plan §7 F9). Plain path args, the usual
+  // `{success,...}` envelope (commands/files.rs). `readTextFile` returns
+  // `content` (UTF-8 only — binary files fail); `writeTextFile` creates
+  // missing parent directories.
+  readTextFile: (path) => invoke('read_text_file', { path }),
+  writeTextFile: (path, content) => invoke('write_text_file', { path, content }),
   onTerminalData(cb) { listeners['terminal-data'].add(cb); return cb; },
   onTerminalExit(cb) { listeners['terminal-exit'].add(cb); return cb; },
   removeListener(channel, listener) { listeners[channel]?.delete(listener); },

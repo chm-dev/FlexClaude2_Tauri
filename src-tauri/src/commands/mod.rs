@@ -1,4 +1,5 @@
 pub mod clipboard;
+pub mod files;
 pub mod layout;
 pub mod settings;
 pub mod shells;

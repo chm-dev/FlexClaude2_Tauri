@@ -166,6 +166,8 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
+        // F9: native open dialog for file-backed editor tabs.
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let config_dir = app
                 .path()
@@ -312,6 +314,8 @@ pub fn run() {
             commands::terminal::close_terminal,
             commands::terminal::get_terminal_cwd,
             commands::clipboard::read_clipboard_text,
+            commands::files::read_text_file,
+            commands::files::write_text_file,
             commands::shells::get_available_shells,
             commands::layout::save_layout,
             commands::layout::load_layout,

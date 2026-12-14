@@ -16,6 +16,24 @@ self.MonacoEnvironment = {
 // with fortune-sheet's numeral.js (which detects window.define.amd and then clashes).
 loader.config({ monaco });
 
+// F9: file extension → Monaco language id for file-backed tabs. Unknown
+// extensions open as plaintext; the dropdown below can override for the
+// session (file-backed tabs persist nothing but the path — the extension
+// decides the language on every load).
+const EXT_LANGUAGE_MAP = {
+  rs: 'rust',
+  js: 'javascript', mjs: 'javascript', cjs: 'javascript', jsx: 'javascript',
+  ts: 'typescript', tsx: 'typescript',
+  json: 'json', md: 'markdown', markdown: 'markdown',
+  py: 'python', toml: 'ini', ini: 'ini', cfg: 'ini',
+  yaml: 'yaml', yml: 'yaml',
+  html: 'html', htm: 'html', css: 'css', scss: 'scss',
+  xml: 'xml', sql: 'sql', php: 'php', go: 'go', java: 'java',
+  c: 'c', h: 'c', cpp: 'cpp', cxx: 'cpp', cc: 'cpp', hpp: 'cpp',
+  cs: 'csharp', sh: 'shell', bash: 'shell', ps1: 'shell',
+};
+
+const WELCOME_CONTENT = '// Welcome to FlexClaude Terminal Editor\n// Start typing your code here...\n\nfunction hello() {\n  console.log("Hello, World!");\n}\n\nhello();';
 
 const EditorComponent = ({
   editorId,
@@ -24,11 +42,21 @@ const EditorComponent = ({
   initialContent,
   onContentChange,
   initialLanguage,
-  onLanguageChange
+  onLanguageChange,
+  // F9: file-backed tab — path bound at open time (tab config `filePath`);
+  // content lives in the file, not the layout JSON (R10).
+  filePath,
+  registerSaveHandler
 }) => {
-  const [code, setCode] = useState(initialContent !== undefined ? initialContent : '// Welcome to FlexClaude Terminal Editor\n// Start typing your code here...\n\nfunction hello() {\n  console.log("Hello, World!");\n}\n\nhello();');
+  const [code, setCode] = useState(initialContent !== undefined ? initialContent : (filePath ? '' : WELCOME_CONTENT));
   const [language, setLanguage] = useState(initialLanguage || 'javascript');
   const editorRef = useRef(null);
+  const codeRef = useRef(code);
+  const initialLanguageRef = useRef(initialLanguage);
+
+  useEffect(() => {
+    codeRef.current = code;
+  }, [code]);
 
   // Effect to update code when initialContent changes (e.g. loading from store after component is already mounted)
   useEffect(() => {
@@ -42,6 +70,49 @@ const EditorComponent = ({
       setLanguage(initialLanguage);
     }
   }, [initialLanguage]);
+
+  // F9: file-backed tab load. `initialContent !== undefined` means App.jsx
+  // pre-read the file on the open-file path — skip the re-read; on app
+  // start (restore from layout) it reads here. Language: extension map,
+  // else plaintext.
+  useEffect(() => {
+    if (!filePath) return;
+    let cancelled = false;
+    (async () => {
+      if (initialContent === undefined) {
+        const res = await window.electronAPI.readTextFile(filePath);
+        if (cancelled) return;
+        if (res?.success) {
+          setCode(res.content ?? '');
+        } else {
+          console.error('F9: cannot read', filePath, res?.error);
+        }
+      }
+      const ext = filePath.split('.').pop()?.toLowerCase() ?? '';
+      setLanguage(initialLanguageRef.current || EXT_LANGUAGE_MAP[ext] || 'plaintext');
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // `initialContent` is deliberately not a dep: it is only consulted for
+    // the mount-time decision above (the pre-read content must not bounce).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filePath]);
+
+  // F9: Ctrl+S path — App.jsx looks the handler up by editor id when the
+  // active tab is a file-backed editor. It closes over `codeRef`, so it
+  // always saves the latest content without re-registering per keystroke.
+  useEffect(() => {
+    if (!filePath || !registerSaveHandler) return;
+    const saveFile = async () => {
+      const res = await window.electronAPI.writeTextFile(filePath, codeRef.current);
+      if (!res?.success) {
+        console.error('F9: cannot save', filePath, res?.error);
+      }
+    };
+    registerSaveHandler(editorId, saveFile);
+    return () => registerSaveHandler(editorId, null);
+  }, [filePath, editorId, registerSaveHandler]);
 
   const handleEditorDidMount = (editor, monaco) => {
     editorRef.current = editor;
@@ -131,7 +202,9 @@ const EditorComponent = ({
 
   const languages = [
     'javascript', 'typescript', 'python', 'java', 'csharp', 'cpp', 'c',
-    'html', 'css', 'json', 'xml', 'markdown', 'sql', 'php', 'go', 'rust'
+    'html', 'css', 'json', 'xml', 'markdown', 'sql', 'php', 'go', 'rust',
+    // F9: values the extension map can produce, so the dropdown shows them.
+    'plaintext', 'ini', 'yaml', 'shell', 'scss',
   ];
 
   return (

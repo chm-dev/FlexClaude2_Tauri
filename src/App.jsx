@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback, lazy, Suspense } from 'react';
 import { listen } from '@tauri-apps/api/event';
+import { open as openNativeDialog } from '@tauri-apps/plugin-dialog';
 import { Layout, Model, TabNode, Actions, DockLocation } from 'flexlayout-react';
 import { useFocusManager } from './hooks/useFocusManager.js';
 import { useSettings } from './hooks/useSettings.jsx';
@@ -52,6 +53,13 @@ const App = () => {
   const currentShellDragIdRef = useRef(null); // Stores shell ID during drag (getData() is restricted during dragover)
   const spreadsheetStatesRef = useRef({});
   const editorStatesRef = useRef({}); // Mirror of `editorStates` — read at layout-save flush time
+  // F9: file-backed editor tabs register their save function here (keyed by
+  // editor id); the Ctrl+S branch below calls it for the active editor tab.
+  const editorSaveHandlersRef = useRef({});
+  const registerSaveHandler = useCallback((editorId, handler) => {
+    if (handler) editorSaveHandlersRef.current[editorId] = handler;
+    else delete editorSaveHandlersRef.current[editorId];
+  }, []);
   const [model, setModel] = useState(null); // Initialize model as null
   const [layoutRevision, setLayoutRevision] = useState(0);
   const [editorStates, setEditorStates] = useState({}); // To store { editorId: { content: '', language: '' } }
@@ -344,6 +352,20 @@ const App = () => {
         event.preventDefault();
         event.stopPropagation();
         closeActiveTab();
+      } else if (
+        // F9: save the active file-backed editor tab. Not a settings
+        // binding — terminals have no Ctrl+S action — so when the active
+        // tab is not a file-backed editor this branch does nothing and the
+        // key passes through untouched (terminal shortcuts unaffected).
+        event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey &&
+        event.key.toLowerCase() === 's'
+      ) {
+        const node = model?.getActiveTabset?.()?.getSelectedNode?.();
+        if (node?.getComponent?.() === 'editor' && node?.getConfig?.()?.filePath) {
+          event.preventDefault();
+          event.stopPropagation();
+          editorSaveHandlersRef.current[node.getId()]?.();
+        }
       } else {
         // F3 tab jumps (Ctrl+1…Ctrl+9): one branch for the nine bindings.
         const tabJump = TAB_JUMP_IDS.find((id) =>
@@ -362,7 +384,7 @@ const App = () => {
     return () => {
       document.removeEventListener('keydown', handleKeyDown, true);
     };
-  }, [settings.shortcuts, settingsOpen, paletteOpen, addSplitTerminal, closeActiveTab, selectActiveTabAt]);
+  }, [settings.shortcuts, settingsOpen, paletteOpen, addSplitTerminal, closeActiveTab, selectActiveTabAt, model]);
 
   // Tray menu "Settings" (roadmap F6): the tray is the always-reachable
   // entry point while the TopBar — and its gear — is hidden by default.
@@ -417,6 +439,8 @@ const App = () => {
               initialLanguage={editorStates[id]?.language}
               onContentChange={handleEditorContentChange}
               onLanguageChange={handleEditorLanguageChange}
+              filePath={config?.filePath}
+              registerSaveHandler={registerSaveHandler}
             />
           </Suspense>
         );
@@ -591,6 +615,52 @@ const App = () => {
     });
   };
 
+  // F9: open a file in a new editor tab bound to its path. Native open
+  // dialog (tauri-plugin-dialog); the tab config carries `filePath` so the
+  // binding survives layout save/restore, the tab is named after the file,
+  // and the Monaco content stays out of the layout JSON (R10 — content
+  // lives in the file; only the path and a possible language override are
+  // persisted). The pre-read below is fail-fast (no tab for unreadable
+  // files); EditorComponent skips its own mount read when content is given.
+  const openFileInEditor = async () => {
+    let selected;
+    try {
+      selected = await openNativeDialog({ title: 'Open file', multiple: false });
+    } catch (e) {
+      console.error('F9: open dialog failed:', e);
+      return;
+    }
+    const path = Array.isArray(selected) ? selected[0] : selected;
+    if (!path) return;
+
+    const res = await window.electronAPI.readTextFile(path);
+    if (!res?.success) {
+      console.error('F9: cannot read', path, res?.error);
+      return;
+    }
+
+    const newCounter = editorCounter + 1;
+    setEditorCounter(newCounter);
+    const editorId = `editor-${newCounter}`;
+    const nextStates = {
+      ...editorStatesRef.current,
+      [editorId]: {
+        ...(editorStatesRef.current[editorId] || {}),
+        content: res.content ?? '',
+      },
+    };
+    setEditorStates(nextStates);
+    editorStatesRef.current = nextStates;
+
+    layoutRef.current?.addTabToActiveTabSet({
+      type: 'tab',
+      name: path.split(/[\\/]/).pop() || path,
+      component: 'editor',
+      id: editorId,
+      config: { filePath: path },
+    });
+  };
+
   const addNewSpreadsheet = () => {
     const newCounter = spreadsheetCounter + 1;
     setSpreadsheetCounter(newCounter);
@@ -635,6 +705,7 @@ const App = () => {
     { id: 'split-terminal', label: 'Split terminal', run: () => addSplitTerminal() },
     { id: 'close-tab', label: 'Close tab', run: () => closeActiveTab() },
     { id: 'new-editor', label: 'New editor', run: () => addNewEditor() },
+    { id: 'open-file', label: 'Open file…', run: () => openFileInEditor() },
     { id: 'new-spreadsheet', label: 'New spreadsheet', run: () => addNewSpreadsheet() },
   ];
 
@@ -656,7 +727,13 @@ const App = () => {
       if (nodeJson.type === 'tab') {
         if (nodeJson.component === 'editor') {
           const editorState = editorStatesRef.current[nodeJson.id];
-          if (editorState) {
+          if (nodeJson.config?.filePath) {
+            // F9: file-backed tab — the layout stores only `filePath`
+            // (already in the config). Content lives in the file and the
+            // language is derived from the extension on load, so neither
+            // goes into the layout (R10 write amplification). A dropdown
+            // language override is session-only.
+          } else if (editorState) {
             nodeJson.config = {
               ...(nodeJson.config || {}),
               editorContent: editorState.content,
@@ -734,6 +811,10 @@ const App = () => {
   };
 
   const handleEditorContentChange = (editorId, content) => {
+    // F9: file-backed tabs keep their content in the file — no state churn,
+    // no debounced layout save per keystroke (R10). The editor's own state
+    // already holds the text; Ctrl+S writes it to disk.
+    if (model?.getNodeById(editorId)?.getConfig?.()?.filePath) return;
     setEditorStates(prevStates => {
       const newEditorStates = {
         ...prevStates,
