@@ -10,8 +10,12 @@
 //!
 //! Animation, matching the source exactly: 60 fps for 150 ms → 9 frames,
 //! linear interpolation with the position floored per frame. Show parks the
-//! window fully above its monitor *before* `show()`, so the first visible
-//! frame is the top of the slide; hide slides back up and then hides.
+//! window fully beyond its monitor edge *before* `show()`, so the first
+//! visible frame is the start of the slide; hide slides back beyond the edge
+//! and then hides. Which edge that is, and how tall the window is, is the
+//! user's `settings.quakeEdge` / `settings.quakeHeightPercent` (F12); the
+//! slide always targets the window's own monitor, so the monitor the window
+//! last opened on is where it reappears.
 //!
 //! Two guards keep the animation from corrupting saved state:
 //!
@@ -25,10 +29,11 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use tauri::{Manager, PhysicalPosition, WebviewWindow};
+use tauri::{Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use crate::config::Config;
+use crate::settings::{MAX_QUAKE_HEIGHT_PERCENT, MIN_QUAKE_HEIGHT_PERCENT};
 use crate::state::AppState;
 use crate::window::bounds;
 
@@ -61,10 +66,11 @@ impl QuakeCtl {
 }
 
 /// Linear interpolation with per-frame flooring — `Math.floor(newY)` in the
-/// Electron source. `frame` runs `0..=FRAMES`.
-pub fn slide_y(start_y: i32, end_y: i32, frame: u32) -> i32 {
-    let step = (end_y - start_y) as f64 / FRAMES as f64;
-    (start_y as f64 + step * frame as f64).floor() as i32
+/// Electron source. `frame` runs `0..=FRAMES`. Axis-agnostic: F12 slides may
+/// move x as well (left/right edges), so both axes interpolate through this.
+pub fn slide_y(start: i32, end: i32, frame: u32) -> i32 {
+    let step = (end - start) as f64 / FRAMES as f64;
+    (start as f64 + step * frame as f64).floor() as i32
 }
 
 /// Debounce predicate: a toggle is due when at least `TOGGLE_DEBOUNCE_MS`
@@ -125,16 +131,79 @@ pub fn toggle(window: &WebviewWindow, focused: bool, config: &Config, ctl: &Arc<
     }
 }
 
-/// The y coordinate of the monitor the window is on, or `None` when the
-/// monitor cannot be determined — in which case the caller falls back to a
+/// The monitor rect `(x, y, width, height)` the window is on, or `None` when
+/// the monitor cannot be determined — in which case the caller falls back to a
 /// plain (unanimated) show/hide rather than guessing.
-fn monitor_y(window: &WebviewWindow) -> Option<i32> {
+///
+/// Per-monitor behaviour (F12): the rect is the one the window *currently*
+/// occupies, and `bounds::save` persists the window's geometry whenever it
+/// moves, so the monitor the window last opened on is remembered by the saved
+/// bounds and the slide always targets the window's own monitor.
+fn monitor_rect(window: &WebviewWindow) -> Option<(i32, i32, u32, u32)> {
     let monitor = window
         .current_monitor()
         .ok()
         .flatten()
         .or_else(|| window.primary_monitor().ok().flatten())?;
-    Some(monitor.position().y)
+    let position = monitor.position();
+    let size = monitor.size();
+    Some((position.x, position.y, size.width, size.height))
+}
+
+/// F12: where the quake window lands and where it waits off-screen, derived
+/// from the monitor rect, the window's current rect, the configured edge and
+/// the height percentage (physical pixels).
+///
+/// * `top`/`bottom`: full monitor width, height = `height_percent` % of the
+///   monitor height, pinned flush to the monitor's top/bottom edge; the window
+///   waits fully beyond that edge.
+/// * `left`/`right`: the window keeps its current width (capped to the
+///   monitor), same height rule, vertically centred on the monitor; it waits
+///   fully beyond the chosen side.
+///
+/// `height_percent` is clamped to `[MIN_QUAKE_HEIGHT_PERCENT,
+/// MAX_QUAKE_HEIGHT_PERCENT]` here too, so a hand-edited config cannot push
+/// the window off-screen even before `Settings::normalize` runs.
+pub struct QuakeGeometry {
+    /// Where the window comes to rest: `(x, y, width, height)`.
+    pub target: (i32, i32, u32, u32),
+    /// Fully off-screen parking position on the slide axis.
+    pub park: (i32, i32),
+}
+
+pub fn quake_geometry(
+    monitor: (i32, i32, u32, u32),
+    window: (i32, i32, u32, u32),
+    edge: &str,
+    height_percent: u32,
+) -> QuakeGeometry {
+    let (mx, my, mw, mh) = monitor;
+    let ww = window.2; // current window width (x, y, width, height)
+    let pct = height_percent.clamp(MIN_QUAKE_HEIGHT_PERCENT, MAX_QUAKE_HEIGHT_PERCENT);
+    let h = (((mh as f64) * (pct as f64)) / 100.0).round().max(1.0) as u32;
+    let h = h.min(mh);
+    // Side-edge windows keep their current width, never wider than the monitor.
+    let w = match edge {
+        "top" | "bottom" => mw,
+        _ => ww.min(mw).max(1),
+    };
+    let (tx, ty) = match edge {
+        "bottom" => (mx, my + mh as i32 - h as i32),
+        "left" => (mx, my + (mh as i32 - h as i32) / 2),
+        "right" => (mx + mw as i32 - w as i32, my + (mh as i32 - h as i32) / 2),
+        // "top" and anything unrecognised: flush to the monitor's top-left.
+        _ => (mx, my),
+    };
+    let park = match edge {
+        "bottom" => (tx, my + mh as i32),
+        "left" => (mx - w as i32, ty),
+        "right" => (mx + mw as i32, ty),
+        _ => (tx, my - h as i32),
+    };
+    QuakeGeometry {
+        target: (tx, ty, w, h),
+        park,
+    }
 }
 
 fn slide(window: &WebviewWindow, config: &Config, ctl: &Arc<QuakeCtl>, show: bool) {
@@ -153,28 +222,40 @@ fn slide(window: &WebviewWindow, config: &Config, ctl: &Arc<QuakeCtl>, show: boo
         plain(window, config, show);
         return;
     };
-    let Some(monitor_y) = monitor_y(window) else {
+    let Some(monitor) = monitor_rect(window) else {
         plain(window, config, show);
         return;
     };
 
-    let height = size.height as i32;
-    // `toggleAnimation.js`: the window starts (or ends) fully above the top
-    // of its monitor, off-screen.
-    let offscreen_y = monitor_y - height;
-    let (start_y, end_y) = if show {
-        (offscreen_y, monitor_y)
+    // F12: the configured edge + height decide where the window lands and
+    // where it waits off-screen. Read fresh from the shared settings on every
+    // toggle, so a change persisted elsewhere takes effect on the next slide.
+    let settings = config.get_settings();
+    let geo = quake_geometry(
+        monitor,
+        (pos.x, pos.y, size.width, size.height),
+        &settings.quake_edge,
+        settings.quake_height_percent,
+    );
+
+    // Show: park fully off-screen, then slide to the target. Hide: slide from
+    // wherever the window is back to the parking spot, then hide.
+    let (start_x, start_y) = if show { geo.park } else { (pos.x, pos.y) };
+    let (end_x, end_y) = if show {
+        (geo.target.0, geo.target.1)
     } else {
-        (pos.y, offscreen_y)
+        geo.park
     };
 
     let gen = ctl.generation.fetch_add(1, Ordering::SeqCst) + 1;
     ctl.animating.store(true, Ordering::SeqCst);
 
     if show {
-        // Park off-screen *before* showing, like the source (`setBounds` then
-        // `show`), so the first visible frame is already the top of the slide.
-        let _ = window.set_position(PhysicalPosition::new(pos.x, start_y));
+        // Resize to the configured quake size *before* parking, so the first
+        // visible frame is already the right size sliding in. The window is
+        // frameless, so outer == inner size here.
+        let _ = window.set_size(PhysicalSize::new(geo.target.2, geo.target.3));
+        let _ = window.set_position(PhysicalPosition::new(start_x, start_y));
         let _ = window.show();
         let _ = window.set_focus();
     }
@@ -196,8 +277,9 @@ fn slide(window: &WebviewWindow, config: &Config, ctl: &Arc<QuakeCtl>, show: boo
                     // Superseded by a newer toggle: it owns `animating` now.
                     return;
                 }
+                let x = slide_y(start_x, end_x, frame);
                 let y = slide_y(start_y, end_y, frame);
-                let _ = win.set_position(PhysicalPosition::new(pos.x, y));
+                let _ = win.set_position(PhysicalPosition::new(x, y));
             }
 
             ctl.animating.store(false, Ordering::SeqCst);
@@ -267,5 +349,68 @@ mod tests {
         assert!(!ctl.animating.load(Ordering::SeqCst));
         assert_eq!(ctl.generation.load(Ordering::SeqCst), 0);
         assert_eq!(ctl.last_toggle_ms.load(Ordering::SeqCst), 0);
+    }
+
+    // F12 geometry: a 1920×1080 monitor at the origin, window currently
+    // 1920×540 at (0, 0).
+    const MON: (i32, i32, u32, u32) = (0, 0, 1920, 1080);
+    const WIN: (i32, i32, u32, u32) = (0, 0, 1920, 540);
+
+    #[test]
+    fn top_edge_parks_above_and_targets_monitor_top() {
+        let g = quake_geometry(MON, WIN, "top", 50);
+        assert_eq!(g.target, (0, 0, 1920, 540));
+        // Parked fully above the monitor's top edge.
+        assert_eq!(g.park, (0, -540));
+    }
+
+    #[test]
+    fn bottom_edge_parks_below_and_targets_monitor_bottom() {
+        let g = quake_geometry(MON, WIN, "bottom", 50);
+        assert_eq!(g.target, (0, 1080 - 540, 1920, 540));
+        // Parked fully below the monitor's bottom edge.
+        assert_eq!(g.park, (0, 1080));
+    }
+
+    #[test]
+    fn left_and_right_edges_keep_width_and_centre_vertically() {
+        let l = quake_geometry(MON, WIN, "left", 50);
+        assert_eq!(l.target, (0, (1080 - 540) / 2, 1920, 540));
+        assert_eq!(l.park, (-1920, (1080 - 540) / 2));
+
+        let r = quake_geometry(MON, WIN, "right", 50);
+        assert_eq!(r.target, (1920 - 1920, (1080 - 540) / 2, 1920, 540));
+        assert_eq!(r.park, (1920, (1080 - 540) / 2));
+    }
+
+    #[test]
+    fn height_percent_drives_height_and_is_clamped() {
+        // 25 % of 1080 = 270.
+        assert_eq!(quake_geometry(MON, WIN, "top", 25).target.3, 270);
+        // 100 % = full monitor height.
+        assert_eq!(quake_geometry(MON, WIN, "top", 100).target.3, 1080);
+        // Out-of-range values clamp to the documented bounds rather than
+        // pushing the window off-screen (5 % → 10 % = 108).
+        assert_eq!(quake_geometry(MON, WIN, "top", 5).target.3, 108);
+        assert_eq!(quake_geometry(MON, WIN, "top", 500).target.3, 1080);
+    }
+
+    #[test]
+    fn side_edges_never_exceed_the_monitor_width() {
+        // A window wider than the monitor is capped to the monitor width.
+        let wide: (i32, i32, u32, u32) = (0, 0, 3000, 540);
+        let g = quake_geometry(MON, wide, "right", 50);
+        assert_eq!(g.target.2, 1920);
+        assert_eq!(g.target.0, 0); // right edge, width == monitor width
+    }
+
+    #[test]
+    fn geometry_respects_monitor_origin() {
+        // A secondary monitor to the left of the primary at (-1920, 0).
+        let mon = (-1920, 0, 1920, 1080);
+        let win = (-1920, 0, 1920, 540);
+        let g = quake_geometry(mon, win, "bottom", 50);
+        assert_eq!(g.target, (-1920, 1080 - 540, 1920, 540));
+        assert_eq!(g.park, (-1920, 1080));
     }
 }

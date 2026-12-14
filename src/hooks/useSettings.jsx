@@ -19,6 +19,8 @@ export const DEFAULT_SETTINGS = {
   cursorBlink: true,
   defaultShell: null,
   quakeShortcut: 'alt+`',
+  quakeEdge: 'top',
+  quakeHeightPercent: 50,
   editorMinimap: true,
   shortcuts: { ...DEFAULT_SHORTCUTS },
 };

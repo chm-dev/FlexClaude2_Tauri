@@ -857,6 +857,19 @@
     }
   }
 
+  // F12 quake window height slider (SettingsModal.jsx).
+  .settings-quake-height {
+    input[type='range'] {
+      flex : 1;
+      width: 100%;
+    }
+
+    &__value {
+      min-width : 42px;
+      text-align: right;
+    }
+  }
+
   // F10 layout presets (SettingsModal.jsx).
   .preset-actions {
     display: flex;

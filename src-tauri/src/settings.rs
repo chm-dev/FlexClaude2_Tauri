@@ -31,6 +31,14 @@ pub const DEFAULT_FONT_FAMILY: &str =
 pub const THEMES: [&str; 4] = ["default", "light", "high-contrast", "solarized-dark"];
 
 pub const DEFAULT_THEME: &str = "default";
+/// F12: the quake window's slide edges, in `window::quake`'s vocabulary.
+pub const QUAKE_EDGES: [&str; 4] = ["top", "bottom", "left", "right"];
+pub const DEFAULT_QUAKE_EDGE: &str = "top";
+/// F12: quake window height as a percentage of the monitor height.
+pub const DEFAULT_QUAKE_HEIGHT_PERCENT: u32 = 50;
+pub const MIN_QUAKE_HEIGHT_PERCENT: u32 = 10;
+pub const MAX_QUAKE_HEIGHT_PERCENT: u32 = 100;
+
 /// F3: number of direct tab-jump bindings (Ctrl+1…Ctrl+9).
 pub const SHORTCUT_TAB_JUMP_COUNT: usize = 9;
 pub const MIN_FONT_SIZE: u32 = 8;
@@ -99,6 +107,10 @@ pub struct Settings {
     /// `None` → backend picks the default shell (`shells::get(None)`).
     pub default_shell: Option<String>,
     pub quake_shortcut: String,
+    /// F12: which screen edge the quake window slides from.
+    pub quake_edge: String,
+    /// F12: quake window height as a percentage of the monitor height.
+    pub quake_height_percent: u32,
     /// Show the Monaco minimap (code preview) in editor tabs.
     pub editor_minimap: bool,
     pub shortcuts: Shortcuts,
@@ -114,6 +126,8 @@ impl Default for Settings {
             cursor_blink: true,
             default_shell: None,
             quake_shortcut: DEFAULT_QUAKE_SHORTCUT.to_owned(),
+            quake_edge: DEFAULT_QUAKE_EDGE.to_owned(),
+            quake_height_percent: DEFAULT_QUAKE_HEIGHT_PERCENT,
             editor_minimap: true,
             shortcuts: Shortcuts::default(),
         }
@@ -143,6 +157,13 @@ impl Settings {
         if self.quake_shortcut.trim().is_empty() {
             self.quake_shortcut = DEFAULT_QUAKE_SHORTCUT.to_owned();
         }
+
+        if !QUAKE_EDGES.contains(&self.quake_edge.as_str()) {
+            self.quake_edge = DEFAULT_QUAKE_EDGE.to_owned();
+        }
+        self.quake_height_percent = self
+            .quake_height_percent
+            .clamp(MIN_QUAKE_HEIGHT_PERCENT, MAX_QUAKE_HEIGHT_PERCENT);
 
         self
     }
@@ -202,6 +223,25 @@ impl Settings {
                         "quakeShortcut is changed through the set_quake_shortcut command".to_owned()
                     );
                 }
+                "quakeEdge" => {
+                    let edge = value.as_str().ok_or("quakeEdge must be a string")?;
+                    if !QUAKE_EDGES.contains(&edge) {
+                        return Err(format!("unknown quake edge '{edge}'"));
+                    }
+                    self.quake_edge = edge.to_owned();
+                }
+                "quakeHeightPercent" => {
+                    // Lenient like fontSize: the slider sends integers, but a
+                    // hand-edited document or a stray float should land sanely.
+                    let pct = value
+                        .as_f64()
+                        .ok_or("quakeHeightPercent must be a number")?;
+                    self.quake_height_percent = (pct.round() as i64)
+                        .clamp(
+                            MIN_QUAKE_HEIGHT_PERCENT as i64,
+                            MAX_QUAKE_HEIGHT_PERCENT as i64,
+                        ) as u32;
+                }
                 "schemaVersion" => {
                     return Err("schemaVersion is managed by the app".to_owned());
                 }
@@ -260,6 +300,8 @@ mod tests {
         assert!(s.cursor_blink);
         assert_eq!(s.default_shell, None);
         assert_eq!(s.quake_shortcut, "alt+`");
+        assert_eq!(s.quake_edge, "top");
+        assert_eq!(s.quake_height_percent, 50);
         assert_eq!(s.shortcuts.toggle_top_bar, "ctrl+t");
         assert_eq!(s.shortcuts.focus_next, "ctrl+tab");
         assert_eq!(s.shortcuts.focus_previous, "ctrl+shift+tab");
@@ -373,6 +415,51 @@ mod tests {
         }
         .normalize();
         assert_eq!(s.font_size, MIN_FONT_SIZE);
+
+        // F12: bad edge falls back, out-of-range percent clamps to the bounds.
+        let s = Settings {
+            quake_edge: "middle".to_owned(),
+            quake_height_percent: 500,
+            ..Default::default()
+        }
+        .normalize();
+        assert_eq!(s.quake_edge, DEFAULT_QUAKE_EDGE);
+        assert_eq!(s.quake_height_percent, MAX_QUAKE_HEIGHT_PERCENT);
+
+        let s = Settings {
+            quake_height_percent: 1,
+            ..Default::default()
+        }
+        .normalize();
+        assert_eq!(s.quake_height_percent, MIN_QUAKE_HEIGHT_PERCENT);
+    }
+
+    #[test]
+    fn f12_quake_edge_and_height_patch_and_validate() {
+        let mut s = Settings::default();
+        let patch = json!({ "quakeEdge": "bottom", "quakeHeightPercent": 33 });
+        s.apply_patch(patch.as_object().unwrap()).unwrap();
+        s = s.normalize();
+        assert_eq!(s.quake_edge, "bottom");
+        assert_eq!(s.quake_height_percent, 33);
+        // Untouched neighbours survive.
+        assert_eq!(s.quake_shortcut, DEFAULT_QUAKE_SHORTCUT);
+        assert_eq!(s.theme, DEFAULT_THEME);
+
+        // Unknown edge is rejected; height clamps instead of erroring.
+        let err = s
+            .apply_patch(&json!({ "quakeEdge": "sideways" })
+                .as_object()
+                .unwrap()
+                .clone())
+            .unwrap_err();
+        assert!(err.contains("unknown quake edge"), "{err}");
+
+        s.apply_patch(&json!({ "quakeHeightPercent": 5 })
+            .as_object()
+            .unwrap())
+            .unwrap();
+        assert_eq!(s.quake_height_percent, MIN_QUAKE_HEIGHT_PERCENT);
     }
 
     #[test]

@@ -148,6 +148,49 @@ function FontSizeInput({ value, min, max, onCommit, ...rest }) {
 }
 
 /**
+ * F12: quake window height, 10–100 % of the monitor height. The slider
+ * tracks a local draft while dragging and commits on release (pointerup /
+ * keyup / blur), so a drag does not fire a save per pixel. The backend
+ * clamps too and its echo is authoritative; external changes (reset, server
+ * echo) are adopted while not dragging.
+ */
+function QuakeHeightInput({ value, onCommit }) {
+  const [draft, setDraft] = useState(value);
+  const dragging = useRef(false);
+
+  useEffect(() => {
+    if (!dragging.current) setDraft(value);
+  }, [value]);
+
+  const commit = () => {
+    dragging.current = false;
+    if (draft !== value) onCommit(draft);
+  };
+
+  return (
+    <div className="settings-stepper settings-quake-height">
+      <input
+        id="settings-quake-height"
+        type="range"
+        min={10}
+        max={100}
+        step={1}
+        value={draft}
+        aria-label="Quake window height percent"
+        onPointerDown={() => {
+          dragging.current = true;
+        }}
+        onChange={(e) => setDraft(Number(e.target.value))}
+        onPointerUp={commit}
+        onKeyUp={commit}
+        onBlur={commit}
+      />
+      <span className="settings-label settings-quake-height__value">{draft}%</span>
+    </div>
+  );
+}
+
+/**
  * F10: named layout presets. Lists saved presets (name → layout JSON) with
  * Apply/Delete, plus an inline "save current layout as…" field — no
  * `prompt()`, which is unreliable in WebView2. Saving a name that already
@@ -440,6 +483,8 @@ export default function SettingsModal({ open, onClose, onSavePreset, onApplyPres
       fontSize: DEFAULT_SETTINGS.fontSize,
       cursorBlink: DEFAULT_SETTINGS.cursorBlink,
       defaultShell: null,
+      quakeEdge: DEFAULT_SETTINGS.quakeEdge,
+      quakeHeightPercent: DEFAULT_SETTINGS.quakeHeightPercent,
       shortcuts: { ...DEFAULT_SHORTCUTS },
     });
     await applyQuakeShortcut(DEFAULT_SETTINGS.quakeShortcut);
@@ -615,6 +660,43 @@ export default function SettingsModal({ open, onClose, onSavePreset, onApplyPres
                 />
               </div>
             ))}
+          </section>
+
+          <section className="settings-section">
+            <h3>Quake window</h3>
+            <div className="settings-note">
+              Which screen edge the quake window slides from and how tall it
+              is, as a percentage of the monitor height. Applies the next time
+              the window is toggled; side edges keep the window's current
+              width, centred vertically.
+            </div>
+            <div className="settings-row">
+              <label className="settings-label" htmlFor="settings-quake-edge">
+                Slide from
+              </label>
+              <select
+                id="settings-quake-edge"
+                className="settings-select"
+                value={settings.quakeEdge}
+                onChange={(e) => setField({ quakeEdge: e.target.value })}
+              >
+                <option value="top">Top</option>
+                <option value="bottom">Bottom</option>
+                <option value="left">Left</option>
+                <option value="right">Right</option>
+              </select>
+            </div>
+            <div className="settings-row">
+              <label className="settings-label" htmlFor="settings-quake-height">
+                Height
+              </label>
+              <QuakeHeightInput
+                value={settings.quakeHeightPercent}
+                onCommit={(quakeHeightPercent) =>
+                  setField({ quakeHeightPercent })
+                }
+              />
+            </div>
           </section>
         </div>
 
