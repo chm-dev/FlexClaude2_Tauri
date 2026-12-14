@@ -7,6 +7,16 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-14 — terminal wrapper padding zeroed
+
+### `21f58fe` — consistent terminal borders
+
+User: "set padding to 0px for this class .terminal-container .terminal-wrapper
+so terminals do not have unconsistent border". `padding: 8px` → `0` in
+app.scss; wrapper keeps `box-sizing: border-box` + `overflow: hidden`, so
+xterm now fills the pane edge-to-edge and pane borders look uniform. Build
+clean; no style test coverage. Not live-verified (user's app running).
+
 ## 2026-12-14 — top bar: minimize/maximize buttons removed, cog 2x
 
 ### `b209700` — cosmetic user-requested tweaks
