@@ -118,9 +118,6 @@ const TopBar = ({ onAddTerminal, onAddEditor, onAddSpreadsheet, onAddSplitTermin
   return (
     <div className="top-bar">
       <div className="top-bar-left">
-        <div className="top-bar-title">
-          FlexClaude2
-        </div>
          <div className="component-buttons">
            {componentTypes.map((component) => (
              <div
