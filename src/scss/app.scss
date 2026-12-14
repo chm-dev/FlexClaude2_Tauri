@@ -650,9 +650,12 @@
   }
 
   // Fortune Sheet renders cells to canvas; invert this layer for dark cell/background rendering.
+  // contrast(<1) lifts the inverted white background off pure black to a mid gray
+  // (~#333) while contrast(<1) keeps lightened cell text near white; brightness
+  // compensates. Grid lines (#dfdfdf pre-invert) land ~#4d4d4d — visible on #333.
   .fortune-sheet-canvas,
   .fortune-sheet-canvas-placeholder {
-    filter: invert(1) hue-rotate(180deg) brightness(1.08) contrast(1.22) saturate(0.9);
+    filter: invert(1) hue-rotate(180deg) contrast(0.67) brightness(1.2) saturate(0.9);
   }
 
   // Row/column bars are canvas-rendered too; tune separately so separators remain visible.

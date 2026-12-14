@@ -23,6 +23,11 @@ mounted with xterm, quake shortcut registered.
 **Committed and pushed 2026-12-13** (`02d822c` chore: M6 cutover, on top of
 `4c4bae6`); working tree clean.
 
+**2026-12-14 (uncommitted)**: spreadsheet canvas background lifted from black
+to mid-gray via the CSS filter in `src/scss/app.scss` (fortune-sheet 1.0.4
+has no dark theme; see PROGRESS.md → "Spreadsheet canvas"). Build + pilot
+screenshot verified.
+
 | Piece | State |
 |---|---|
 | Renderer (`src/`) | Six Electron leftovers deleted; everything else as before (D22 + backlog files + settings bugfixes) |
@@ -71,8 +76,6 @@ mounted with xterm, quake shortcut registered.
   check). `ipc create_terminal` can't be driven from the CLI (Channel arg).
 * Debounced saves lose ≤ ~250 ms on abrupt kill (accepted).
 * `npm run dev` prints Dart Sass deprecation warnings. Cosmetic, inherited.
-* Debug app currently **running** (background `npm run dev` job, session
-  2026-12-13).
 
 ## Open questions
 

@@ -7,6 +7,34 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-14 — Spreadsheet canvas: black → mid-gray background
+
+User request: the sheet itself (not the surrounding UI) had a black background
+with dark gray borders; keep the borders, lift the black to a brighter gray
+("not too bright").
+
+**Why the filter, not the library**: fortune-sheet 1.0.4 has no dark theme
+(grep for `dark`/`theme` in `@fortune-sheet/{react,core}` dist: zero hits;
+`Workbook` props = `Settings` only, no theme option). The canvas is always
+rendered light (white cell bg, `#dfdfdf` grid lines, `#000000` text —
+`defaultStyle` in `@fortune-sheet/core/dist/index.esm.js` ~line 72529), and
+the app darkens it with a CSS filter on `.fortune-sheet-canvas`
+(`src/scss/app.scss`).
+
+**Change** (`src/scss/app.scss`, `.fortune-sheet-canvas` filter):
+`invert(1) hue-rotate(180deg) brightness(1.08) contrast(1.22) saturate(0.9)`
+→ `invert(1) hue-rotate(180deg) contrast(0.67) brightness(1.2) saturate(0.9)`.
+Math: after inversion the bg is 0; `contrast(c)` pivots at 0.5, so
+`f(0) = (0.5 − 0.5c)·b`. With c = 0.67, b = 1.2 → bg ≈ 0.198 (`#323232`);
+grid lines (`#dfdfdf` → 0.125 post-invert) land ≈ 0.305 (`#4d4d4d`, visible
+on the bg); black text (→ 1.0 post-invert) stays clamped white. The old
+`contrast(1.22)` was what crushed the bg to `#000`.
+
+**Verified**: `npm run build:react` ok; `npm run dev` + tauri-pilot —
+computed filter on `.fortune-sheet-canvas` is the new value; screenshot
+(`%TEMP%\sheet-check.png`) shows mid-gray sheet bg with visible grid lines
+and bright text. Dev app left running for the user to inspect.
+
 ## 2026-12-13 — M6 cutover: Electron-era leftovers deleted (staged, uncommitted)
 
 Plan §7 M6, simplified by D22 (no parity soak). Scope was exactly the six
