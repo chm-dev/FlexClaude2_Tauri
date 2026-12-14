@@ -19,6 +19,17 @@ const SettingsModal = lazy(() => import('./components/SettingsModal.jsx'));
 // keydown handler so nine settings entries share one branch.
 const TAB_JUMP_IDS = Array.from({ length: 9 }, (_, i) => `tabJump${i + 1}`);
 
+// Terminal tab display names: tabs are named after the shell they run.
+// `powershell` is pwsh 7+, `wps` is Windows PowerShell 5.1 → shown as
+// "windows powershell" to keep the two distinguishable. Unknown/absent
+// shellId falls back to "terminal".
+const SHELL_TAB_NAMES = {
+  cmd: 'cmd',
+  powershell: 'powershell',
+  wps: 'windows powershell',
+  wsl: 'wsl',
+};
+
 const normalizeSpreadsheetData = (rawData) => {
   if (!Array.isArray(rawData) || rawData.length === 0) {
     return [{ name: 'Sheet1' }];
@@ -141,8 +152,11 @@ const App = () => {
                   if (!isNaN(num) && num > maxEdit) maxEdit = num;
 
                 } else if (node.component === 'terminal') {
-                  const nameParts = node.name.split(' ');
-                  const num = parseInt(nameParts[nameParts.length - 1]);
+                  // Terminal tab names are shell-based ("cmd", "cmd 2",
+                  // "windows powershell"), so the load-time counter must come
+                  // from the tab id (`terminal-<n>`), not parseInt on the
+                  // name (P5 guard — ids, not names, stay numeric).
+                  const num = parseInt(node.id?.split('-').pop());
                   if (!isNaN(num) && num > maxTerm) maxTerm = num;
                 } else if (node.component === 'spreadsheet') {
                   const spreadsheetId = node.id;
@@ -225,6 +239,31 @@ const App = () => {
     return id ? getTerminalCwd(id) : null;
   };
 
+  // Terminal tab naming (user request): names of all current terminal tabs,
+  // used to pick a free shell-based name at creation time.
+  const getTerminalTabNames = () => {
+    const names = new Set();
+    model?.visitNodes?.((node) => {
+      if (node.getType?.() === 'tab' && node.getComponent?.() === 'terminal') {
+        const name = node.getName?.();
+        if (name) names.add(name);
+      }
+    });
+    return names;
+  };
+
+  // Shell-based base name ("cmd", "windows powershell", …); append " 2", " 3",
+  // … with the first free suffix only when the base is taken. Unknown/absent
+  // shellId (backend picks the first shell) falls back to "terminal".
+  const nextTerminalTabName = (shellId) => {
+    const base = SHELL_TAB_NAMES[shellId] ?? 'terminal';
+    const used = getTerminalTabNames();
+    if (!used.has(base)) return base;
+    let n = 2;
+    while (used.has(`${base} ${n}`)) n += 1;
+    return `${base} ${n}`;
+  };
+
   // Split: `targetTerminalId` (terminal context menu) splits the tabset of
   // that terminal; omitted (F2 shortcut / TopBar) keeps the active-tabset
   // behaviour.
@@ -239,14 +278,14 @@ const App = () => {
       : await getActiveTerminalCwd();
     const newCounter = terminalCounter + 1;
     setTerminalCounter(newCounter);
+    const shell = shellId ?? settings.defaultShell;
 
     const tab = {
       type: 'tab',
-      name: `Terminal ${newCounter}`,
+      name: nextTerminalTabName(shell),
       component: 'terminal',
       id: `terminal-${newCounter}`
     };
-    const shell = shellId ?? settings.defaultShell;
     const config = {};
     if (shell) config.shellId = shell;
     if (cwd) config.cwd = cwd;
@@ -434,7 +473,7 @@ const App = () => {
 
       const tabJson = {
         type: 'tab',
-        name: 'Terminal',
+        name: nextTerminalTabName(shellId),
         component: 'terminal',
         id: `terminal-${Date.now()}`,
         config: {
@@ -475,6 +514,11 @@ const App = () => {
           },
         };
       }
+      // Name dragged-in terminal tabs after their shell too (TopBar builds
+      // the JSON with a generic "Terminal N" name before the shell is known).
+      if (json.component === 'terminal') {
+        json = { ...json, name: nextTerminalTabName(json.config?.shellId) };
+      }
 
       // Return the configuration for FlexLayout
       return {
@@ -512,7 +556,7 @@ const App = () => {
 
     const tab = {
       type: 'tab',
-      name: `Terminal ${newCounter}`,
+      name: nextTerminalTabName(settings.defaultShell),
       component: 'terminal',
       id: `terminal-${newCounter}`
     };
