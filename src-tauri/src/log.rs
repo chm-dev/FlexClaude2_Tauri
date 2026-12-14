@@ -8,22 +8,61 @@
 //!
 //! Best-effort by design: a log that cannot be written must never take the
 //! app down, so failures degrade to `eprintln!`.
+//!
+//! Size-capped rotation (roadmap P2): when `app.log` reaches
+//! [`MAX_LOG_BYTES`], it is renamed to `app.log.1` (shifting `app.log.1` →
+//! `app.log.2` and dropping anything older) before the line is appended.
+//! One writer at a time (single-instance plugin), so no locking is needed.
 
-use std::fs::OpenOptions;
+use std::fs::{self, OpenOptions};
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Rotate once `app.log` reaches this size (~5 MB ≈ tens of thousands of
+/// startup/config/exit lines for a quake app that runs for months).
+const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
+/// Keep this many rotated files (`app.log.1` newest … `app.log.N` oldest).
+const KEEP_OLD_LOGS: usize = 2;
+
+fn log_path(dir: &Path) -> PathBuf {
+    dir.join("app.log")
+}
+
+fn old_log_path(dir: &Path, n: usize) -> PathBuf {
+    dir.join(format!("app.log.{n}"))
+}
+
+/// Renames `app.log` to `app.log.1` when it has reached the cap, shifting
+/// older rotated files up and dropping the oldest. Best-effort: a failed
+/// rename just means the next `line()` retries.
+fn rotate_if_needed(dir: &Path) {
+    let Ok(meta) = fs::metadata(log_path(dir)) else {
+        return; // no log yet — nothing to rotate
+    };
+    if meta.len() < MAX_LOG_BYTES {
+        return;
+    }
+
+    let _ = fs::remove_file(old_log_path(dir, KEEP_OLD_LOGS)); // drop the oldest
+    for n in (1..KEEP_OLD_LOGS).rev() {
+        let _ = fs::rename(old_log_path(dir, n), old_log_path(dir, n + 1));
+    }
+    let _ = fs::rename(log_path(dir), old_log_path(dir, 1));
+}
 
 /// Appends one timestamped line. Never panics, never blocks startup for long.
 pub fn line(dir: &Path, message: &str) {
     let stamp = utc_stamp(SystemTime::now());
     let text = format!("{stamp} {message}\n");
 
-    match OpenOptions::new().create(true).append(true).open(dir.join("app.log")) {
+    rotate_if_needed(dir);
+    let path = log_path(dir);
+    match OpenOptions::new().create(true).append(true).open(&path) {
         Ok(mut file) => {
             let _ = file.write_all(text.as_bytes());
         }
-        Err(e) => eprintln!("app.log unwritable ({}): {e}", dir.join("app.log").display()),
+        Err(e) => eprintln!("app.log unwritable ({}): {e}", path.display()),
     }
 }
 
@@ -77,6 +116,79 @@ mod tests {
         assert_eq!(civil_from_days(19_782), (2024, 2, 29));
         // 2000-01-01, the 2000-century leap case.
         assert_eq!(civil_from_days(10_957), (2000, 1, 1));
+    }
+
+    // ── Rotation (P2) ──
+    // Each test gets its own temp dir; the counter keeps parallel tests apart.
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let dir = std::env::temp_dir().join(format!(
+            "flexclaude-log-test-{}-{}-{}",
+            std::process::id(),
+            tag,
+            n
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn write_file(path: &Path, content: &str) {
+        fs::write(path, content).unwrap();
+    }
+
+    fn read_file(path: &Path) -> String {
+        fs::read_to_string(path).unwrap()
+    }
+
+    #[test]
+    fn rotates_at_cap_and_keeps_one_old() {
+        let dir = temp_dir("cap");
+        let big = "x".repeat(MAX_LOG_BYTES as usize);
+        write_file(&log_path(&dir), &big);
+
+        line(&dir, "after rotation");
+
+        // Old content moved to app.log.1; fresh log holds only the new line.
+        assert!(old_log_path(&dir, 1).exists());
+        assert_eq!(read_file(&old_log_path(&dir, 1)), big);
+        let fresh = read_file(&log_path(&dir));
+        assert!(fresh.ends_with("after rotation\n"));
+        assert!(fresh.len() < 100);
+        assert!(!old_log_path(&dir, 2).exists());
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn rotation_shifts_two_old_files() {
+        let dir = temp_dir("shift");
+        write_file(&log_path(&dir), &"x".repeat(MAX_LOG_BYTES as usize));
+        write_file(&old_log_path(&dir, 1), "old1");
+        write_file(&old_log_path(&dir, 2), "old2");
+
+        line(&dir, "msg");
+
+        assert_eq!(read_file(&old_log_path(&dir, 1)), "x".repeat(MAX_LOG_BYTES as usize));
+        assert_eq!(read_file(&old_log_path(&dir, 2)), "old1");
+        // The pre-existing app.log.2 ("old2") was dropped, not kept.
+        assert!(!read_file(&old_log_path(&dir, 2)).contains("old2"));
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn no_rotation_below_cap() {
+        let dir = temp_dir("nocap");
+        write_file(&log_path(&dir), "small\n");
+
+        line(&dir, "another");
+
+        assert!(!old_log_path(&dir, 1).exists());
+        let log = read_file(&log_path(&dir));
+        assert!(log.starts_with("small\n"));
+        assert!(log.ends_with("another\n"));
+        fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
