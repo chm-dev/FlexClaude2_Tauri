@@ -200,25 +200,33 @@ const App = () => {
   // splits/new tabs to inherit. null when unknown (cmd.exe/wsl never report)
   // or the active tab is not a terminal — the new terminal then spawns in
   // home, the pre-F1 behaviour.
-  const getActiveTerminalCwd = async () => {
+  const getTerminalCwd = async (terminalId) => {
     try {
-      const tabset = model?.getActiveTabset?.();
-      const node = tabset?.getSelectedNode?.();
-      const id = node?.getId?.();
-      if (!id) return null;
-      const res = await window.electronAPI.getTerminalCwd(id);
+      const res = await window.electronAPI.getTerminalCwd(terminalId);
       return res?.success ? (res.cwd ?? null) : null;
     } catch {
       return null;
     }
   };
 
-  const addSplitTerminal = useCallback(async (shellId) => {
+  const getActiveTerminalCwd = async () => {
+    const tabset = model?.getActiveTabset?.();
+    const id = tabset?.getSelectedNode?.()?.getId?.();
+    return id ? getTerminalCwd(id) : null;
+  };
+
+  // Split: `targetTerminalId` (terminal context menu) splits the tabset of
+  // that terminal; omitted (F2 shortcut / TopBar) keeps the active-tabset
+  // behaviour.
+  const addSplitTerminal = useCallback(async (shellId, targetTerminalId) => {
     if (!model) return;
-    const activeTabset = model.getActiveTabset();
+    const targetNode = targetTerminalId ? model.getNodeById(targetTerminalId) : null;
+    const activeTabset = targetNode?.getParent?.() ?? model.getActiveTabset();
     if (!activeTabset) return;
 
-    const cwd = await getActiveTerminalCwd();
+    const cwd = targetNode
+      ? await getTerminalCwd(targetNode.getId())
+      : await getActiveTerminalCwd();
     const newCounter = terminalCounter + 1;
     setTerminalCounter(newCounter);
 
@@ -304,6 +312,8 @@ const App = () => {
               initialCwd={config?.cwd}
               onResize={(cols, rows) => handleTerminalResize(id, cols, rows)}
               onProcessExit={handleTerminalProcessExit}
+              onSplitTerminal={() => addSplitTerminal(undefined, id)}
+              onCloseTerminal={() => handleTerminalProcessExit(id)}
               registerFocusable={registerFocusable}
               unregisterFocusable={unregisterFocusable}
             />

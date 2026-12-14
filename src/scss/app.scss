@@ -906,3 +906,47 @@
     }
   }
 }
+
+// =====================================
+// Terminal right-click context menu
+// =====================================
+
+.terminal-context-menu {
+  position     : fixed;
+  z-index      : 1100; // above the settings overlay (1000)
+  min-width    : 190px;
+  padding      : 4px 0;
+  background   : var(--bg-secondary);
+  border       : 1px solid var(--border-color);
+  border-radius: 6px;
+  box-shadow   : 0 8px 24px rgba(0, 0, 0, 0.45);
+  user-select  : none;
+
+  .terminal-context-menu-item {
+    display       : block;
+    width         : 100%;
+    padding       : 6px 14px;
+    background    : transparent;
+    border        : none;
+    text-align    : left;
+    font-size     : 12px;
+    font-family   : inherit;
+    color         : var(--text-primary);
+    cursor        : pointer;
+
+    &:hover:not(:disabled) {
+      background: var(--hover-bg);
+    }
+
+    &:disabled {
+      color   : var(--text-secondary);
+      cursor  : default;
+    }
+  }
+
+  .terminal-context-menu-separator {
+    height     : 1px;
+    margin     : 4px 0;
+    background : var(--border-color);
+  }
+}

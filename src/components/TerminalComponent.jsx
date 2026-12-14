@@ -306,12 +306,72 @@ const restoreScrollback = (terminal, terminalId) => {
 // tooling. Shipped builds (vite build, DEV=false) keep WebGL for performance.
 const ENABLE_WEBGL = !import.meta.env.DEV;
 
-const TerminalComponent = ({ terminalId, shellId, initialCwd, onResize, onProcessExit, registerFocusable, unregisterFocusable }) => {
+const TerminalComponent = ({ terminalId, shellId, initialCwd, onResize, onProcessExit, onSplitTerminal, onCloseTerminal, registerFocusable, unregisterFocusable }) => {
   const terminalRef = useRef(null);
   const xtermRef = useRef(null);
   const fitAddonRef = useRef(null);
   const containerRef = useRef(null);
   const [isReady, setIsReady] = useState(false);
+
+  // Right-click context menu. xterm.js registers no contextmenu listener of
+  // its own, so the browser default (suppressed by preventDefault below) is
+  // all we are replacing. The menu acts on *this* terminal — Split targets
+  // the tabset the right-clicked terminal lives in, not the active one.
+  const [contextMenu, setContextMenu] = useState(null);
+  const contextMenuRef = useRef(null);
+
+  const handleContextMenu = (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    // Flip near the screen edges: clamp so the menu stays fully visible.
+    // Sizes approximate the rendered menu (6 items + separators).
+    const menuWidth = 200;
+    const menuHeight = 250;
+    const x = Math.max(4, Math.min(event.clientX, window.innerWidth - menuWidth - 4));
+    const y = Math.max(4, Math.min(event.clientY, window.innerHeight - menuHeight - 4));
+    setContextMenu({
+      x,
+      y,
+      hasSelection: Boolean(xtermRef.current?.getSelection()),
+    });
+  };
+
+  // Close on click-outside / Escape / any other contextmenu. Capture-phase
+  // listeners so they run before the container's bubble handler: a right-click
+  // over another terminal closes this menu first, then that terminal's handler
+  // reopens its own. Clicks inside the menu are excluded — the items' onClick
+  // closes it after the action runs.
+  useEffect(() => {
+    if (!contextMenu) return;
+    const closeOnOutside = (event) => {
+      if (contextMenuRef.current?.contains(event.target)) return;
+      setContextMenu(null);
+    };
+    const closeOnContextMenu = () => setContextMenu(null);
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') setContextMenu(null);
+    };
+    document.addEventListener('mousedown', closeOnOutside, true);
+    document.addEventListener('contextmenu', closeOnContextMenu, true);
+    document.addEventListener('keydown', closeOnEscape, true);
+    return () => {
+      document.removeEventListener('mousedown', closeOnOutside, true);
+      document.removeEventListener('contextmenu', closeOnContextMenu, true);
+      document.removeEventListener('keydown', closeOnEscape, true);
+    };
+  }, [contextMenu]);
+
+  const closeContextMenu = () => setContextMenu(null);
+
+  const copySelection = () => {
+    const selection = xtermRef.current?.getSelection();
+    if (!selection) return;
+    navigator.clipboard?.writeText(selection).catch((err) => {
+      console.warn('Terminal context menu: copy failed:', err);
+    });
+  };
+
+
   const { settings } = useSettings();
 
   // Latest search binding for the (mount-once) document key handler, plus a
@@ -949,11 +1009,44 @@ const TerminalComponent = ({ terminalId, shellId, initialCwd, onResize, onProces
   }, [terminalId, registerFocusable, unregisterFocusable, isReady]);
 
   return (
-    <div className="terminal-container" ref={containerRef}>
+    <div className="terminal-container" ref={containerRef} onContextMenu={handleContextMenu}>
       <div 
         ref={terminalRef} 
         className="terminal-wrapper"
       />
+      {contextMenu && (
+        <div
+          ref={contextMenuRef}
+          className="terminal-context-menu"
+          style={{ left: contextMenu.x, top: contextMenu.y }}
+          role="menu"
+        >
+          <button type="button" role="menuitem" className="terminal-context-menu-item"
+            onClick={() => { closeContextMenu(); onSplitTerminal?.(); }}>
+            Split
+          </button>
+          <div className="terminal-context-menu-separator" />
+          <button type="button" role="menuitem" className="terminal-context-menu-item"
+            disabled={!contextMenu.hasSelection}
+            onClick={() => { closeContextMenu(); copySelection(); }}>
+            Copy
+          </button>
+          <div className="terminal-context-menu-separator" />
+          <button type="button" role="menuitem" className="terminal-context-menu-item"
+            onClick={() => { closeContextMenu(); openSearchRef.current?.(); }}>
+            Search in terminal
+          </button>
+          <button type="button" role="menuitem" className="terminal-context-menu-item"
+            onClick={() => { closeContextMenu(); xtermRef.current?.clear(); }}>
+            Clear terminal
+          </button>
+          <div className="terminal-context-menu-separator" />
+          <button type="button" role="menuitem" className="terminal-context-menu-item"
+            onClick={() => { closeContextMenu(); onCloseTerminal?.(); }}>
+            Close tab
+          </button>
+        </div>
+      )}
       {searchOpen && (
         <TerminalSearch
           term={searchTerm}
