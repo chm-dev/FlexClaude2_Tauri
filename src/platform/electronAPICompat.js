@@ -34,9 +34,13 @@ window.electronAPI = {
       for (const cb of listeners['terminal-data']) cb(terminalId, bytes);
     };
     const exit = new Channel();
-    exit.onmessage = () => {
+    // F5: the event fires only for unexpected exits — explicit closes set the
+    // backend `closing` flag, which suppresses it (session.rs `emit_exit`).
+    // `ExitEvent` carries the shell's exit code (camelCase, null when
+    // unknown); pass it through so App can show it in the exit toast.
+    exit.onmessage = (payload) => {
       live.delete(terminalId);
-      for (const cb of listeners['terminal-exit']) cb(terminalId);
+      for (const cb of listeners['terminal-exit']) cb(terminalId, payload?.exitCode ?? null);
     };
     live.set(terminalId, { data, exit });
     return invoke('create_terminal', { terminalId, shellId, onData: data, onExit: exit, sinceMs, cwd });

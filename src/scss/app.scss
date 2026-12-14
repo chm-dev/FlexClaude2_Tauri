@@ -950,3 +950,60 @@
     background : var(--border-color);
   }
 }
+
+// =====================================
+// F5: process-exit toast stack (bottom-right)
+// =====================================
+
+.toast-stack {
+  position      : fixed;
+  right         : 16px;
+  bottom        : 16px;
+  z-index       : 1200; // above the context menu (1100) and settings (1000)
+  display       : flex;
+  flex-direction: column;
+  gap           : 8px;
+  pointer-events: none; // the stack itself never blocks the terminal
+}
+
+.exit-toast {
+  min-width     : 200px;
+  max-width     : 320px;
+  padding       : 8px 12px;
+  background    : var(--bg-secondary);
+  border        : 1px solid var(--border-color);
+  border-left   : 3px solid var(--accent-color);
+  border-radius : 6px;
+  box-shadow    : 0 8px 24px rgba(0, 0, 0, 0.45);
+  pointer-events: auto; // …but individual toasts are clickable
+  cursor        : pointer;
+  user-select   : none;
+  animation     : toast-in 150ms ease-out;
+
+  .exit-toast-title {
+    font-size   : 12px;
+    font-weight : 600;
+    color       : var(--text-primary);
+    overflow    : hidden;
+    text-overflow: ellipsis;
+    white-space : nowrap;
+  }
+
+  .exit-toast-detail {
+    margin-top: 2px;
+    font-size : 11px;
+    color     : var(--text-secondary);
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity  : 0;
+    transform: translateY(8px);
+  }
+
+  to {
+    opacity  : 1;
+    transform: translateY(0);
+  }
+}

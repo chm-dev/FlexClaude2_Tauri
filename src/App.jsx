@@ -4,6 +4,9 @@ import { Layout, Model, TabNode, Actions, DockLocation } from 'flexlayout-react'
 import { useFocusManager } from './hooks/useFocusManager.js';
 import { useSettings } from './hooks/useSettings.jsx';
 import { matchesBinding } from './platform/shortcuts';
+// F5: tiny, always-mountable; imported directly (not lazy) so a toast can
+// appear the instant a PTY exits.
+import ToastStack, { MAX_TOASTS } from './components/ToastStack.jsx';
 import './scss/style.scss';
 
 const TerminalComponent = lazy(() => import('./components/TerminalComponent.jsx'));
@@ -43,6 +46,9 @@ const App = () => {
   const [spreadsheetStates, setSpreadsheetStates] = useState({}); // To store { spreadsheetId: { data: [] } }
   const [isTopBarVisible, setIsTopBarVisible] = useState(false); // Top bar hidden by default
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // F5: exit toasts — { id, name, exitCode }, oldest first.
+  const [exitToasts, setExitToasts] = useState([]);
+  const exitToastSeq = useRef(0);
   const { settings } = useSettings();
 
   // Default layout configuration
@@ -345,7 +351,7 @@ const App = () => {
               shellId={config?.shellId}
               initialCwd={config?.cwd}
               onResize={(cols, rows) => handleTerminalResize(id, cols, rows)}
-              onProcessExit={handleTerminalProcessExit}
+              onProcessExit={handleTerminalExitEvent}
               onSplitTerminal={() => addSplitTerminal(undefined, id)}
               onCloseTerminal={() => handleTerminalProcessExit(id)}
               registerFocusable={registerFocusable}
@@ -398,6 +404,24 @@ const App = () => {
     if (node) {
       model.doAction(Actions.deleteTab(terminalId));
     }
+  };
+
+  // F5: dismiss one exit toast.
+  const dismissExitToast = useCallback((toastId) => {
+    setExitToasts((prev) => prev.filter((t) => t.id !== toastId));
+  }, []);
+
+  // F5: unexpected process exit. The `terminal-exit` event fires only for
+  // this case — explicit closes (context menu, shortcut) set the backend
+  // `closing` flag, which suppresses the event (session.rs `emit_exit`) — so
+  // every event here gets a toast. The tab name is captured before the node
+  // is removed; the toast lives at app level, independent of tab removal.
+  const handleTerminalExitEvent = (terminalId, exitCode) => {
+    const name = model?.getNodeById(terminalId)?.getName?.() || terminalId;
+    handleTerminalProcessExit(terminalId);
+    exitToastSeq.current += 1;
+    const toast = { id: exitToastSeq.current, name, exitCode };
+    setExitToasts((prev) => [...prev.slice(-(MAX_TOASTS - 1)), toast]);
   };
   const onExternalDrag = e => {
     // Check if this is a shell button drag
@@ -712,6 +736,7 @@ const App = () => {
           <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
         </Suspense>
       )}
+      <ToastStack toasts={exitToasts} onDismiss={dismissExitToast} />
     </div>
   );
 };

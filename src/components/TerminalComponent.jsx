@@ -859,10 +859,10 @@ const TerminalComponent = ({ terminalId, shellId, initialCwd, onResize, onProces
         terminal.write(out);
       };
 
-      exitHandler = (id) => {
+      exitHandler = (id, exitCode) => {
         if (id === terminalId && terminal) {
           if (onProcessExitRef.current) {
-            onProcessExitRef.current(terminalId);
+            onProcessExitRef.current(terminalId, exitCode);
           }
         }
       };
