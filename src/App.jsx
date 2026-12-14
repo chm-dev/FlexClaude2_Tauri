@@ -14,6 +14,7 @@ const EditorComponent = lazy(() => import('./components/EditorComponent.jsx'));
 const SpreadsheetComponent = lazy(() => import('./components/SpreadsheetComponent.jsx'));
 const TopBar = lazy(() => import('./components/TopBar.jsx'));
 const SettingsModal = lazy(() => import('./components/SettingsModal.jsx'));
+const CommandPalette = lazy(() => import('./components/CommandPalette.jsx'));
 
 // F3 tab-jump action ids (tabJump1…tabJump9). Matched as a group in the
 // keydown handler so nine settings entries share one branch.
@@ -57,6 +58,7 @@ const App = () => {
   const [spreadsheetStates, setSpreadsheetStates] = useState({}); // To store { spreadsheetId: { data: [] } }
   const [isTopBarVisible, setIsTopBarVisible] = useState(false); // Top bar hidden by default
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false); // F8: command palette
   // F5: exit toasts — { id, name, exitCode }, oldest first.
   const [exitToasts, setExitToasts] = useState([]);
   const exitToastSeq = useRef(0);
@@ -116,7 +118,7 @@ const App = () => {
   // settings; the listeners detach while the settings modal is open.
   const { registerFocusable, unregisterFocusable } = useFocusManager(model, layoutRevision, {
     shortcuts: settings.shortcuts,
-    enabled: !settingsOpen,
+    enabled: !settingsOpen && !paletteOpen,
   });
 
   useEffect(() => {
@@ -315,12 +317,13 @@ const App = () => {
   }, [model]);
 
   // App-level keyboard shortcuts, bindings from settings (D23): the top-bar
-  // toggle and opening the settings modal. Document-level capture phase so
-  // the events never reach xterm or the layout. While the settings modal is
-  // open the modal owns the keyboard and these bindings stand down.
+  // toggle, opening the settings modal and the command palette (F8).
+  // Document-level capture phase so the events never reach xterm or the
+  // layout. While the settings modal or the palette is open it owns the
+  // keyboard and these bindings stand down.
   useEffect(() => {
     const handleKeyDown = (event) => {
-      if (settingsOpen) return;
+      if (settingsOpen || paletteOpen) return;
       if (matchesBinding(event, settings.shortcuts.toggleTopBar)) {
         event.preventDefault();
         event.stopPropagation();
@@ -329,6 +332,10 @@ const App = () => {
         event.preventDefault();
         event.stopPropagation();
         setSettingsOpen(true);
+      } else if (matchesBinding(event, settings.shortcuts.openCommandPalette)) {
+        event.preventDefault();
+        event.stopPropagation();
+        setPaletteOpen(true);
       } else if (matchesBinding(event, settings.shortcuts.splitTerminal)) {
         event.preventDefault();
         event.stopPropagation();
@@ -355,7 +362,7 @@ const App = () => {
     return () => {
       document.removeEventListener('keydown', handleKeyDown, true);
     };
-  }, [settings.shortcuts, settingsOpen, addSplitTerminal, closeActiveTab, selectActiveTabAt]);
+  }, [settings.shortcuts, settingsOpen, paletteOpen, addSplitTerminal, closeActiveTab, selectActiveTabAt]);
 
   // Tray menu "Settings" (roadmap F6): the tray is the always-reachable
   // entry point while the TopBar — and its gear — is hidden by default.
@@ -596,6 +603,41 @@ const App = () => {
     });
   };
 
+  // F8: command palette entries, rebuilt each render so tab jumps and
+  // handlers are always current. Tab jumps reuse the same `selectTab` action
+  // a tab click dispatches (works across tabsets); the rest call the
+  // existing handlers verbatim — no duplicated logic.
+  const collectTabJumps = () => {
+    const jumps = [];
+    model?.visitNodes?.((node) => {
+      if (node.getType?.() !== 'tab') return;
+      const id = node.getId?.();
+      if (!id) return;
+      const name = node.getName?.() || id;
+      jumps.push({
+        id: `jump-${id}`,
+        label: `Jump to: ${name}`,
+        run: () => model.doAction(Actions.selectTab(id)),
+      });
+    });
+    return jumps;
+  };
+
+  const paletteCommands = [
+    ...collectTabJumps(),
+    {
+      id: 'toggle-top-bar',
+      label: 'Toggle top bar',
+      run: () => setIsTopBarVisible((prev) => !prev),
+    },
+    { id: 'open-settings', label: 'Open settings', run: () => setSettingsOpen(true) },
+    { id: 'new-terminal', label: 'New terminal', run: () => addNewTerminal() },
+    { id: 'split-terminal', label: 'Split terminal', run: () => addSplitTerminal() },
+    { id: 'close-tab', label: 'Close tab', run: () => closeActiveTab() },
+    { id: 'new-editor', label: 'New editor', run: () => addNewEditor() },
+    { id: 'new-spreadsheet', label: 'New spreadsheet', run: () => addNewSpreadsheet() },
+  ];
+
   // ── Layout persistence ─────────────────────────────────────────────────
   // Per-keystroke updates (editor content, spreadsheet cells) used to
   // serialize and save the whole layout JSON on every keystroke. They now
@@ -780,6 +822,15 @@ const App = () => {
           <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
         </Suspense>
       )}
+      {/* F8: always mounted (renders null while closed) so the chunk is
+          warm before Ctrl+Shift+P; works with the TopBar hidden. */}
+      <Suspense fallback={null}>
+        <CommandPalette
+          open={paletteOpen}
+          onClose={() => setPaletteOpen(false)}
+          commands={paletteCommands}
+        />
+      </Suspense>
       <ToastStack toasts={exitToasts} onDismiss={dismissExitToast} />
     </div>
   );

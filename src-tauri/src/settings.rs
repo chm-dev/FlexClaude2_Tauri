@@ -61,6 +61,9 @@ pub struct Shortcuts {
     pub copy_selection: String,
     /// F3: paste the clipboard into the active terminal.
     pub paste: String,
+    /// F8: open the command palette. Not a global binding — the renderer
+    /// matches it in-app only.
+    pub open_command_palette: String,
 }
 
 impl Default for Shortcuts {
@@ -80,6 +83,7 @@ impl Default for Shortcuts {
             .map(String::from),
             copy_selection: "ctrl+shift+c".to_owned(),
             paste: "ctrl+v".to_owned(),
+            open_command_palette: "ctrl+shift+p".to_owned(),
         }
     }
 }
@@ -217,6 +221,7 @@ impl Settings {
                 "closeTab" => self.shortcuts.close_tab = text.to_owned(),
                 "copySelection" => self.shortcuts.copy_selection = text.to_owned(),
                 "paste" => self.shortcuts.paste = text.to_owned(),
+                "openCommandPalette" => self.shortcuts.open_command_palette = text.to_owned(),
                 // tabJump1…tabJump9 → tab_jump[0..9]
                 other => {
                     let index = other
@@ -260,6 +265,7 @@ mod tests {
         assert_eq!(s.shortcuts.tab_jump[8], "ctrl+9");
         assert_eq!(s.shortcuts.copy_selection, "ctrl+shift+c");
         assert_eq!(s.shortcuts.paste, "ctrl+v");
+        assert_eq!(s.shortcuts.open_command_palette, "ctrl+shift+p");
     }
 
     #[test]

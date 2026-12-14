@@ -30,6 +30,8 @@ export const SHORTCUT_ACTIONS = [
   { id: 'tabJump9', label: 'Go to tab 9' },
   { id: 'copySelection', label: 'Copy selection' },
   { id: 'paste', label: 'Paste' },
+  // F8: the command palette itself.
+  { id: 'openCommandPalette', label: 'Open command palette' },
 ];
 
 // Must match `Shortcuts::default()` in src-tauri/src/settings.rs.
@@ -52,6 +54,7 @@ export const DEFAULT_SHORTCUTS = {
   tabJump9: 'ctrl+9',
   copySelection: 'ctrl+shift+c',
   paste: 'ctrl+v',
+  openCommandPalette: 'ctrl+shift+p',
 };
 
 // `KeyboardEvent.key` values that are modifiers, not "the pressed key".
