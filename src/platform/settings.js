@@ -27,18 +27,7 @@ export function mergeSettings(prev, patch) {
   const next = { ...(prev ?? DEFAULT_SETTINGS) };
   for (const [key, value] of Object.entries(patch)) {
     if (key === 'shortcuts' && value && typeof value === 'object') {
-      const merged = { ...(prev?.shortcuts ?? DEFAULT_SHORTCUTS), ...value };
-      // The backend stores the tab-jump bindings as one `tabJump` array
-      // (Rust `Shortcuts::tab_jump`); the renderer keys them flat
-      // (`tabJump1`…`tabJump9`) to match SHORTCUT_ACTIONS. Normalise here so
-      // a rebind survives an app restart instead of reverting to the default.
-      if (Array.isArray(merged.tabJump)) {
-        merged.tabJump.forEach((binding, i) => {
-          merged[`tabJump${i + 1}`] = binding;
-        });
-        delete merged.tabJump;
-      }
-      next.shortcuts = merged;
+      next.shortcuts = { ...(prev?.shortcuts ?? DEFAULT_SHORTCUTS), ...value };
     } else {
       next[key] = value;
     }

@@ -17,10 +17,6 @@ const TopBar = lazy(() => import('./components/TopBar.jsx'));
 const SettingsModal = lazy(() => import('./components/SettingsModal.jsx'));
 const CommandPalette = lazy(() => import('./components/CommandPalette.jsx'));
 
-// F3 tab-jump action ids (tabJump1…tabJump9). Matched as a group in the
-// keydown handler so nine settings entries share one branch.
-const TAB_JUMP_IDS = Array.from({ length: 9 }, (_, i) => `tabJump${i + 1}`);
-
 // Terminal tab display names: tabs are named after the shell they run.
 // `powershell` is pwsh 7+, `wps` is Windows PowerShell 5.1 → shown as
 // "windows powershell" to keep the two distinguishable. Unknown/absent
@@ -370,13 +366,6 @@ const App = () => {
     if (id) handleTerminalProcessExit(id);
   }, [model]);
 
-  // F3: jump to the Nth (1-based) tab of the active tabset — the same
-  // `selectTab` action a tab click dispatches.
-  const selectActiveTabAt = useCallback((index) => {
-    const node = model?.getActiveTabset?.()?.getChildren?.()?.[index - 1];
-    if (node) model.doAction(Actions.selectTab(node.getId()));
-  }, [model]);
-
   // F9: open a file in a new editor tab bound to its path. Native open
   // dialog (tauri-plugin-dialog); the tab config carries `filePath` so the
   // binding survives layout save/restore, the tab is named after the file,
@@ -513,16 +502,6 @@ const App = () => {
           event.stopPropagation();
           editorSaveHandlersRef.current[node.getId()]?.();
         }
-      } else {
-        // F3 tab jumps (Ctrl+1…Ctrl+9): one branch for the nine bindings.
-        const tabJump = TAB_JUMP_IDS.find((id) =>
-          matchesBinding(event, settings.shortcuts[id])
-        );
-        if (tabJump) {
-          event.preventDefault();
-          event.stopPropagation();
-          selectActiveTabAt(Number(tabJump.slice('tabJump'.length)));
-        }
       }
     };
 
@@ -531,7 +510,7 @@ const App = () => {
     return () => {
       document.removeEventListener('keydown', handleKeyDown, true);
     };
-  }, [settings.shortcuts, settingsOpen, paletteOpen, addSplitTerminal, closeActiveTab, selectActiveTabAt, openFileInEditor, model]);
+  }, [settings.shortcuts, settingsOpen, paletteOpen, addSplitTerminal, closeActiveTab, openFileInEditor, model]);
 
   // Tray menu "Settings" (roadmap F6): the tray is the always-reachable
   // entry point while the TopBar — and its gear — is hidden by default.

@@ -44,31 +44,6 @@ describe('mergeSettings', () => {
     expect(DEFAULT_SHORTCUTS.toggleTopBar).toBe('ctrl+t'); // global defaults untouched
   });
 
-  it('normalises the backend tabJump array to flat tabJump1…9', () => {
-    // Rust `Shortcuts::tab_jump` serialises as one array; the renderer keys
-    // them flat. Without this the rebind is lost on the next load.
-    const next = mergeSettings(DEFAULT_SETTINGS, {
-      shortcuts: { tabJump: ['ctrl+shift+1', 'ctrl+shift+2', 'ctrl+shift+3'] },
-    });
-    expect(next.shortcuts.tabJump1).toBe('ctrl+shift+1');
-    expect(next.shortcuts.tabJump2).toBe('ctrl+shift+2');
-    expect(next.shortcuts.tabJump3).toBe('ctrl+shift+3');
-    expect(next.shortcuts.tabJump).toBeUndefined(); // array key removed
-    expect(next.shortcuts.tabJump4).toBe(DEFAULT_SHORTCUTS.tabJump4); // rest keeps defaults
-  });
-
-  it('applies tabJump normalisation on top of an existing flat binding', () => {
-    const prev = { ...DEFAULT_SETTINGS, shortcuts: { ...DEFAULT_SHORTCUTS, tabJump1: 'ctrl+alt+1' } };
-    const next = mergeSettings(prev, { shortcuts: { tabJump: ['ctrl+shift+1'] } });
-    expect(next.shortcuts.tabJump1).toBe('ctrl+shift+1'); // patch wins
-  });
-
-  it('leaves flat tabJumpN bindings alone when no array is present', () => {
-    const next = mergeSettings(DEFAULT_SETTINGS, { shortcuts: { tabJump5: 'ctrl+shift+5' } });
-    expect(next.shortcuts.tabJump5).toBe('ctrl+shift+5');
-    expect(next.shortcuts.tabJump).toBeUndefined();
-  });
-
   it('does not mutate prev', () => {
     const prev = { ...DEFAULT_SETTINGS, shortcuts: { ...DEFAULT_SHORTCUTS } };
     const snapshot = JSON.stringify(prev);

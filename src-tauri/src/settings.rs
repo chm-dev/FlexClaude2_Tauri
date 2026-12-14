@@ -39,8 +39,6 @@ pub const DEFAULT_QUAKE_HEIGHT_PERCENT: u32 = 50;
 pub const MIN_QUAKE_HEIGHT_PERCENT: u32 = 10;
 pub const MAX_QUAKE_HEIGHT_PERCENT: u32 = 100;
 
-/// F3: number of direct tab-jump bindings (Ctrl+1…Ctrl+9).
-pub const SHORTCUT_TAB_JUMP_COUNT: usize = 9;
 pub const MIN_FONT_SIZE: u32 = 8;
 pub const MAX_FONT_SIZE: u32 = 32;
 pub const DEFAULT_FONT_SIZE: u32 = 14;
@@ -61,10 +59,6 @@ pub struct Shortcuts {
     pub split_terminal: String,
     /// F3: close the selected node in the active tabset.
     pub close_tab: String,
-    /// F3: select the Nth tab of the active tabset (Ctrl+1…Ctrl+9). Index 0
-    /// is tab 1; one field per number keeps the one-string-per-action model
-    /// the settings UI and the conflict checker assume.
-    pub tab_jump: [String; SHORTCUT_TAB_JUMP_COUNT],
     /// F3: copy the active terminal's selection to the clipboard.
     pub copy_selection: String,
     /// F3: paste the clipboard into the active terminal.
@@ -84,11 +78,6 @@ impl Default for Shortcuts {
             open_settings: "ctrl+,".to_owned(),
             split_terminal: "ctrl+shift+d".to_owned(),
             close_tab: "ctrl+w".to_owned(),
-            tab_jump: [
-                "ctrl+1", "ctrl+2", "ctrl+3", "ctrl+4", "ctrl+5", "ctrl+6", "ctrl+7",
-                "ctrl+8", "ctrl+9",
-            ]
-            .map(String::from),
             copy_selection: "ctrl+shift+c".to_owned(),
             paste: "ctrl+v".to_owned(),
             open_command_palette: "ctrl+shift+p".to_owned(),
@@ -268,18 +257,7 @@ impl Settings {
                 "copySelection" => self.shortcuts.copy_selection = text.to_owned(),
                 "paste" => self.shortcuts.paste = text.to_owned(),
                 "openCommandPalette" => self.shortcuts.open_command_palette = text.to_owned(),
-                // tabJump1…tabJump9 → tab_jump[0..9]
-                other => {
-                    let index = other
-                        .strip_prefix("tabJump")
-                        .and_then(|n| n.parse::<usize>().ok())
-                        .filter(|n| (1..=SHORTCUT_TAB_JUMP_COUNT).contains(n))
-                        .map(|n| n - 1);
-                    match index {
-                        Some(i) => self.shortcuts.tab_jump[i] = text.to_owned(),
-                        None => return Err(format!("unknown shortcut '{other}'")),
-                    }
-                }
+                other => return Err(format!("unknown shortcut '{other}'")),
             }
         }
         Ok(())
@@ -309,8 +287,6 @@ mod tests {
         assert_eq!(s.shortcuts.open_settings, "ctrl+,");
         assert_eq!(s.shortcuts.split_terminal, "ctrl+shift+d");
         assert_eq!(s.shortcuts.close_tab, "ctrl+w");
-        assert_eq!(s.shortcuts.tab_jump[0], "ctrl+1");
-        assert_eq!(s.shortcuts.tab_jump[8], "ctrl+9");
         assert_eq!(s.shortcuts.copy_selection, "ctrl+shift+c");
         assert_eq!(s.shortcuts.paste, "ctrl+v");
         assert_eq!(s.shortcuts.open_command_palette, "ctrl+shift+p");
@@ -484,26 +460,28 @@ mod tests {
     fn f3_shortcut_keys_patch_and_validate() {
         let mut s = Settings::default();
         let patch = json!({ "shortcuts": {
-            "tabJump3": "alt+3", "closeTab": "ctrl+q",
+            "closeTab": "ctrl+q",
             "copySelection": "ctrl+c", "paste": "shift+insert"
         } });
         s.apply_patch(patch.as_object().unwrap()).unwrap();
-        assert_eq!(s.shortcuts.tab_jump[2], "alt+3");
-        assert_eq!(s.shortcuts.tab_jump[1], "ctrl+2"); // untouched slots survive
         assert_eq!(s.shortcuts.close_tab, "ctrl+q");
         assert_eq!(s.shortcuts.copy_selection, "ctrl+c");
         assert_eq!(s.shortcuts.paste, "shift+insert");
+        // Untouched neighbours survive.
+        assert_eq!(s.shortcuts.toggle_top_bar, "ctrl+t");
+    }
 
-        // Slot numbers outside 1..=9 are still "unknown shortcut".
-        for key in ["tabJump0", "tabJump10"] {
-            let err = s
-                .apply_patch(&json!({ "shortcuts": { key: "ctrl+x" } })
-                    .as_object()
-                    .unwrap()
-                    .clone())
-                .unwrap_err();
-            assert!(err.contains("unknown shortcut"), "{err}");
-        }
+    #[test]
+    fn stale_tab_jump_keys_in_a_stored_document_are_ignored() {
+        // Old config.json files may still carry the removed F3 tab-jump
+        // keys (`tabJump` array and `tabJumpN`). The struct has no
+        // deny_unknown_fields, so unknown keys must not sink deserialisation.
+        let stored = json!({
+            "shortcuts": { "tabJump": ["ctrl+1", "ctrl+2"], "tabJump3": "alt+3" }
+        });
+        let s: Settings = serde_json::from_value::<Settings>(stored).unwrap().normalize();
+        assert_eq!(s.shortcuts.close_tab, "ctrl+w"); // defaults intact
+        assert_eq!(s.shortcuts.copy_selection, "ctrl+shift+c");
     }
 
     #[test]
