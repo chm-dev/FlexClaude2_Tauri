@@ -7,17 +7,19 @@ or the proof. The plan, design and decision log live in `PORTING_PLAN.md`.
 
 ## Current state
 
-**Branch `feature/post-m6-improvements`** at `4815283`, tree clean. The
+**Branch `feature/post-m6-improvements`** at `949baa8`, tree clean. The
 post-M6 roadmap is **complete**: F1–F12, P1–P10, the user-added features
 (context menu, shell-based tab naming, floating editor controls, top-bar
 title removal) and a dependency-upgrade pass — plus post-roadmap fixes:
 split shell inheritance (`ba9f29e`), editor Save/Open (`4815283`), build
-fix record (`06a86b4`). PROGRESS.md has the hashes + evidence.
+fix record (`06a86b4`), tab-jump shortcut removal (`10cd9cf`), quake-height
+resize shortcuts (`6c4be2d`), unified tab naming (`949baa8`). PROGRESS.md
+has the hashes + evidence.
 
 | Piece | State |
 |---|---|
-| Renderer (`src/`) | M6 + all F/P features; vitest suite (46 tests, `npm run test`) |
-| `src-tauri` | M6 + F1 cwd hook, clipboard, presets, history store, log rotation; 66 cargo tests |
+| Renderer (`src/`) | M6 + all F/P features; vitest suite (58 tests, `npm run test`) |
+| `src-tauri` | M6 + F1 cwd hook, clipboard, presets, history store, log rotation; 69 cargo tests |
 | Vendored PTY | unchanged: `portable-pty` 0.9.0 + P1/P2, `PATCHES.md` |
 | Deps | tauri 2.13.1, monaco 0.58.0; skips documented in PROGRESS.md |
 

@@ -7,6 +7,61 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-14 — Shortcut cleanup + quake-height resize + unified tab naming
+
+Three user-requested changes, one commit each.
+
+### `10cd9cf` — remove tab-jump shortcuts (tabJump1…9)
+
+User: "Remove key shortcuts for tab1, tab2 etc. It does not work and is not
+needed." Removed end-to-end: `SHORTCUT_ACTIONS`/`DEFAULT_SHORTCUTS` entries,
+App.jsx keydown branch + the now-unused `selectActiveTabAt`, renderer
+`tabJump` array normalization, Rust `Shortcuts.tab_jump` field/defaults/patch
+branch, related tests. Stale `tabJump`/`tabJumpN` keys in old config.json
+deserialize without error (new regression test — struct has `#[serde(default)]`,
+no `deny_unknown_fields`). 67 cargo / 43 vitest after.
+
+### `6c4be2d` — quake-height resize shortcuts (Ctrl+Alt+Up/Down)
+
+User: "Add key shortcuts which would allow resize console vertically
+dynamically (which would also change the height setting)." New configurable
+actions `quakeHeightUp`/`quakeHeightDown` (defaults `ctrl+alt+arrowup`/
+`ctrl+alt+arrowdown`, ±5 points, rebindable in Settings) drive the new
+`adjust_quake_height` command: `clamp_height` (pure, i64 math, clamps
+10–100, no overflow for any i32 delta) → persist via the debounced writer
+(key-repeat storms coalesce) → live **unanimated** resize when visible and
+not maximized, via `quake_geometry` anchored to `quakeEdge` (`monitor_rect`
+made `pub(crate)`); hidden window keeps old geometry, next slide reads fresh.
+Renderer patches `quakeHeightPercent` into settings state on success
+(`applyLocalPatch` in useSettings — no backend round-trip). `bindingToLabel`
+now renders arrows as "ArrowUp"/"ArrowDown". Verified live: IPC stepping
+50→100 clamped, down 100→10 clamped; config.json persisted mid-test; window
+outerHeight tracked percent 144–1440 px on a 1440p monitor; synthetic
+ctrl+alt+ArrowDown/Up keydowns stepped 10%→15%→10%, bare ArrowUp ignored.
+69 cargo / 46 vitest.
+
+### `949baa8` — unified tab naming
+
+User: custom-shell terminals still named "terminal"; editor named "Editor"
+via TopBar click but "editor" via drag; unify universal names + capitalize,
+shell names reflect the shell (mostly lowercase). New `src/platform/tabNaming.js`
+(pure, 12 tests): `terminalTabBaseName(shellId, shellNames)` = built-in map
+(`cmd`/`powershell`/`windows powershell`/`wsl`) → custom profile name
+trimmed+lowercased ("Git Bash" → `git bash`) → `Terminal` fallback;
+`nextFreeSuffixedName` (` 2`/` 3` scheme); `capitalizeGenericTabName` =
+case-sensitive `/^(terminal|editor|spreadsheet)( \d+)?$/` migration — generic
+lowercase seeds only; user renames, file names, shell names untouched.
+App.jsx: shell id→name map from `get_available_shells` (refreshed on
+`shells-changed`, mirrors TopBar); default layout seeds `Terminal`/`Editor`;
+`applyLayoutJson` migrates saved layouts on load (startup + preset apply).
+TopBar.jsx: drag-built tab JSON uses capitalized `tabName` (button labels
+stay lowercase); component ids/config keys unchanged. Verified live: custom
+profile "git-bash" → tabs `git-bash`/`git-bash 2` (was "terminal"); saved
+layout's `editor 16`/`terminal`/`terminal 2` migrated to capitalized, `wsl`
+untouched; click path → `Editor 17`. 58 vitest.
+
+---
+
 ## 2026-12-14 — Editor Save/Open fix (`4815283`) + split shell inheritance (`ba9f29e`)
 
 User: "Save / Open in editor does not work at all." State before the fix:
