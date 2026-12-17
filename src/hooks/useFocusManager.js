@@ -1,5 +1,12 @@
 import { useRef, useEffect, useCallback } from 'react';
 import { matchesBinding, DEFAULT_SHORTCUTS } from '../platform/shortcuts';
+// Tab-click focus fix: the already-focused no-op decision (pure, unit-tested)
+// — see the module note. focusComponent consults it before re-focusing.
+import { isComponentFocused } from '../platform/tabFocus';
+// Launch-focus fix: the "user hasn't moved focus yet" decision (pure,
+// unit-tested) — see the module note. focusFirstVisible consults it before
+// taking focus on launch.
+import { shouldTakeInitialFocus } from '../platform/initialFocus';
 
 /**
  * Hook to manage focus cycling between components
@@ -17,7 +24,10 @@ import { matchesBinding, DEFAULT_SHORTCUTS } from '../platform/shortcuts';
  *   focuses an already-registered component (deferring across frames until the
  *   element is focusable) or marks it for focus-on-registration when it is not
  *   mounted yet — used by the Ctrl+Tab tab cycle to focus the component on the
- *   tab being switched to.
+ *   tab being switched to. `focusFirstVisible()` is the launch-focus fix: it
+ *   retries across frames until the layout's components have registered, then
+ *   focuses the first visible one; it stands down if the user has already moved
+ *   focus (no focus stealing). Called once on app launch by App.jsx.
  */
 export const useFocusManager = (model, revision = 0, options = {}) => {
   const {
@@ -41,8 +51,9 @@ export const useFocusManager = (model, revision = 0, options = {}) => {
   // F21: ids of newly created components that should receive focus once they
   // are initialized. App.jsx marks them in its add*/drop paths via
   // `requestFocus`; `registerFocusable` consumes the mark when the component
-  // registers itself ready. Restored layouts (app start, preset apply) never
-  // mark, so they keep whatever focus the browser gives — no focus stealing.
+  // registers itself ready. Restored layouts never mark through this mechanism:
+  // app start uses the one-shot `focusFirstVisible` (launch-focus fix) instead,
+  // and preset apply keeps whatever focus the browser gives — no focus stealing.
   const pendingFocusRef = useRef(new Set());
 
   // F21: mark a component id to be focused as soon as it registers (i.e. once
@@ -56,20 +67,25 @@ export const useFocusManager = (model, revision = 0, options = {}) => {
   // just selected. flexlayout-react 0.7.15 renders a tab's component lazily
   // (`tabEnableRenderOnDemand` defaults to true) and, once rendered, keeps it
   // mounted but hidden (`display:none`) when it is not the selected tab — so
-  // two cases have to be told apart, and neither can be focused synchronously
+  // three cases have to be told apart, and none can be focused synchronously
   // right after `Actions.selectTab` (React has not committed the re-render yet,
   // and `.focus()` on a `display:none` element is a no-op):
   //   - not registered yet (first visit): the component is not mounted. Mark it
   //     via `requestFocus`; `registerFocusable` consumes the mark when the
   //     component mounts — by then it is the selected (visible) tab, so the
   //     focus lands. Same mechanism F21 uses for newly created components.
-  //   - already registered (revisit): call the registered focus function on the
-  //     next frame(s). The first attempt can still hit the pre-commit DOM (the
-  //     element is hidden, focus is a no-op), so retry while `document
-  //     .activeElement` does not move — that is the signal the element became
-  //     focusable. `currentFocusIndex` is only advanced once focus actually
-  //     moved, so the alt+arrow cycle never starts from a component that is not
-  //     focused.
+  //   - already registered and already focused (tab-click focus fix): the
+  //     component's root already contains `document.activeElement` — the user
+  //     clicked the tab of the component they are in. No-op (don't re-focus /
+  //     don't steal); without this guard focus() is a no-op, activeElement
+  //     never moves, and the retry loop ends in a "never took focus" warn.
+  //   - already registered, not focused (revisit): call the registered focus
+  //     function on the next frame(s). The first attempt can still hit the
+  //     pre-commit DOM (the element is hidden, focus is a no-op), so retry
+  //     while `document.activeElement` does not move — that is the signal the
+  //     element became focusable. `currentFocusIndex` is only advanced once
+  //     focus actually moved, so the alt+arrow cycle never starts from a
+  //     component that is not focused.
   // The active tabset is NOT re-synced here: every caller selects the tab first
   // (`SELECT_TAB` sets flexlayout's `_activeTabSet`), so it is already correct.
   const focusComponent = useCallback((componentId) => {
@@ -82,6 +98,15 @@ export const useFocusManager = (model, revision = 0, options = {}) => {
     const tryFocus = () => {
       const component = focusableComponents.current.get(componentId);
       if (!component) return; // unmounted in the meantime — nothing to focus
+      // Tab-click focus fix: already-focused no-op. If the component's root
+      // already contains the focused element, it has focus — clicking its tab
+      // again must leave it alone (don't re-focus / don't steal). Without this
+      // guard focus() is a no-op, document.activeElement never moves, and the
+      // retry loop below would burn its attempts and end in a warn.
+      if (isComponentFocused(component, document.activeElement)) {
+        currentFocusIndex.current = componentOrder.current.indexOf(componentId);
+        return;
+      }
       const before = document.activeElement;
       try {
         component.focus();
@@ -105,12 +130,18 @@ export const useFocusManager = (model, revision = 0, options = {}) => {
     requestAnimationFrame(tryFocus);
   }, [requestFocus]);
 
-  // Register a focusable component
-  const registerFocusable = useCallback((componentId, focusFunction, componentType = 'unknown') => {
+  // Register a focusable component.
+  // `rootElement` (tab-click focus fix) is the component's container ref — a
+  // `{ current }` object or a bare DOM node — stored so `focusComponent` can
+  // detect "already focused" (root contains document.activeElement) and no-op
+  // instead of re-focusing/stealing. Optional: without it the already-focused
+  // check simply never fires (backward compatible).
+  const registerFocusable = useCallback((componentId, focusFunction, componentType = 'unknown', rootElement = null) => {
     focusableComponents.current.set(componentId, {
       focus: focusFunction,
       type: componentType,
-      id: componentId
+      id: componentId,
+      root: rootElement
     });
     
     // Update the component order based on layout
@@ -181,6 +212,49 @@ export const useFocusManager = (model, revision = 0, options = {}) => {
 
     return visibleIds;
   }, [model]);
+
+  // Launch-focus fix (post-M6, 2026-12-17): on app launch, focus the first
+  // visible component. Components register asynchronously over several frames
+  // (terminal on xterm `isReady`, editor on Monaco ready, spreadsheet on mount —
+  // flexlayout's `tabEnableRenderOnDemand` mounts only each tabset's selected
+  // tab), so `getVisibleComponents()` is empty for the first few frames. This
+  // retries via rAF until it is non-empty, then focuses the first one via
+  // `focusComponent` (already-registered path: rAF retry + already-focused
+  // guard + console.warn on failure — all reused, nothing new to fail here).
+  //
+  // Retry budget: ~60 frames (~1 s at 60 fps). Generous because xterm/Monaco
+  // init can take a few hundred ms on a cold start. If nothing registers within
+  // the budget (empty layout, or a layout swap mid-window unregisters
+  // everything), this is a silent no-op — an empty layout is not an error, so
+  // no warn.
+  //
+  // Focus-stealing guard: if the user has already moved focus during the retry
+  // window (clicked into a component, opened the top bar), `activeElement` is
+  // no longer the body and `shouldTakeInitialFocus` returns false — stand down.
+  // Called once on app launch by App.jsx (keyed on the first non-null model);
+  // later model swaps (F10 preset apply) must NOT re-trigger it.
+  const focusFirstVisible = useCallback(() => {
+    const MAX_FRAMES = 60;
+    let frames = 0;
+    const tryFocus = () => {
+      const visible = getVisibleComponents();
+      if (visible.length > 0) {
+        // Only take focus if the user has not moved it themselves yet.
+        if (!shouldTakeInitialFocus(document.activeElement, document.body)) {
+          return; // user already interacted — stand down (no focus stealing)
+        }
+        focusComponent(visible[0]);
+        return;
+      }
+      if (++frames < MAX_FRAMES) {
+        requestAnimationFrame(tryFocus);
+      }
+      // Budget exhausted with nothing visible (empty layout / nothing
+      // registered yet) — silent no-op.
+    };
+    requestAnimationFrame(tryFocus);
+  }, [getVisibleComponents, focusComponent]);
+
   // Focus next component
   const focusNext = useCallback(() => {
     const visibleIds = getVisibleComponents();
@@ -287,6 +361,7 @@ export const useFocusManager = (model, revision = 0, options = {}) => {
     unregisterFocusable,
     requestFocus,
     focusComponent,
+    focusFirstVisible,
     focusNext,
     focusPrevious,
     getVisibleComponents

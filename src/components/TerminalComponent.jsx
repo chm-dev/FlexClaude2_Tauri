@@ -991,7 +991,9 @@ const TerminalComponent = ({ terminalId, shellId, initialCwd, onResize, onProces
         }
       };
       
-      registerFocusable(terminalId, focusFunction, 'terminal');
+      // 4th arg (tab-click focus fix): the container ref, so focusComponent can
+      // detect "already focused" and no-op when this tab is clicked again.
+      registerFocusable(terminalId, focusFunction, 'terminal', containerRef);
       
       return () => {
         if (unregisterFocusable) {

@@ -7,62 +7,78 @@ or the proof. The plan, design and decision log live in `PORTING_PLAN.md`.
 
 ## Current state
 
-**Branch `main`** (HEAD `ac7b550`), **working tree clean**. Batch 2 (F13–F23)
-and the three renderer fixes below were committed as `ac7b550` and merged
-(fast-forward) from `feature/post-m6-improvements` into `main` at the user's
-request. The post-M6 roadmap is **complete** — F1–F12, P1–P10, the user-added
-features (context menu, shell-based tab naming, floating editor controls,
-top-bar title removal) and a dependency-upgrade pass — plus post-roadmap fixes
-and **Batch 2 (F13–F23)**. The latest work is **two renderer bug fixes + a
-tab-focus fix** (mechanics + evidence in PROGRESS.md):
+**Branch `main`** (HEAD `4e6e263`); the dirty-buffer feature and the earlier
+close/tab-click/launch-focus fixes are **uncommitted** on top (committing is
+left to the user). The post-M6 roadmap is **complete** (F1–F12, P1–P10,
+user-added features, dependency-upgrade pass, post-roadmap fixes, Batch 2
+F13–F23). The latest work is the **editor right-click context menu** (F22) and
+the **unsaved-changes (dirty-buffer) feature** (mechanics + evidence in
+PROGRESS.md):
 
-- **Bug A** — a new terminal/editor/spreadsheet/split landed in the **wrong**
-  tabset after the alt+arrow component-focus cycle moved focus. Cause:
-  flexlayout-react 0.7.15 updates its "active tabset" only on mouse actions
-  (tab click / mousedown), never on a programmatic `focus()`, so it went stale.
-  Fix: sync the active tabset with keyboard focus — `useFocusManager.onFocusChange`
-  → `Actions.setActiveTabset`; the pure decision lives in
-  `src/platform/focusTabset.js`. Mouse behaviour and every active-tabset consumer
-  (add paths, split, cwd inheritance, Ctrl+W/S, Ctrl+Tab) are consistent now.
-- **Bug B** — the top bar stayed open after a chord action. Fix: close it after
-  **every** chord (`setIsTopBarVisible(false)` in the chord handler); focus lands
-  somewhere sensible for all six chords.
-- **Ctrl+Tab focus** — switching tabs (Ctrl+Tab / Ctrl+Shift+Tab, and the
-  palette's "Jump to") now focuses the component on the target tab. New
-  `focusComponent` in `useFocusManager`: flexlayout mounts a tab's component
-  lazily and keeps it mounted-but-`display:none` after the first visit, and
-  React has not committed the `selectTab` re-render yet — so first visit uses the
-  F21 `requestFocus` mark, revisit defers an rAF focus that retries until
-  `document.activeElement` moves. Mouse-click tab switching is deliberately
-  unchanged (handled inside flexlayout; click-to-select is standard behaviour).
+- **Editor context menu (F22)** — the fab (⋮) menu's options are now also in
+  Monaco's right-click editor context menu: **Open File location / Open / Save /
+  Save As** on top (group `'0_file'`, auto divider under them), then the built-in
+  groups, then **Minimap** directly before **Command Palette** (group
+  `'z_commands'`, order 0 vs 1). "Open File location" shows only for file-backed
+  tabs (per-editor context key `flexclaudeFileBacked`). The fab menu stays.
+  Pure registry in `src/platform/editorContextMenu.js` (unit-tested), items
+  registered via `monaco.editor.addEditorAction` in
+  `src/platform/editorContextMenuActions.js`; per-tab callbacks + context key
+  wired in EditorComponent, global actions (Open/Minimap) in App.jsx.
+- **Dirty-buffer star + close prompt** — a file-backed editor tab shows a blue
+  ● when its buffer has unsaved changes (differs from the last load/save), and
+  closing such a tab prompts before discarding. **Exact buffer-vs-baseline
+  comparison** (undo-back-to-original clears the flag). A tab that is BOTH dirty
+  and externally modified (F14) shows both markers (● + amber ★) and gets a
+  combined close prompt. Pure decisions in `src/platform/dirtyBuffer.js`
+  (`isBufferDirty`, `resolveEditorClosePrompt`), unit-tested. Reporting follows
+  the F14 `onExternalChange` pattern (`onDirtyChange` → `dirtyRef` + tick).
+  **File-backed tabs only** (in-memory tabs auto-save to the layout). F14
+  unchanged. Known narrow limit: preset apply (F10) reusing a dirty file tab
+  (see PROGRESS.md).
+- Earlier this session (details in PROGRESS.md): **close-focus** (closing a tab
+  focuses the tab flexlayout reveals; `src/platform/closeFocus.js`),
+  **tab-click focus** (clicking a tab focuses the component inside;
+  `src/platform/tabFocus.js`), **launch-focus** (app launch focuses the first
+  visible component; `focusFirstVisible` + `src/platform/initialFocus.js`), and
+  Bug A/B (active-tabset sync `src/platform/focusTabset.js`; top bar closes
+  after a chord).
 
 | Piece | State |
 |---|---|
-| Renderer (`src/`) | M6 + all F/P features + Batch 2 + post-roadmap fixes + Bug A/B + Ctrl+Tab focus; vitest suite (**103 tests**, `npm run test`) |
+| Renderer (`src/`) | M6 + all F/P features + Batch 2 + post-roadmap fixes + Bug A/B + focus fixes + dirty-buffer + editor context menu (F22); vitest suite (**170 tests**, `npm run test`) |
 | `src-tauri` | M6 + F1 cwd hook, clipboard, presets, history store, log rotation, F15 reveal, F14 `get_file_mtime`, F16 pwd tracing (cmd/WSL OSC 7 hooks), F23 shortcut keys (`tab_next`/`tab_previous` + migration); 78 cargo tests |
 | Vendored PTY | unchanged: `portable-pty` 0.9.0 + P1/P2, `PATCHES.md` |
 | Deps | tauri 2.13.1, monaco 0.58.0; skips documented in PROGRESS.md |
 
 ## Feature backlog
 
-F13–F23 are **done** (details in PROGRESS.md). F17 is gated — do not start it
-unprompted.
-
-1. **F17 — status bar: GATED by the user.** More specifics needed before
-   actionable; kept in the backlog so it is not forgotten.
+F13–F23 are **done** (details in PROGRESS.md). Only **F17 — status bar** remains,
+**GATED by the user** (more specifics needed) — do not start it unprompted.
 
 ## Next steps
 
-1. **Future run (user-deferred, do not start unprompted)**: flexlayout-react
+1. **Live-verify the editor context menu (F22)**: launch the app, right-click
+   in an editor tab — confirm the menu shows **Open File location / Open / Save /
+   Save As** on top with a divider under them, and **Minimap** directly before
+   **Command Palette**; confirm "Open File location" is hidden for a plain
+   in-memory tab and shown for a file-backed one; confirm Save/Save As/reveal
+   act on the right-clicked tab. Also re-verify the dirty-buffer feature (and
+   the launch/close/tab-click focus fixes): open a file, edit it, confirm the
+   blue ● appears on the tab; close the tab, confirm the unsaved-changes prompt
+   (and that a both-dirty-and-changed-on-disk tab shows ● + ★ and the combined
+   prompt). Blocked while a Tauri/Electron instance holds the global `` Alt+` ``
+   hotkey (the app exits 1 if quake-shortcut registration fails) — quit it
+   first. Unit tests + build are green.
+2. **Future run (user-deferred, do not start unprompted)**: flexlayout-react
    0.7.15 → 0.11.2 upgrade (needs `flex_theme.scss` rewrite for the
    `--fl-*` theme vars + new component API) and @xterm/xterm 5.5 → 6.0
    (viewport/scrollbar rework). Both skipped in the upgrade pass with full
    reasons in PROGRESS.md.
-2. Pre-release gates parked by user decision: M5 packaging/updater, M4 perf
+3. Pre-release gates parked by user decision: M5 packaging/updater, M4 perf
    battery, M3 B1/B2/B6.
-3. Optional loose ends if ever picked up: P7 "history restored" watermark was
-   skipped; `npm audit`'s 7 pre-existing advisories resolve only via the
-   deferred majors above.
+4. Optional loose ends: P7 "history restored" watermark skipped; `npm audit`'s
+   7 advisories resolve only via the deferred majors above.
 
 ## Known rough edges, expected and not bugs
 
@@ -83,9 +99,8 @@ unprompted.
   check is impossible here; geometry is covered by unit tests instead.
 * **Test residue in the user's app state**: `defaultShell` left as `"wps"`
   (user can reset in Settings → Shell); a few test terminals remain in the
-  saved layout; font size restored to 14. The user's stored layout still
-  carries the pre-P6 `"global": {}` — future app saves rewrite it with the
-  full block.
+  saved layout; font size restored to 14. The stored layout still carries the
+  pre-P6 `"global": {}` (future app saves rewrite it with the full block).
 * Top bar hidden by default (Ctrl+T shows it); window immovable by design;
   a restored terminal's viewport is blank — by design (history restores on
   app restart with the tab still in the layout; closing a tab deletes its

@@ -5,10 +5,22 @@ import * as monaco from 'monaco-editor';
 // Monaco's right-click context menu. Side-effect import — patches
 // MenuRegistry.getMenuItems before any editor/menu is built. See the module.
 import '../platform/monacoContextMenuTrimPatch.js';
+// F22: copy the fab (⋮) menu options into Monaco's right-click context menu.
+// Side-effect import registers the five context-menu items (Open / Save /
+// Save As / Open File location / Minimap) via monaco.editor.addEditorAction;
+// the per-tab callbacks + context key are wired below. See the modules.
+import '../platform/editorContextMenuActions.js';
+import {
+  FILE_BACKED_CONTEXT_KEY,
+  registerEditorContext,
+  unregisterEditorContext,
+} from '../platform/editorContextMenu.js';
 import { editor_bg, editor_fg, editor_line_highlight } from '../scss/colors.module.scss';
 import { useSettings } from '../hooks/useSettings.jsx';
 // F14: external-change detection — pure mtime comparison + poll cadence.
 import { isExternallyModified, MTIME_POLL_INTERVAL_MS } from '../platform/fileChangeDetection.js';
+// Dirty-buffer (unsaved-changes) tracking — pure buffer-vs-baseline comparison.
+import { isBufferDirty } from '../platform/dirtyBuffer.js';
 
 // Provide a no-op blob worker so Monaco can "create" workers without erroring.
 // In Electron + Vite dev mode, the real worker bundles are served as HTML (404),
@@ -60,7 +72,11 @@ const EditorComponent = ({
   // F14: external-change detection — App.jsx owns the tab star + the
   // close-time confirmation; this component reports the flag (true when the
   // bound file's mtime diverges from the recorded baseline, false otherwise).
-  onExternalChange
+  onExternalChange,
+  // Dirty-buffer (unsaved-changes) tracking — App.jsx owns the tab star + the
+  // close-time confirmation; this component reports the dirty state (true when
+  // the live buffer differs from the load/save baseline, false otherwise).
+  onDirtyChange
 }) => {
   const [code, setCode] = useState(initialContent !== undefined ? initialContent : (filePath ? '' : WELCOME_CONTENT));
   const [language, setLanguage] = useState(initialLanguage || 'javascript');
@@ -76,6 +92,17 @@ const EditorComponent = ({
   const { settings, applyPatch } = useSettings();
   const minimapEnabled = settings.editorMinimap !== false;
   const editorRef = useRef(null);
+  // F22: per-editor context key "flexclaudeFileBacked" — drives the "Open File
+  // location (if applicable)" context-menu item (hidden for in-memory tabs).
+  // Created on the Monaco instance in the effect below; kept in a ref so the
+  // filePath-change effect can update it without re-creating it.
+  const fileBackedKeyRef = useRef(null);
+  // Tab-click focus fix: the component's root DOM node, registered with the
+  // focus manager so focusComponent can detect "already focused" (root
+  // contains document.activeElement) and no-op when this tab is clicked again.
+  // editorRef holds the Monaco *instance* (not a DOM node), so a separate ref
+  // on the container div is needed for the containment check.
+  const containerRef = useRef(null);
   const codeRef = useRef(code);
   const initialLanguageRef = useRef(initialLanguage);
   // F9: round file-actions button — expands upward; collapses on outside
@@ -88,6 +115,27 @@ const EditorComponent = ({
   // difference means the file changed on disk (external change). null until
   // the first stat resolves.
   const baselineMtimeRef = useRef(null);
+  // Dirty-buffer (unsaved-changes) tracking. `baselineContentRef` holds the
+  // content the buffer was loaded from / last saved to; the tab is dirty when
+  // the live buffer differs from it (exact comparison — undoing back to the
+  // original clears the flag). null until the file content is known (pre-read
+  // path seeds it from `initialContent`; the restore read seeds it on resolve).
+  const baselineContentRef = useRef(initialContent !== undefined ? initialContent : null);
+  // Last dirty value reported up to App.jsx — `reportDirty` only fires on a
+  // transition so a keystroke-per-change stream does not churn the parent.
+  const lastDirtyReportedRef = useRef(false);
+  // Previous `filePath` — the Save As rebind effect below fires only on an
+  // actual change (not on mount), so it never clobbers the initial baseline.
+  const prevFilePathRef = useRef(filePath);
+
+  // Report a dirty-state transition up to App.jsx (tab star + close prompt).
+  // No-op when the value is unchanged from the last report.
+  const reportDirty = (isDirty) => {
+    if (isDirty !== lastDirtyReportedRef.current) {
+      lastDirtyReportedRef.current = isDirty;
+      onDirtyChange?.(editorId, isDirty);
+    }
+  };
 
   useEffect(() => {
     if (!fileMenuOpen) return undefined;
@@ -133,6 +181,9 @@ const EditorComponent = ({
         if (cancelled) return;
         if (res?.success) {
           setCode(res.content ?? '');
+          // Dirty baseline: the freshly-read file content is what the buffer
+          // started from, so the tab is clean until the user edits.
+          baselineContentRef.current = res.content ?? '';
         } else {
           console.error('F9: cannot read', filePath, res?.error);
         }
@@ -145,6 +196,23 @@ const EditorComponent = ({
     };
     // `initialContent` is deliberately not a dep: it is only consulted for
     // the mount-time decision above (the pre-read content must not bounce).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filePath]);
+
+  // Dirty: Save As rebinds the tab to a new file (`filePath` changes) after
+  // App.jsx has written the current buffer there, so the buffer is clean
+  // against the new file. Re-baseline and clear the flag. Fires only on an
+  // actual change (prevFilePathRef guard) — never on mount, so it cannot
+  // clobber the initial baseline set from `initialContent` / the restore read.
+  useEffect(() => {
+    if (prevFilePathRef.current === filePath) return;
+    prevFilePathRef.current = filePath;
+    if (filePath) {
+      baselineContentRef.current = codeRef.current;
+      reportDirty(false);
+    }
+    // `reportDirty`/`codeRef` are stable-enough (refs + a stable callback);
+    // `filePath` is the only meaningful dep.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filePath]);
 
@@ -199,6 +267,10 @@ const EditorComponent = ({
       baselineMtimeRef.current = mtime.mtimeMs;
     }
     onExternalChange?.(editorId, false);
+    // Dirty: the buffer was just written to the file, so it is the new
+    // baseline — the tab is clean until the next edit.
+    baselineContentRef.current = codeRef.current;
+    reportDirty(false);
   };
 
   // F15: reveal the bound file in Windows Explorer ("Open File location"
@@ -225,6 +297,42 @@ const EditorComponent = ({
     return () => registerSaveHandler(editorId, null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filePath, editorId, registerSaveHandler, onSaveAs]);
+
+  // F22: context-menu wiring for this editor tab.
+  //
+  // (a) "Open File location (if applicable)" — a per-editor context key that
+  //     tracks whether the tab is bound to a file. Monaco evaluates the menu
+  //     item's `when` against the editor's scoped context-key service (the
+  //     same service `editor.createContextKey` writes to), so the item hides
+  //     for plain in-memory tabs — mirroring the fab menu, which only renders
+  //     the button when `filePath` is set. Created once, updated on rebind.
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor || !isEditorReady) return undefined;
+    if (!fileBackedKeyRef.current) {
+      fileBackedKeyRef.current = editor.createContextKey(FILE_BACKED_CONTEXT_KEY, false);
+    }
+    fileBackedKeyRef.current.set(!!filePath);
+  }, [isEditorReady, filePath]);
+
+  // (b) Save / Save As / Open File location — per-tab callbacks registered in
+  //     the platform registry, keyed by the Monaco editor instance. The
+  //     registered commands receive the focused editor (Monaco's own
+  //     Cut/Copy items resolve it the same way) and look the callbacks up.
+  //     Re-registered when the bound file changes (Save As rebind) so the
+  //     closures stay fresh; `handleSave`/`handleRevealFile` close over
+  //     `filePath` + refs, so this is the only dep that matters.
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor || !isEditorReady) return undefined;
+    registerEditorContext(editor, {
+      save: () => handleSave(),
+      saveAs: () => onSaveAs?.(editorId, codeRef.current),
+      reveal: () => handleRevealFile(),
+    });
+    return () => unregisterEditorContext(editor);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isEditorReady, editorId, filePath, onSaveAs]);
 
   const handleEditorDidMount = (editor, monaco) => {
     editorRef.current = editor;
@@ -267,6 +375,12 @@ const EditorComponent = ({
     setCode(newCode);
     if (onContentChange) {
       onContentChange(editorId, newCode);
+    }
+    // Dirty tracking (file-backed tabs only): dirty when the live buffer
+    // differs from the load/save baseline. In-memory tabs are auto-saved to
+    // the layout (no explicit save), so a dirty flag is meaningless there.
+    if (filePath) {
+      reportDirty(isBufferDirty(baselineContentRef.current, newCode));
     }
   };
 
@@ -322,7 +436,9 @@ const EditorComponent = ({
         }
       };
       
-      registerFocusable(editorId, focusFunction, 'editor');
+      // 4th arg (tab-click focus fix): the container ref, so focusComponent can
+      // detect "already focused" and no-op when this tab is clicked again.
+      registerFocusable(editorId, focusFunction, 'editor', containerRef);
       
       return () => {
         if (unregisterFocusable) {
@@ -340,7 +456,7 @@ const EditorComponent = ({
   ];
 
   return (
-    <div className="editor-container">
+    <div className="editor-container" ref={containerRef}>
      
       <div className="editor-wrapper">
         <Editor

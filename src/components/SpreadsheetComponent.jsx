@@ -102,7 +102,9 @@ const SpreadsheetComponent = ({
         containerRef.current.focus();
       };
 
-      registerFocusable(spreadsheetId, focusFunction, 'spreadsheet');
+      // 4th arg (tab-click focus fix): the container ref, so focusComponent can
+      // detect "already focused" and no-op when this tab is clicked again.
+      registerFocusable(spreadsheetId, focusFunction, 'spreadsheet', containerRef);
 
       return () => {
         if (unregisterFocusable) {

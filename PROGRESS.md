@@ -7,6 +7,559 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-17 — Editor right-click context menu gains the fab-menu options
+
+**Goal** (user request): copy the editor-fab (⋮) toggle-menu options into
+Monaco's right-click **editor context menu** — Open, Save, Save As, Open File
+location (file-backed tabs only) and Minimap — laid out as:
+
+```
+Open File location / Open / Save / Save As   ← on top
+──────────────────────────────────────────   ← divider under them
+… built-in groups (Share / Rename / Format / Cut-Copy-Paste …)
+Minimap                                      ← directly before Command Palette
+Command Palette
+```
+
+The fab menu itself stays in place (user: "Leave expending menu in place for
+now"). "Command Palette" = Monaco's built-in `editor.action.quickCommand` item
+(group `z_commands`, order 1), not the app's own Ctrl+Shift+P palette.
+
+### Design
+
+- **Registration via the public `monaco.editor.addEditorAction` API** (not
+  `MenuRegistry` directly): it registers a command whose `run(editor, …)`
+  receives the **focused-or-active editor** — the same resolution Monaco's own
+  Cut/Copy context-menu items use (`clipboard.js` → `getFocusedCodeEditor()`,
+  priority 10000) — and appends an EditorContext menu item with the given
+  group/order/precondition. Verified against `standaloneEditor.js:107-149` and
+  `editorExtensions.js:167-183` (`runEditorCommand`).
+- **Per-tab actions need the editor instance.** `addEditorAction` registers ONE
+  global command per id, but Save / Save As / Open File location must act on the
+  editor the menu was opened in. A module-level registry
+  (`src/platform/editorContextMenu.js`) maps **Monaco editor instance → per-tab
+  entry** `{ save, saveAs, reveal }`; EditorComponent registers/unregisters its
+  entry (keyed on the instance from `onMount`, re-registered when `filePath`
+  changes so the Save As rebind stays fresh). The commands look the entry up by
+  the editor they receive.
+- **Global actions** (Open → `openFileInEditor`, Minimap → `toggleMinimap`) are
+  supplied by App.jsx via `setEditorContextMenuGlobalActions` (merged, not
+  replaced) and read at click time — so registration order doesn't matter.
+- **"Open File location (if applicable)"** uses a **per-editor context key**
+  `flexclaudeFileBacked`: EditorComponent creates it with
+  `editor.createContextKey(...)` and sets `!!filePath` on mount + on rebind.
+  The menu item's `precondition` (bare key → `ContextKeyExpr.has`, truthiness)
+  is evaluated against the editor's **scoped** context-key service — the same
+  service `createContextKey` writes to (`codeEditorWidget.js:212` scoped
+  service; `:224` child instantiation service binds it for contributions, so
+  ContextMenuController and `runEditorCommand`'s precondition check both read
+  it). Plain in-memory tabs therefore never show the item — mirroring the fab
+  menu, which only renders the button when `filePath` is set.
+- **Layout via menu groups** (`compareMenuItems`, `menuService.js:293-328`:
+  falsy groups last, `'navigation'` first, then lexical `localeCompare`, then
+  `order`):
+  - File actions in group **`'0_file'`** — `'0'` sorts before every built-in
+    group (`'11_share'`, `'1_modification'`, `'9_cutcopypaste'`, `'z_commands'`),
+    so they land on top. Orders: reveal 1, open 2, save 3, saveAs 4 (the user's
+    listed order).
+  - **Divider under them** is automatic: `fillInActions`
+    (`menuEntryActionViewItem.js:79-112`) pushes a `Separator` before each new
+    non-primary group, so the separator lands after the `'0_file'` group.
+  - **Minimap in `'z_commands'` order 0** — the built-in Command Palette group;
+    order 0 vs 1 puts Minimap directly before Command Palette with **no
+    separator between** (same group).
+- **F18 interaction**: the new items use group `'0_file'`/`'z_commands'` and
+  `flexclaude.`-prefixed command ids, so the F18 trim filter (drops group
+  `'navigation'` + blocklisted navigation ids) never touches them. The actions
+  module has a double-registration guard (checks `MenuRegistry.getMenuItems`
+  for an existing `flexclaude.editor.open` item) so a dev HMR re-evaluation
+  can't append duplicates.
+
+### Files
+
+- **New** `src/platform/editorContextMenu.js` — pure registry + constants
+  (command ids, groups, context-key name, `registerEditorContext` /
+  `unregisterEditorContext` / `getEditorContext` /
+  `setEditorContextMenuGlobalActions` / `getEditorContextMenuGlobalActions`).
+  No monaco import → unit-testable (F18 pattern).
+- **New** `src/platform/editorContextMenuActions.js` — side-effect module:
+  imports monaco + the registry, registers the five items via
+  `monaco.editor.addEditorAction` (guarded).
+- **New** `src/platform/editorContextMenu.test.js` — 12 tests (registry
+  semantics, global-action merge, group-sort invariants, constants).
+- **Modified** `src/components/EditorComponent.jsx` — side-effect import of the
+  actions module; `fileBackedKeyRef`; two effects (context key create/update;
+  registry register/unregister).
+- **Modified** `src/App.jsx` — `applyPatch` from `useSettings`; `toggleMinimap`
+  callback; effect handing `{ openFile, toggleMinimap }` to the registry.
+
+### Verification
+
+- `npm run test` — **170 tests pass** (12 new).
+- `npm run build:react` — Vite production build succeeds (EditorComponent chunk
+  builds; no import/syntax errors).
+- Monaco internals verified by reading the 0.58.0 source: `addEditorAction`
+  option names + `runEditorCommand` editor resolution; `createContextKey` on
+  `StandaloneCodeEditor` → scoped service; `ContextKeyExpr.has` truthiness;
+  `compareMenuItems` group/order sort; `fillInActions` separator placement.
+- **Not yet live-verified** (see HANDOFF next steps): the running instance is a
+  release build (pilot is a no-op there) and launching `npm run dev` needs the
+  hotkey free.
+
+### Known limits / notes
+
+- The Minimap context-menu item is a plain "Minimap" toggle (no On/Off label or
+  checkmark) — `addEditorAction` has no `toggled` support; the editor itself
+  shows the minimap state. A checkmark would need manual `MenuRegistry`
+  registration + a per-editor context key; deferred as not requested.
+- The commands rely on Monaco's focused-editor resolution at click time (same
+  as built-in Cut/Copy). If no editor is focused/active the command no-ops
+  gracefully (`getEditorContext(undefined)` → undefined).
+- The fab menu is untouched and still works (both paths coexist).
+
+---
+
+## 2026-12-17 — Editor tabs show an unsaved-changes star + prompt before closing
+
+**Goal** (user request): the editor tab should show a star/indicator when the
+file has **unsaved changes** (the user edited the buffer but hasn't saved), and
+closing such a tab should prompt before discarding the changes. This is a **new
+feature** — there was no dirty-buffer tracking before. It is deliberately
+separate from **F14** (external-change detection), which flags a tab when the
+file changes **on disk** after it was opened — a different concept. Both can be
+true at once, and F14 must keep working.
+
+### Design
+
+- **Dirty definition (decision record): exact buffer-vs-baseline comparison**,
+  not an "edited once" latch. A file-backed tab is dirty when its live buffer
+  differs from the content it was loaded from / last saved to. Undoing back to
+  the original content therefore **clears** the flag — no false "unsaved
+  changes" prompt for a buffer that matches the file again. A null baseline
+  (file not loaded yet / read failed) never flags — there is nothing to compare
+  against, so a transient "unknown" cannot raise a false "unsaved". Pure
+  decision in `src/platform/dirtyBuffer.js` (`isBufferDirty`), unit-tested.
+- **Reporting follows the F14 pattern**: EditorComponent owns the buffer and
+  reports dirty transitions up via a new `onDirtyChange(editorId, dirty)`
+  callback — **transition-only** (a `lastDirtyReportedRef` guard), so a
+  keystroke-per-change stream does not churn the parent. App.jsx mirrors it in
+  `dirtyRef` (a ref, read synchronously by the close interception) + a
+  `dirtyTick` state bumped only on an actual transition, so the tab star
+  re-renders. Mirrors `externalChangeRef`/`externalChangeTick` exactly.
+- **Dirty clears on**: save (`saveFile` re-baselines to the written buffer),
+  Save As (a `filePath`-change effect re-baselines — the buffer was just written
+  to the new file; the effect is guarded by `prevFilePathRef` so it never fires
+  on mount), and initial load / layout restore (the baseline is seeded from the
+  loaded content; `applyLayoutJson` also drops all dirty flags, mirroring F14).
+- **Scope: file-backed tabs only.** In-memory tabs are auto-saved to the layout
+  (debounced `scheduleSave`, no explicit save), so a dirty indicator is
+  meaningless there and a close prompt would be noise — they are excluded
+  (`handleEditorChange` only reports dirty when `filePath` is set). The user's
+  report was about "unsaved changes in the file".
+
+### Tab star + both-states handling
+
+- `iconFactory` (the tab button's leading content) now renders two independent,
+  visually distinct markers: a **blue ●** (`#4fc1ff`, `.editor-tab-dirty-dot`)
+  for unsaved changes and the existing **amber ★** (`#e8a33d`, F14) for
+  changed-on-disk. A tab that is BOTH shows **both** (wrapped in
+  `.editor-tab-indicators`, an inline-flex with a 0.25em gap) — hiding one would
+  lose information. Decision: show both, dirty first.
+- The F14 star's own styles are unchanged (only wrapped), so F14 is not broken.
+
+### Close prompt
+
+- New `confirmEditorTabClose(node)` picks the confirmation via the pure
+  `resolveEditorClosePrompt(dirty, extModified)` (unit-tested): `none` → close
+  immediately; `dirty` → unsaved-changes prompt; `external` → F14's
+  changed-on-disk prompt (**unchanged**); `both` → a combined prompt that
+  mentions both (unsaved changes lead — the user's own work is at risk). A
+  dialog failure fails safe (keep the tab open), matching F14.
+- Wired into **both** close paths: `handleLayoutAction` (the X button + the
+  single-tab-stretch close, which flexlayout routes through `onAction`) and
+  `closeActiveTab` (Ctrl+W + the palette "Close tab"). The confirm-redispatch in
+  `handleLayoutAction` drops both ref entries before re-dispatching;
+  `handleTerminalProcessExit` (the Ctrl+W funnel) drops both as well.
+
+### Edge cases
+
+- Tab closed → both `dirtyRef` and `externalChangeRef` entries dropped
+  (`handleTerminalProcessExit` + the `handleLayoutAction` redispatch).
+- Layout save/restore → `applyLayoutJson` drops all dirty flags; the restored
+  file-backed editors re-read their files (the layout stores only `filePath` for
+  them — `buildLayoutJson` skips content for file-backed tabs) and start clean.
+- Save As → dirty clears (the `filePath`-change effect re-baselines).
+- The star re-renders on dirty transitions via the `dirtyTick` bump (F14
+  pattern; flexlayout has no memo/PureComponent/shouldComponentUpdate, so the
+  App re-render refreshes the tab buttons and re-invokes `iconFactory`, whose
+  stable closure reads the fresh refs).
+
+### Evidence
+
+- `npm run test`: **158 passed** (147 baseline + **11 new** in
+  `src/platform/dirtyBuffer.test.js` — `isBufferDirty` exact comparison incl.
+  undo-back-to-original + null-baseline-never-flags + empty-string-is-a-real-
+  baseline; `resolveEditorClosePrompt` all four flag combinations). 11 test
+  files now (was 10).
+- `npx vite build`: clean — only the pre-existing >500 kB chunk-size warnings,
+  `✓ built in 20.88s`.
+- **Live end-to-end verification not run** (open a file, edit, confirm the ●
+  appears on the tab; close the tab, confirm the unsaved-changes prompt): the
+  user's packaged Electron app owns the global `` Alt+` `` hotkey (the Tauri app
+  treats quake-registration failure as fatal, exit 1). Live check is the natural
+  next step, blocked while the Electron app runs. The renderer-side logic is
+  covered by the unit tests + build above.
+
+### Known limitation (narrow, pre-existing architecture — not introduced here)
+
+- **Preset apply (F10) with a dirty file tab**: `applyLayoutJson` drops the
+  dirty flags, but a *reused* editor instance (same tab id + same `filePath`)
+  keeps its buffer (the `loadedRef` guard skips the re-read) and does not
+  re-report — so the star could clear while the buffer is still dirty. This is
+  narrow (preset apply is rare and would have to reuse the exact file tab) and
+  stems from the pre-existing buffer-preservation-across-preset-apply behaviour
+  (which also applies to F14's mtime baseline). Left as-is; worth a follow-up if
+  preset apply + dirty tabs ever matter.
+
+---
+
+## 2026-12-17 — App launch now focuses the first visible component
+
+**Goal** (user request): on app launch nothing was focused — the browser left
+focus on the body, so the user had to click into a component before typing.
+Expected: app launch focuses the first visible component in the layout. This is
+a **deliberate-behavior change, not a regression**: the old code intentionally
+avoided launch focus ("Restored layouts (app start, preset apply) never mark,
+so they keep whatever focus the browser gives — no focus stealing" — the F21
+comment in `useFocusManager.js`). The user now wants launch focus; preset apply
+and layout swaps must keep the old no-steal behaviour.
+
+### Design
+
+- **New `focusFirstVisible()` in `useFocusManager`**: retries via
+  `requestAnimationFrame` until `getVisibleComponents()` is non-empty, then
+  calls `focusComponent(visible[0])`. Components register asynchronously over
+  several frames (terminal on xterm `isReady`, editor on Monaco ready,
+  spreadsheet on mount; flexlayout's `tabEnableRenderOnDemand` mounts only each
+  tabset's selected tab), so the visible list is empty for the first few frames.
+  **Retry budget: 60 frames (~1 s at 60 fps)** — generous for cold xterm/Monaco
+  init. If nothing registers within the window (empty layout, or a layout swap
+  mid-window unregisters everything) it is a **silent no-op** — an empty layout
+  is not an error, so no warn.
+- **Focus-stealing guard**: before focusing, `shouldTakeInitialFocus(document.activeElement, document.body)`
+  must be true — i.e. focus is still on the body/null. If the user already
+  clicked into a component or opened the top bar during the retry window, the
+  launch focus stands down.
+- **Launch-only scope**: App.jsx fires it **once**, keyed on the first non-null
+  model, via `initialFocusDoneRef`. F10 preset apply goes through the same
+  `applyLayoutJson` → `setModel`, but the flag is already true by then, so
+  preset apply / layout swaps never re-trigger launch focus (no focus stealing).
+- **New pure module `src/platform/initialFocus.js`** (project convention: pure
+  decisions in `src/platform/`, node-testable): `shouldTakeInitialFocus(activeEl, bodyEl)`
+  — true when `activeEl` is null/undefined or the body (focus untouched); false
+  otherwise (user moved focus). `document.body` is passed in (not read inside)
+  so the helper stays pure and node-testable.
+
+### Wiring
+
+- `useFocusManager` returns `focusFirstVisible`; the F21 `pendingFocusRef`
+  comment updated (restored layouts no longer "keep whatever focus the browser
+  gives" at app start — launch uses the one-shot `focusFirstVisible`; preset
+  apply still doesn't mark).
+- App.jsx: destructures `focusFirstVisible`, adds `initialFocusDoneRef`, and a
+  `useEffect` on `[model, focusFirstVisible]` that fires once when the model
+  first becomes non-null.
+
+### Edge cases
+
+- **Empty layout** (no visible components) → retry budget exhausts, silent
+  no-op, no warn.
+- **First visible component's focusFunction fails** → the existing
+  `focusComponent` rAF retry + `console.warn` covers it (reused, nothing new).
+- **User interacts during the retry window** → `shouldTakeInitialFocus` returns
+  false → stand down (no focus stealing).
+- **Preset apply / layout swap** → `initialFocusDoneRef` already true → no
+  re-trigger.
+
+### Evidence
+
+- `npm run test`: **147 passed** (140 baseline + **7 new** in
+  `src/platform/initialFocus.test.js` — the pure `shouldTakeInitialFocus`
+  decision against mock stand-ins: null/undefined/body → true; any other element
+  → false; reference (not tagName) comparison; defensive bodyEl-null case).
+- `npx vite build`: clean — only the pre-existing >500 kB chunk-size warnings,
+  `✓ built in 22.08s`.
+- **Live end-to-end verification not run** (launch the app, confirm the first
+  terminal/editor gets focus): the user's packaged Electron app owns the global
+  `` Alt+` `` hotkey (the Tauri app treats quake-registration failure as fatal,
+  exit 1). Live launch check is the natural next step, blocked while the Electron
+  app runs. The renderer-side logic is covered by the unit tests + build above.
+
+---
+
+## 2026-12-17 — Clicking a tab now focuses the component inside it
+
+**Goal** (user report): clicking a tab with the mouse selects the tab, but
+keyboard focus is lost (falls to the body / stays on the tab button) instead of
+moving to the module (component) inside the clicked tab. Expected: clicking a
+tab should focus the component inside that tab, so the user can type immediately.
+The Ctrl+Tab focus fix and the close-tab focus fix were already good — this
+extends the same "focus the component on the tab" behaviour to mouse clicks.
+
+### Investigation — nothing focused the component on the click path
+
+Verified against the vendored flexlayout-react 0.7.15 source
+(`node_modules/flexlayout-react/lib/`):
+
+- **Tab click** → `TabButton.onClick` → `layout.doAction(Actions.selectTab(id))`
+  → the SELECT_TAB case in `Model.doAction` → `_setSelected(pos)` +
+  `_activeTabSet = parent` → `_changeListener(action)` → the app's
+  `onModelChange`. **Nothing on this path calls `focusComponent`** — that is the
+  bug. (Tab buttons are plain `div`s without `tabindex`, and the mousedown is
+  `preventDefault`'d by `DragDrop.startDrag`, so focus never lands on the button
+  either — it stays wherever it was, typically the body.)
+- **All three selection paths funnel through SELECT_TAB**: a tab-button click,
+  the Ctrl+Tab / Ctrl+Shift+Tab cycle (`cycleTab` → `model.doAction`), and the
+  command palette's "Jump to" all dispatch `Actions.selectTab` →
+  `new Action(SELECT_TAB, { tabNode })`. So `action.data.tabNode` carries the
+  tab id, and `handleModelChange` is the single consumer point.
+- **DELETE_TAB does NOT nest a SELECT_TAB**: `TabNode._delete` →
+  `TabSetNode._remove` → `adjustSelectedIndex` mutates the selection directly
+  (`_setSelected`), no nested action. So the close-focus fix (which focuses the
+  revealed tab itself) is not double-focused by a SELECT_TAB hook.
+
+### Design decision — one funnel, not a mouse-specific hook
+
+Two options were considered:
+
+- **(a) Hook the SELECT_TAB model-change path** and remove the now-redundant
+  explicit `focusComponent` calls in `cycleTab` and the palette. One consumer
+  covers mouse click, Ctrl+Tab and the palette jump; least duplication.
+- **(b) A mouse-specific hook** (e.g. in `handleLayoutAction`), keeping the
+  explicit calls in `cycleTab` / the palette.
+
+**Chose (a).** All three paths already dispatch the same action, so a single
+SELECT_TAB consumer is the cleanest, least-duplication funnel — the same
+"one consumer at the model-change point" reasoning as the close-focus fix. The
+explicit `focusComponent` calls in `cycleTab` and the palette become redundant
+(the hook fires for them too) and were removed; keeping them would focus twice.
+
+### Fix
+
+- **New pure module `src/platform/tabFocus.js`** (project convention: pure
+  decisions in `src/platform/`, node-testable — like `closeFocus.js` /
+  `focusTabset.js`):
+  - `resolveTabFocusTarget(model, action)` → the tab id to focus from a
+    SELECT_TAB action (`action.data.tabNode`), or `null` when there is nothing
+    to focus (no model/action, no tab id, or the id does not resolve to a real
+    tab node — defensive).
+  - `isComponentFocused(component, activeEl)` → true when the component's
+    registered root already contains the focused element (the already-focused
+    no-op decision).
+- **App.jsx wiring**:
+  - `handleModelChange` gains a SELECT_TAB branch: resolve the target, then
+    `focusComponent(targetId)` (reuses the Ctrl+Tab machinery — first visit via
+    the `requestFocus` mark, revisit via the rAF retry). Falls through to the
+    existing save/revision bump (the selection is part of the serialized layout).
+  - `cycleTab` and the palette "Jump to" no longer call `focusComponent`
+    themselves (the hook covers them; calling it too would focus twice).
+- **`useFocusManager.js`**:
+  - `registerFocusable` gains an optional 4th arg `rootElement` (the component's
+    container ref), stored on the focusable entry. Backward compatible — without
+    it the already-focused check simply never fires.
+  - `focusComponent`'s retry loop gains an **already-focused guard**: if the
+    component's root already contains `document.activeElement`, it has focus —
+    no-op (don't re-focus / don't steal) instead of burning the retry loop and
+    ending in a "never took focus" warn.
+- **Terminal / Editor / Spreadsheet components** pass their container ref as the
+  4th arg to `registerFocusable` (EditorComponent gained a `containerRef` on its
+  `.editor-container` div — `editorRef` holds the Monaco *instance*, not a DOM
+  node).
+
+### Edge cases
+
+- **Clicking the tab of the component you are already in** → the containment
+  guard no-ops (focus stays, no re-focus / no steal). Without the guard,
+  `focus()` is a no-op, `activeElement` never moves, and the retry loop ends in
+  a warn — the guard also removes that pre-existing noise from Ctrl+Tab on a
+  single-tab tabset.
+- **Clicking a tab in a different tabset** → flexlayout sets `_activeTabSet`
+  unconditionally in the SELECT_TAB case, so the Bug-A invariant (active tabset
+  follows the selection) holds with **no extra wiring**; pinned by an
+  integration test.
+- **First-visit tabs** (component not yet mounted) → `focusComponent`'s
+  `requestFocus` mark handles it (unchanged from the Ctrl+Tab fix).
+- **No regressions**: the F21 alt+arrow cycle (`focusNext`/`focusPrevious`) does
+  not use `focusComponent` and is untouched; the close-focus fix is untouched
+  (DELETE_TAB does not nest SELECT_TAB, verified).
+
+### Evidence
+
+- `npm run test`: **140 passed** (122 baseline + **18 new** in
+  `src/platform/tabFocus.test.js` — mock stand-ins for the two pure helpers plus
+  real-`Model` integration tests pinning the library facts the fix relies on:
+  SELECT_TAB carries the tab id in `action.data.tabNode` and fires even when the
+  tab was already selected; SELECT_TAB sets the active tabset; DELETE_TAB does
+  not nest SELECT_TAB).
+- `npx vite build`: clean — only the pre-existing >500 kB chunk-size warnings,
+  `✓ built in ~22s`.
+- **Live check not run**: the user's packaged Electron app owns the global
+  `` Alt+` `` hotkey (the Tauri app treats quake-registration failure as fatal);
+  the renderer-side logic is covered by the unit tests above. A live mouse-click
+  check is the natural next verification once the Electron app is quit.
+
+### Decisions / notes
+
+- **Why the single SELECT_TAB funnel over a mouse-specific hook**: all three
+  selection paths already dispatch the same action, so one consumer at the
+  model-change point is the least-duplication funnel and matches the
+  close-focus fix's reasoning. The redundant explicit calls were removed rather
+  than left to double-focus.
+- **Why the already-focused containment guard**: clicking the tab of the
+  component you are in must be a no-op. The guard checks
+  `root.contains(document.activeElement)` — true only when the component
+  genuinely has focus (a `display:none` element cannot hold focus), so it is
+  safe for the revisit-hidden retries (which still work) and for the
+  Ctrl+Tab / close-tab paths.
+- **DOM-timing logic is not unit-testable** (vitest suite is deliberately
+  node-only, `vitest.config.js`): the rAF-retry / `requestFocus`-mark half of
+  `focusComponent` and the containment check against `document.activeElement`
+  need a DOM. `isComponentFocused` is the pure decision half and is fully
+  tested; the rAF orchestration around it is not. Documented per the task's
+  allowance.
+
+---
+
+## 2026-12-17 — Closing a tab now focuses the tab revealed in its place
+
+**Goal** (user report): after closing a tab — Ctrl+W or the tab's X button —
+keyboard focus was lost (nothing focused / focus fell to the body). Expected:
+focus moves to the tab flexlayout reveals/selects when the closed tab goes away.
+
+### How the two close paths funnel (verified against flexlayout-react 0.7.15 source)
+
+Both paths end in `Actions.DELETE_TAB` on the model, and **both funnel through
+flexlayout's `onModelChange`** — `Model.doAction` always ends with its change
+listener (`model/Model.ts:432-434`), which `Layout` wires to the app's
+`onModelChange` prop (`view/Layout.tsx:279,324-329`):
+
+1. **Ctrl+W / context-menu "Close" / PTY exit** → `closeActiveTab()` /
+   `handleTerminalProcessExit` → direct `model.doAction(Actions.deleteTab(id))`
+   (bypasses `onAction`).
+2. **X button** (`view/TabButton.tsx:86`) and the single-tab-stretch close
+   (`view/TabSet.tsx:106`) → `layout.doAction` → the app's `onAction` hook
+   (`handleLayoutAction`) → `model.doAction`.
+
+So `handleModelChange` (App.jsx) is the single consumer point that covers both
+paths — chosen over hooking each close path separately (least duplication).
+
+### What flexlayout does to the selection on DELETE_TAB
+
+`TabNode._delete` → `TabSetNode._remove` → `adjustSelectedIndex`
+(`model/Utils.ts:48-69`), then `_tidy`:
+
+- closed tab **was the selection, not last** → selection index stays → the
+  **next** tab slides into it and becomes the selection;
+- closed tab **was the selection and last** → the **new last** tab is selected;
+- closed tab **was NOT the selection** → selection unchanged (or shifts down by
+  one to the *same* tab) → focus must **not** move;
+- closed tab was the **only** tab → selection becomes -1 and `_tidy` deletes the
+  empty tabset (`tabSetEnableDeleteWhenEmpty` defaults true,
+  `model/RowNode.ts:370-375`) → nothing revealed → focus must **not** be stolen.
+
+All four behaviours are pinned by unit tests against the **real** flexlayout
+`Model` (node-compatible), not just mocks.
+
+### The catch — the node is gone by the time `onModelChange` runs
+
+`doAction` rebuilds the id map (`_updateIdMap`) *before* notifying, so the
+deleted tab (and its parent tabset reference) is unreachable from the action's
+node id alone. The parent tabset + whether the closed tab was its selection must
+therefore be captured **before** the delete runs.
+
+### Fix
+
+- **New pure module `src/platform/closeFocus.js`** (project convention: pure
+  decisions in `src/platform/`, node-testable — like `focusTabset.js`):
+  - `captureCloseFocusContext(model, tabId)` → `{ tabsetId, wasSelected }` or
+    `null` (unknown id / not a tabset child / no model).
+  - `resolveCloseFocusTarget(model, ctx)` → the revealed tab's id, or `null`
+    when focus must be left alone (no ctx; closed tab was not the selection;
+    tabset gone/empty).
+- **App.jsx wiring** (44 lines added, no deletions):
+  - `closeFocusRef` holds the capture between the two synchronous moments
+    around the same `doAction` call.
+  - Capture in `handleTerminalProcessExit` (before its `model.doAction`) and in
+    `handleLayoutAction`'s DELETE_TAB branch (before flexlayout executes — the
+    F14 confirm-redispatch reuses the capture; the native dialog blocks any
+    interleaving action, and every other delete re-captures before its own
+    dispatch, so a stale capture from a cancelled confirm is never consumed).
+  - Consumer in `handleModelChange` on `DELETE_TAB`: resolve the target, then
+    **`focusComponent(targetId)`** (reuses the Ctrl+Tab machinery — handles
+    mounted-but-hidden revisits via rAF retry and first visits via the
+    `requestFocus` mark) **plus `handleFocusChange(targetId)`** to keep the Bug-A
+    invariant (active tabset follows keyboard focus; no-op when the tabset is
+    already active, i.e. the Ctrl+W case).
+
+### Timing
+
+`handleModelChange` runs synchronously inside `doAction`, **before** React
+commits the selection re-render (`Layout.onModelChange` only *schedules*
+`forceUpdate`). `focusComponent` is built for exactly this: the rAF retry loop
+waits out the commit (≤5 frames), and the `requestFocus` mark is consumed at
+mount. Same mechanism as the proven Ctrl+Tab fix — no new timing logic.
+
+### Edge cases
+
+- **Last tab in a tabset**: tabset deleted by `_tidy` → `getNodeById` misses →
+  `null` → no focus steal, no crash. (flexlayout then creates a fresh empty
+  tabset in an empty root — untouched.)
+- **Non-selected tab closed**: `wasSelected:false` → `null` → focus stays put
+  (even if it was in another tabset's component).
+- **Tabset with nothing selected** (`selected:-1`): `wasSelected:false` → no-op.
+- **Editor vs terminal vs spreadsheet tabs**: identical — the fix works on tab
+  ids, and `focusComponent` is component-agnostic (all three register via
+  `registerFocusable`).
+- **Externally-modified editor tab (F14)**: capture happens before the confirm
+  cancel; confirm-redispatch consumes it correctly; cancel leaves a stale
+  capture that is never consumed (every delete re-captures first).
+- **No regressions**: `cycleTab` (Ctrl+Tab), the F21 alt+arrow cycle, and
+  `focusComponent` itself are untouched; the new code only adds behaviour on
+  `DELETE_TAB`.
+
+### Evidence
+
+- `npm run test`: **122 passed** (103 baseline + **19 new** in
+  `src/platform/closeFocus.test.js` — mock stand-ins for the pure helpers plus
+  real-`Model` integration tests for the full capture→delete→resolve flow,
+  including the change-listener funnel).
+- `npx vite build`: clean — only the pre-existing >500 kB chunk-size warnings,
+  `✓ built in ~21s`.
+- **Live check not run**: the user's packaged Electron app was running and owns
+  the global `` Alt+` `` hotkey; the Tauri app treats quake-registration failure
+  as fatal (exit 1 before the window is built), and the user's process was not
+  killed (AGENTS.md rule). The renderer-side logic is covered by the unit tests
+  above; a live Ctrl+W / X-button check is the natural next verification once
+  the Electron app is quit.
+
+### Decisions / notes
+
+- **Why the model-change path over per-path hooks**: one consumer covers both
+  close paths (and any future `DELETE_TAB` dispatcher) with a single resolve +
+  focus call; per-path hooks would duplicate the decision and miss paths like
+  the PTY-exit toast close.
+- **Why a ref for the capture**: capture and consumption are two synchronous
+  moments around the same `doAction` call; `onModelChange` only receives
+  `(model, action)`, so there is no other channel. The ref is cleared on
+  consumption.
+- **DOM-timing logic is not unit-testable** (vitest suite is deliberately
+  node-only, `vitest.config.js`): the rAF-retry / `requestFocus`-mark half of
+  the fix lives in `useFocusManager.focusComponent` and needs a DOM. It is
+  unchanged from the Ctrl+Tab fix and proven there; the new pure decision logic
+  is fully tested. Documented per the task's allowance.
+
+---
+
 ## 2026-12-17 — Ctrl+Tab now focuses the component on the target tab
 
 **Goal** (user request, verbatim): *"When tab is being changed (with ctrl tab) -

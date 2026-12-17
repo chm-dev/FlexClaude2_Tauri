@@ -13,6 +13,19 @@ import {
 } from './platform/tabNaming';
 // Bug A: active-tabset sync decision (pure, unit-tested) — see the module note.
 import { resolveFocusTabsetSync } from './platform/focusTabset';
+// Close-focus fix: pre-delete capture + post-delete reveal decision (pure,
+// unit-tested) — see the module note.
+import { captureCloseFocusContext, resolveCloseFocusTarget } from './platform/closeFocus';
+// Tab-click focus fix: SELECT_TAB target resolution (pure, unit-tested) — see
+// the module note.
+import { resolveTabFocusTarget } from './platform/tabFocus';
+// Dirty-buffer (unsaved-changes) tracking: buffer-vs-baseline comparison +
+// close-prompt decision (pure, unit-tested) — see the module note.
+import { resolveEditorClosePrompt } from './platform/dirtyBuffer';
+// F22: editor context-menu global actions (Open / Minimap) — the registry the
+// context-menu commands read from; per-tab callbacks are registered by
+// EditorComponent. See src/platform/editorContextMenu.js.
+import { setEditorContextMenuGlobalActions } from './platform/editorContextMenu';
 // F5: tiny, always-mountable; imported directly (not lazy) so a toast can
 // appear the instant a PTY exits.
 import ToastStack, { MAX_TOASTS } from './components/ToastStack.jsx';
@@ -74,7 +87,7 @@ const isTextEntryTarget = (el) => {
 };
 
 const App = () => {
-  const { settings, applyLocalPatch } = useSettings();
+  const { settings, applyLocalPatch, applyPatch } = useSettings();
   const layoutRef = useRef(null);
   // F20: the top bar's root element. Ctrl+T shows *and* focuses it (TopBar
   // focuses itself on mount via this ref); the chord handler below checks
@@ -124,6 +137,39 @@ const App = () => {
     }
     // No transition → no re-render (the poll calls this every tick).
   }, []);
+  // Dirty-buffer (unsaved-changes) tracking for file-backed editor tabs.
+  // `dirtyRef` maps editor id → true when the live buffer differs from the
+  // content at the last load/save (the editor reports transitions via
+  // `handleDirtyChange`). A ref (not state) so the tab-close interception
+  // reads it synchronously; `dirtyTick` is bumped only on an actual transition
+  // so the tab star re-renders without churning on every keystroke. Mirrors the
+  // F14 `externalChangeRef`/`externalChangeTick` pattern above.
+  const dirtyRef = useRef({});
+  const [, setDirtyTick] = useState(0);
+  const handleDirtyChange = useCallback((editorId, dirty) => {
+    const was = !!dirtyRef.current[editorId];
+    if (dirty && !was) {
+      dirtyRef.current[editorId] = true;
+      setDirtyTick((t) => t + 1);
+    } else if (!dirty && was) {
+      delete dirtyRef.current[editorId];
+      setDirtyTick((t) => t + 1);
+    }
+    // No transition → no re-render.
+  }, []);
+  // Close-focus fix: context captured just before a DELETE_TAB removes a tab
+  // from the tree (its parent tabset + whether it was that tabset's selection).
+  // Consumed in `handleModelChange` — the single funnel both close paths pass
+  // through (Ctrl+W via direct `model.doAction`, X button via flexlayout's
+  // `layout.doAction`). A ref because capture and consumption are two
+  // synchronous moments around the same `doAction` call.
+  const closeFocusRef = useRef(null);
+  // Launch-focus fix: one-shot flag so the initial focus fires exactly once —
+  // when the model first becomes non-null (app launch). Later model swaps
+  // (F10 preset apply goes through the same `applyLayoutJson` → `setModel`)
+  // must NOT re-trigger it (that would be focus stealing; the user asked for
+  // launch only).
+  const initialFocusDoneRef = useRef(false);
   const [model, setModel] = useState(null); // Initialize model as null
   const [layoutRevision, setLayoutRevision] = useState(0);
   const [editorStates, setEditorStates] = useState({}); // To store { editorId: { content: '', language: '' } }
@@ -198,11 +244,24 @@ const App = () => {
   // structural change; the hook re-traverses the layout on that signal
   // instead of polling with a 1 s interval. Cycle bindings come from
   // settings; the listeners detach while the settings modal is open.
-  const { registerFocusable, unregisterFocusable, requestFocus, focusComponent } = useFocusManager(model, layoutRevision, {
+  const { registerFocusable, unregisterFocusable, requestFocus, focusComponent, focusFirstVisible } = useFocusManager(model, layoutRevision, {
     shortcuts: settings.shortcuts,
     enabled: !settingsOpen && !paletteOpen,
     onFocusChange: handleFocusChange,
   });
+
+  // Launch-focus fix: on app launch, focus the first visible component once.
+  // Fires when `model` first becomes non-null (the startup load path sets it —
+  // saved layout or default fallback); `initialFocusDoneRef` ensures it never
+  // re-fires on later model swaps (F10 preset apply). `focusFirstVisible`
+  // retries across frames until the layout's components have registered (they
+  // register asynchronously: terminal on xterm isReady, editor on Monaco ready)
+  // and stands down if the user has already moved focus.
+  useEffect(() => {
+    if (!model || initialFocusDoneRef.current) return;
+    initialFocusDoneRef.current = true;
+    focusFirstVisible();
+  }, [model, focusFirstVisible]);
 
   // Applies a saved layout JSON object: extracts per-tab editor/spreadsheet
   // state, resets the per-component counters from the tab ids, and swaps in
@@ -282,6 +341,9 @@ const App = () => {
     // F14: a layout swap replaces every tab — drop all external-change flags
     // (the new model's file-backed tabs re-record their baselines on mount).
     externalChangeRef.current = {};
+    // Dirty-buffer: same — a layout swap (incl. save/restore) replaces every
+    // tab; the restored editors re-read their files and start clean.
+    dirtyRef.current = {};
     setModel(Model.fromJson(loadedModelJson)); // Create the model instance for FlexLayout
 
     setTerminalCounter(maxTerm || 1); // Fallback to 1 if no tabs found or numbers are weird
@@ -480,12 +542,13 @@ const App = () => {
     const node = tabset?.getSelectedNode?.();
     const id = node?.getId?.();
     if (!id) return;
-    // F14: a flagged (externally modified) editor tab asks before closing —
-    // same confirmation as the tab close button (which flexlayout routes
-    // through `onAction`). `handleTerminalProcessExit` drops the ref entry.
-    if (isExternallyModifiedTab(node)) {
+    // F14 + dirty-buffer: a flagged (externally modified) or dirty (unsaved
+    // changes) editor tab asks before closing — same confirmation as the tab
+    // close button (which flexlayout routes through `onAction`).
+    // `handleTerminalProcessExit` drops the ref entries.
+    if (isDirtyTab(node) || isExternallyModifiedTab(node)) {
       void (async () => {
-        const okToClose = await confirmExternalChangeClose(node);
+        const okToClose = await confirmEditorTabClose(node);
         if (okToClose) handleTerminalProcessExit(id);
       })();
       return;
@@ -515,15 +578,13 @@ const App = () => {
     if (targetId) {
       // The same action a tab click dispatches: selects the tab and keeps its
       // tabset active (SELECT_TAB sets `_activeTabSet`), so focus stays put.
+      // Tab-click focus fix: the SELECT_TAB model change (handleModelChange)
+      // focuses the component on the target tab — the single funnel shared with
+      // mouse-click tab switching and the palette's "Jump to". No explicit
+      // focusComponent here; calling it too would focus twice.
       model.doAction(Actions.selectTab(targetId));
-      // Focus the component on the target tab (user request: switching tabs
-      // should focus what is on them). `focusComponent` handles both cases —
-      // already-mounted-but-hidden (revisit) and not-yet-mounted (first visit,
-      // render-on-demand) — and defers across frames until the element is
-      // focusable, because React has not committed the selectTab re-render yet.
-      focusComponent(targetId);
     }
-  }, [model, focusComponent]);
+  }, [model]);
 
   // F9: open a file in a new editor tab bound to its path. Native open
   // dialog (tauri-plugin-dialog); the tab config carries `filePath` so the
@@ -579,6 +640,20 @@ const App = () => {
       config: { filePath: path },
     });
   }, [editorCounter, requestFocus]);
+
+  // F22: Minimap toggle for the editor context menu (and the fab menu uses the
+  // same setting). Global — one setting for the whole app; the editor's own
+  // fab button toggles it identically.
+  const toggleMinimap = useCallback(() => {
+    applyPatch({ editorMinimap: !(settings.editorMinimap !== false) });
+  }, [applyPatch, settings.editorMinimap]);
+
+  // F22: hand the app-level context-menu actions (Open / Minimap) to the
+  // platform registry the context-menu commands read from. Per-tab actions
+  // (Save / Save As / Open File location) are registered by EditorComponent.
+  useEffect(() => {
+    setEditorContextMenuGlobalActions({ openFile: openFileInEditor, toggleMinimap });
+  }, [openFileInEditor, toggleMinimap]);
 
   // F9: Save As — native save dialog; writes the editor's current content
   // to the chosen path and binds the tab to the file (`config.filePath` +
@@ -801,6 +876,7 @@ const App = () => {
               onOpenFile={openFileInEditor}
               onSaveAs={saveAsInEditor}
               onExternalChange={handleExternalChange}
+              onDirtyChange={handleDirtyChange}
             />
           </Suspense>
         );
@@ -835,6 +911,12 @@ const App = () => {
       // F14: drop any external-change flag for the closing tab (the editor
       // component unmounts and stops polling; the ref entry must not linger).
       delete externalChangeRef.current[terminalId];
+      // Dirty-buffer: same — drop any unsaved-changes flag for the closing tab.
+      delete dirtyRef.current[terminalId];
+      // Close-focus fix: capture the parent tabset + selection state BEFORE the
+      // delete removes the node from the tree; `handleModelChange` consumes it
+      // to focus the tab flexlayout reveals in its place.
+      closeFocusRef.current = captureCloseFocusContext(model, terminalId);
       model.doAction(Actions.deleteTab(terminalId));
     }
   };
@@ -863,21 +945,79 @@ const App = () => {
   const isExternallyModifiedTab = (node) =>
     !!node && node.getComponent?.() === 'editor' && !!externalChangeRef.current[node.getId()];
 
-  // F14: flexlayout routes the tab close button through `layout.doAction`,
-  // which consults this `onAction` hook — returning `undefined` cancels the
-  // action. For a flagged editor tab we cancel the immediate close, ask the
+  // Dirty-buffer: true when the tab is a file-backed editor tab with unsaved
+  // buffer changes (the live buffer differs from the last load/save content).
+  const isDirtyTab = (node) =>
+    !!node && node.getComponent?.() === 'editor' && !!dirtyRef.current[node.getId()];
+
+  // Dirty-buffer + F14: confirmation shown before closing a file-backed editor
+  // tab that has unsaved changes, a changed-on-disk file, or both. Resolves
+  // true when the close should proceed. The two flags are independent:
+  //   - dirty only      → unsaved-changes prompt.
+  //   - external only   → F14's changed-on-disk prompt (unchanged behaviour).
+  //   - both            → a combined prompt that mentions both (unsaved changes
+  //     lead — it is the user's own work at risk).
+  // A dialog failure fails safe (false → the tab stays open), matching F14, so
+  // a broken dialog can never silently discard unsaved work.
+  const confirmEditorTabClose = async (node) => {
+    const id = node?.getId?.();
+    const prompt = resolveEditorClosePrompt(
+      !!dirtyRef.current[id],
+      !!externalChangeRef.current[id]
+    );
+    if (prompt === 'none') return true; // nothing to confirm
+    if (prompt === 'external') return confirmExternalChangeClose(node); // F14 unchanged
+    const name = node?.getName?.() || id || 'the file';
+    let message;
+    if (prompt === 'both') {
+      message =
+        `"${name}" has unsaved changes, and the file was also changed on disk ` +
+        `after this tab was opened.\n\n` +
+        `Closing discards your unsaved changes; the newer file on disk is not ` +
+        `modified. Close anyway?`;
+    } else {
+      message =
+        `"${name}" has unsaved changes.\n\n` +
+        `Closing the tab discards them permanently; the file on disk is not ` +
+        `modified. Close anyway?`;
+    }
+    try {
+      return await confirmNativeDialog(message, {
+        title: 'Unsaved changes',
+        kind: 'warning',
+        okLabel: 'Close tab',
+        cancelLabel: 'Keep open',
+      });
+    } catch (e) {
+      console.error('dirty-buffer: close confirmation failed:', e);
+      return false; // fail safe — keep the tab open
+    }
+  };
+
+  // F14 + dirty-buffer: flexlayout routes the tab close button through
+  // `layout.doAction`, which consults this `onAction` hook — returning
+  // `undefined` cancels the action. For a flagged (externally modified) or
+  // dirty (unsaved-changes) editor tab we cancel the immediate close, ask the
   // user, and re-dispatch the very same action directly on the model if they
   // confirm (a direct `model.doAction` bypasses `onAction`, so no re-entry).
   // Every other action passes through untouched.
   const handleLayoutAction = useCallback((action) => {
     if (action?.type === Actions.DELETE_TAB) {
       const id = action.data?.node;
+      // Close-focus fix: capture before flexlayout executes the delete — the
+      // node is gone from the tree by the time `onModelChange` runs. Covers the
+      // X button and the single-tab-stretch close. The confirm-redispatch below
+      // reuses this capture: the native dialog blocks any interleaving action,
+      // and every other delete re-captures before its own dispatch, so a stale
+      // capture (user cancelled) is never consumed.
+      closeFocusRef.current = captureCloseFocusContext(model, id);
       const node = model?.getNodeById?.(id);
-      if (isExternallyModifiedTab(node)) {
+      if (isDirtyTab(node) || isExternallyModifiedTab(node)) {
         void (async () => {
-          const okToClose = await confirmExternalChangeClose(node);
+          const okToClose = await confirmEditorTabClose(node);
           if (okToClose) {
             delete externalChangeRef.current[id];
+            delete dirtyRef.current[id];
             model?.doAction?.(action);
           }
         })();
@@ -885,25 +1025,45 @@ const App = () => {
       }
     }
     return action;
-    // `isExternallyModifiedTab`/`confirmExternalChangeClose` read only the ref
-    // and the dialog plugin, so `model` is the only meaningful dep.
+    // `isDirtyTab`/`isExternallyModifiedTab`/`confirmEditorTabClose` read only
+    // the refs and the dialog plugin, so `model` is the only meaningful dep.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model]);
 
-  // F14: the tab star. flexlayout renders `iconFactory`'s node as the tab
-  // button's leading content (before the name), so the name = filename
-  // convention and the F13 rename-disable stay untouched. Only flagged
-  // file-backed editor tabs get a star; everything else renders nothing.
+  // F14 + dirty-buffer: the tab indicators. flexlayout renders `iconFactory`'s
+  // node as the tab button's leading content (before the name), so the
+  // name = filename convention and the F13 rename-disable stay untouched.
+  // Two independent, visually distinct markers:
+  //   - dirty (unsaved changes): a blue ● — the user's own edits are at risk.
+  //   - external (F14, changed on disk): an amber ★ — the buffer may be stale.
+  // A tab that is BOTH shows both (the wrapper keeps them aligned); hiding one
+  // would lose information. Everything else renders nothing.
   const iconFactory = useCallback((node) => {
-    if (!isExternallyModifiedTab(node)) return null;
+    const dirty = isDirtyTab(node);
+    const ext = isExternallyModifiedTab(node);
+    if (!dirty && !ext) return null;
     return (
-      <span
-        className="editor-tab-ext-star"
-        title="Changed on disk — the buffer may be stale"
-      >
-        ★
+      <span className="editor-tab-indicators">
+        {dirty && (
+          <span
+            className="editor-tab-dirty-dot"
+            title="Unsaved changes — closing will discard them"
+          >
+            ●
+          </span>
+        )}
+        {ext && (
+          <span
+            className="editor-tab-ext-star"
+            title="Changed on disk — the buffer may be stale"
+          >
+            ★
+          </span>
+        )}
       </span>
     );
+    // `isDirtyTab`/`isExternallyModifiedTab` read only the refs, so the stable
+    // closure sees fresh state; the tick re-render refreshes the star.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -1098,9 +1258,10 @@ const App = () => {
 
   // F8: command palette entries, rebuilt each render so tab jumps and
   // handlers are always current. Tab jumps reuse the same `selectTab` action
-  // a tab click dispatches (works across tabsets) and then focus the component
-  // on the target tab, like the Ctrl+Tab cycle; the rest call the existing
-  // handlers verbatim — no duplicated logic.
+  // a tab click dispatches (works across tabsets); the SELECT_TAB model change
+  // (handleModelChange) focuses the component on the target tab — the single
+  // funnel shared with mouse-click tab switching and the Ctrl+Tab cycle. The
+  // rest call the existing handlers verbatim — no duplicated logic.
   const collectTabJumps = () => {
     const jumps = [];
     model?.visitNodes?.((node) => {
@@ -1112,11 +1273,11 @@ const App = () => {
         id: `jump-${id}`,
         label: `Jump to: ${name}`,
         run: () => {
+          // Tab-click focus fix: the SELECT_TAB model change focuses the
+          // component on this tab (the palette has already closed by the time
+          // `run` executes, so there is no input to steal focus back from). No
+          // explicit focusComponent here — that would focus twice.
           model.doAction(Actions.selectTab(id));
-          // Same focus-on-target-tab behaviour as the Ctrl+Tab cycle (the
-          // palette has already closed by the time `run` executes, so there is
-          // no input to steal focus back from).
-          focusComponent(id);
         },
       });
     });
@@ -1264,6 +1425,44 @@ const App = () => {
     // skip the save + revision bump to avoid a wasteful layout write per focus
     // change. Real structural changes (add/close/move/…) still save.
     if (action?.type === Actions.SET_ACTIVE_TABSET) return;
+    // Close-focus fix: a tab was deleted — move focus to the tab flexlayout
+    // revealed in its place. Both close paths funnel through here (Ctrl+W via
+    // direct `model.doAction`, X button via flexlayout's `layout.doAction`), so
+    // this single consumer covers both. The capture ran just before the delete
+    // (the node is gone from the tree now); `resolveCloseFocusTarget` returns
+    // null when there is nothing to focus — the closed tab was not the
+    // selection (selection unchanged → focus stays put) or the last tab closed
+    // (tabset gone/empty → do not steal focus).
+    if (action?.type === Actions.DELETE_TAB) {
+      const ctx = closeFocusRef.current;
+      closeFocusRef.current = null;
+      const targetId = resolveCloseFocusTarget(newModel, ctx);
+      if (targetId) {
+        // `focusComponent` handles both the mounted-but-hidden (revisit) and
+        // the not-yet-mounted (first visit) case — React has not committed the
+        // selection re-render yet, so it defers across frames (rAF retry /
+        // requestFocus mark), same as the Ctrl+Tab cycle.
+        focusComponent(targetId);
+        // Bug A invariant: the active tabset follows keyboard focus. No-op when
+        // the tabset is already active (the Ctrl+W case).
+        handleFocusChange(targetId);
+      }
+    }
+    // Tab-click focus fix: a tab was selected — by a mouse click on the tab
+    // button, by the Ctrl+Tab cycle, or by the palette's "Jump to" (all three
+    // dispatch Actions.selectTab, so this is the single funnel). Focus the
+    // component inside the selected tab so the user can type immediately.
+    // flexlayout already set the active tabset to the clicked tab's tabset
+    // (SELECT_TAB sets _activeTabSet), so the bug-A invariant holds with no
+    // extra wiring; focusComponent no-ops when the component is already
+    // focused. Falls through to the save/revision bump below (the selection is
+    // part of the serialized layout).
+    if (action?.type === Actions.SELECT_TAB) {
+      const targetId = resolveTabFocusTarget(newModel, action);
+      if (targetId) {
+        focusComponent(targetId);
+      }
+    }
     // Structural change: save immediately (see note above).
     if (model && window.electronAPI && window.electronAPI.saveLayout) {
       window.electronAPI.saveLayout(buildLayoutJson(newModel));
