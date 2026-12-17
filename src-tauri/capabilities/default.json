@@ -10,6 +10,7 @@
     "opener:allow-default-urls",
     "dialog:allow-open",
     "dialog:allow-save",
+    "dialog:allow-confirm",
     "pilot:default"
   ]
 }

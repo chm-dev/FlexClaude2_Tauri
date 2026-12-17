@@ -7,44 +7,48 @@ or the proof. The plan, design and decision log live in `PORTING_PLAN.md`.
 
 ## Current state
 
-**Branch `feature/post-m6-improvements`** at `43686e1`, tree clean. The
-post-M6 roadmap is **complete**: F1–F12, P1–P10, the user-added features
-(context menu, shell-based tab naming, floating editor controls, top-bar
-title removal) and a dependency-upgrade pass — plus post-roadmap fixes:
-split shell inheritance (`ba9f29e`), editor Save/Open (`4815283`), build
-fix record (`06a86b4`), tab-jump shortcut removal (`10cd9cf`), quake-height
-resize shortcuts (`6c4be2d`, default direction inverted in `0b491f1`:
-ArrowUp decreases / ArrowDown increases), unified tab naming (`949baa8`),
-top-bar trim + 2x cog (`b209700`), zero terminal-wrapper padding (`21f58fe`),
-panel chrome unification (`5f2ef92`), terminal 3px inset + tabset fix
-(`43686e1`). PROGRESS.md has the hashes + evidence.
+**Branch `feature/post-m6-improvements`** (HEAD `7cbea93`), **working tree has
+uncommitted changes** (not committed per instruction). The post-M6 roadmap is
+**complete** — F1–F12, P1–P10, the user-added features (context menu, shell-based
+tab naming, floating editor controls, top-bar title removal) and a
+dependency-upgrade pass — plus post-roadmap fixes and **Batch 2 (F13–F23)**. The
+latest uncommitted work is **two renderer bug fixes + a tab-focus fix**
+(mechanics + evidence in PROGRESS.md):
+
+- **Bug A** — a new terminal/editor/spreadsheet/split landed in the **wrong**
+  tabset after the alt+arrow component-focus cycle moved focus. Cause:
+  flexlayout-react 0.7.15 updates its "active tabset" only on mouse actions
+  (tab click / mousedown), never on a programmatic `focus()`, so it went stale.
+  Fix: sync the active tabset with keyboard focus — `useFocusManager.onFocusChange`
+  → `Actions.setActiveTabset`; the pure decision lives in
+  `src/platform/focusTabset.js`. Mouse behaviour and every active-tabset consumer
+  (add paths, split, cwd inheritance, Ctrl+W/S, Ctrl+Tab) are consistent now.
+- **Bug B** — the top bar stayed open after a chord action. Fix: close it after
+  **every** chord (`setIsTopBarVisible(false)` in the chord handler); focus lands
+  somewhere sensible for all six chords.
+- **Ctrl+Tab focus** — switching tabs (Ctrl+Tab / Ctrl+Shift+Tab, and the
+  palette's "Jump to") now focuses the component on the target tab. New
+  `focusComponent` in `useFocusManager`: flexlayout mounts a tab's component
+  lazily and keeps it mounted-but-`display:none` after the first visit, and
+  React has not committed the `selectTab` re-render yet — so first visit uses the
+  F21 `requestFocus` mark, revisit defers an rAF focus that retries until
+  `document.activeElement` moves. Mouse-click tab switching is deliberately
+  unchanged (handled inside flexlayout; click-to-select is standard behaviour).
 
 | Piece | State |
 |---|---|
-| Renderer (`src/`) | M6 + all F/P features; vitest suite (58 tests, `npm run test`) |
-| `src-tauri` | M6 + F1 cwd hook, clipboard, presets, history store, log rotation; 69 cargo tests |
+| Renderer (`src/`) | M6 + all F/P features + Batch 2 + post-roadmap fixes + Bug A/B + Ctrl+Tab focus; vitest suite (**103 tests**, `npm run test`) |
+| `src-tauri` | M6 + F1 cwd hook, clipboard, presets, history store, log rotation, F15 reveal, F14 `get_file_mtime`, F16 pwd tracing (cmd/WSL OSC 7 hooks), F23 shortcut keys (`tab_next`/`tab_previous` + migration); 78 cargo tests |
 | Vendored PTY | unchanged: `portable-pty` 0.9.0 + P1/P2, `PATCHES.md` |
 | Deps | tauri 2.13.1, monaco 0.58.0; skips documented in PROGRESS.md |
 
-## Feature backlog — requested 2026-12-17 (docs-only session; not started)
+## Feature backlog
 
-For the next dev sessions; details in PROGRESS.md and PORTING_PLAN.md §7
-("Batch 2", F13–F18). F17 is gated — do not start it unprompted.
+F13–F23 are **done** (details in PROGRESS.md). F17 is gated — do not start it
+unprompted.
 
-1. **F13 — disable tab rename for file-backed editor tabs**: when a tab holds
-   the actual file from disk, the tab name is the filename; rename disabled.
-2. **F14 — modified-file protection in the editor**: star on the tab title +
-   alert before closing when a file opened from disk changes. *Confirm scope
-   with the user first* (dirty buffer vs. external change detection).
-3. **F15 — "Open File location" in the editor context menu** for tabs opened
-   from disk (reveal the file in Explorer).
-4. **F16 — pwd tracing across all known shells**: custom implementation per
-   shell (cmd, bash); shell ids `cmd`, `powershell`, `wps`, `wsl`.
-5. **F17 — status bar: GATED by the user.** More specifics needed before
+1. **F17 — status bar: GATED by the user.** More specifics needed before
    actionable; kept in the backlog so it is not forgotten.
-6. **F18 — trim the Monaco editor context menu (if possible)**: remove the
-   first group — Go to Definition, Go to References, Go to Symbol, Peek.
-   Feasibility to confirm in Monaco 0.58.0; user said "if possible".
 
 ## Next steps
 
@@ -61,6 +65,15 @@ For the next dev sessions; details in PROGRESS.md and PORTING_PLAN.md §7
 
 ## Known rough edges, expected and not bugs
 
+* **F16 cwd tracing works only for PowerShell — user-deferred, do not start
+  fixing unprompted**: cmd is blocked by this machine's Clink autorun (Clink
+  replaces the cmd prompt, so the OSC 7 hook never fires — graceful, cwd
+  unknown; the app deliberately does not pass `/D`, which would strip the
+  user's AutoRun/Clink) and WSL is unconfirmed. The hook is verified correct on
+  a clean cmd via `cargo test -- --ignored` (the 3 F16 live tests are
+  `#[ignore]`d). Recorded as a known issue at the user's request — do not
+  investigate or fix without being asked; the cwd/OSC 7 code in `src-tauri` is
+  off-limits for this.
 * **Pilot `ipc save_settings` / `save_shells` do not update the running app's
   React state** (settings load once on mount) — backend-side changes need an
   app restart before the UI path sees them.
@@ -95,3 +108,9 @@ For the next dev sessions; details in PROGRESS.md and PORTING_PLAN.md §7
 ## Open questions
 
 * The plan has not had a start-to-finish consistency read since D22.
+* F23 rebinds the component-focus cycle to alt+arrowleft/right (tab navigation
+  took ctrl+tab/ctrl+shift+tab). `useFocusManager` intercepts those with
+  preventDefault+stopPropagation in capture phase, so they never reach a
+  terminal. Worth a live check that alt+left/right don't collide with shell
+  word-movement or other bindings (bash readline uses M-f/M-b, PSReadLine
+  ctrl+arrows — alt+arrows are likely free, but confirm); rebind if they do.

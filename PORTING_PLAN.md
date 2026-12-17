@@ -716,6 +716,11 @@ touched). F17 is gated by the user — do not start unprompted.
 | F16 | pwd tracing across all known shells | Custom implementation per shell: cmd, bash. Known shell ids: `cmd`, `powershell`, `wps`, `wsl`. |
 | F17 | Status bar | **Gated by the user** — more specifics needed before actionable; kept in the backlog so it is not forgotten. |
 | F18 | Trim Monaco editor context menu (if possible) | Remove the first context-menu group: Go to Definition, Go to References, Go to Symbol, Peek. User said "if possible" — verify feasibility in Monaco 0.58.0 (candidate direction: filter context-menu actions via editor override / menu registry; unverified). |
+| F19 | Remove SPLIT from the top bar | Drop the SPLIT control from the top bar; underlying split feature (F2) stays unless told otherwise. |
+| F20 | Chord-style shortcuts after top bar shown | Ctrl+T opens + focuses the top bar; while focused, single-key chords apply (e.g. T = new terminal). Extends shortcuts.js SHORTCUT_ACTIONS / settings.rs Shortcuts; needs a top-bar-focused context + conflict detection. |
+| F21 | Focus new module instance after init | Any newly created module (terminal, editor, …) is focused right after it is initiated. |
+| F22 | Module instance numbering reflects current state | Name "Editor" if no other Editor is on the layout; counter must not increment per session-created instance (today: create → close → create = "Editor 2"). Related to P5 (derive counters from ids). |
+| F23 | Tab navigation on currently focused layout part | Default Ctrl+Shift+Tab; cycles tabs within the focused layout part (tabset). Scoped to the focused part, not global. Extends the shortcut system. |
 
 ---
 

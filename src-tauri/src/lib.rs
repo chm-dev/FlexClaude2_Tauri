@@ -320,6 +320,8 @@ pub fn run() {
             commands::clipboard::read_clipboard_text,
             commands::files::read_text_file,
             commands::files::write_text_file,
+            commands::files::reveal_file_in_explorer,
+            commands::files::get_file_mtime,
             commands::shells::get_available_shells,
             commands::shells::get_custom_shells,
             commands::shells::save_shells,

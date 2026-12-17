@@ -7,6 +7,8 @@ import {
   SHELL_TAB_NAMES,
   terminalTabBaseName,
   nextFreeSuffixedName,
+  nextGenericTabName,
+  GENERIC_COMPONENT_BASE_NAMES,
   capitalizeGenericTabName,
 } from './tabNaming';
 
@@ -50,6 +52,51 @@ describe('nextFreeSuffixedName', () => {
   it('handles an empty/missing used set', () => {
     expect(nextFreeSuffixedName('Terminal', new Set())).toBe('Terminal');
     expect(nextFreeSuffixedName('Terminal', undefined)).toBe('Terminal');
+  });
+});
+
+// F22: generic editor/spreadsheet tab names are layout-derived — the base
+// name is used when free, the " N" suffix only when a tab with that base
+// name is actually on the layout (no per-session counter).
+describe('nextGenericTabName', () => {
+  it('names a generic tab after its component when the base is free', () => {
+    expect(nextGenericTabName('editor', new Set())).toBe('Editor');
+    expect(nextGenericTabName('spreadsheet', new Set())).toBe('Spreadsheet');
+    expect(nextGenericTabName('editor', undefined)).toBe('Editor');
+  });
+
+  it('appends the first free suffix only when the base is taken', () => {
+    expect(nextGenericTabName('editor', new Set(['Editor']))).toBe('Editor 2');
+    expect(nextGenericTabName('editor', new Set(['Editor', 'Editor 2']))).toBe('Editor 3');
+    expect(nextGenericTabName('spreadsheet', new Set(['Spreadsheet', 'Spreadsheet 2', 'Spreadsheet 3']))).toBe('Spreadsheet 4');
+  });
+
+  it('create → close → create yields the bare base name again (F22)', () => {
+    // The old session-counter behaviour named the second editor "Editor 2"
+    // even after the first was closed; the layout-derived name does not.
+    const afterFirstCreate = nextGenericTabName('editor', new Set());
+    expect(afterFirstCreate).toBe('Editor');
+    // … the tab is closed, so the layout holds no editor tab anymore:
+    const afterClose = nextGenericTabName('editor', new Set());
+    expect(afterClose).toBe('Editor');
+    // With the first tab still open, the second one is "Editor 2":
+    expect(nextGenericTabName('editor', new Set(['Editor']))).toBe('Editor 2');
+  });
+
+  it('ignores file-backed and shell-named tabs when picking the base', () => {
+    // File-backed editor tabs are named after the file; they never block the
+    // generic base name.
+    expect(nextGenericTabName('editor', new Set(['notes.txt', 'README.md']))).toBe('Editor');
+    // Shell-named terminal tabs are irrelevant to the editor base name.
+    expect(nextGenericTabName('editor', new Set(['cmd', 'git bash']))).toBe('Editor');
+  });
+
+  it('maps the known components and capitalizes unknown ids as a fallback', () => {
+    expect(GENERIC_COMPONENT_BASE_NAMES.editor).toBe('Editor');
+    expect(GENERIC_COMPONENT_BASE_NAMES.spreadsheet).toBe('Spreadsheet');
+    expect(nextGenericTabName('widget', new Set())).toBe('Widget');
+    expect(nextGenericTabName('widget', new Set(['Widget']))).toBe('Widget 2');
+    expect(nextGenericTabName(undefined, new Set())).toBe('Tab');
   });
 });
 

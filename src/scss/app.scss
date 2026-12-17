@@ -607,6 +607,18 @@
   }
 }
 
+// F14: external-change indicator on file-backed editor tabs. flexlayout
+// renders iconFactory's node as the tab button's leading content (before the
+// name, separated by the button's 0.3em flex gap), so the "name = filename"
+// convention and the F13 rename-disable stay untouched. The amber star reads
+// as "attention" against the dark tab chrome: this file changed on disk since
+// the buffer was loaded (hover the tab for the path, the star for the reason).
+.editor-tab-ext-star {
+  color    : #e8a33d;
+  font-size: 0.9em;
+  line-height: 1;
+}
+
 .flexlayout__tabset_header {
   background  : var(--bg-secondary) !important;
   border-color: var(--flexlayout-border) !important;

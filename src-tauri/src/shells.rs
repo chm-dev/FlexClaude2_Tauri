@@ -112,18 +112,30 @@ fn shell_exists(executable: &str) -> bool {
     matches!(cmd.status(), Ok(status) if status.success())
 }
 
-/// F1: cwd-tracking hook for the PowerShell-family shells. Neither `pwsh`
-/// (PowerShell 7) nor `wps` (Windows PowerShell) emits OSC 7 natively under
-/// ConPTY, so the spawn args gain a `-Command` preamble that wraps the
-/// `prompt` function: every prompt render writes an OSC 7 file URI for the
-/// current directory, which the PTY reader parses (`pty/session.rs`). The
-/// wrapper *chains* to the user's prompt (profile or built-in default) — it
-/// never replaces it — and is installed after the profile loads, so it wins
-/// over profile prompts without clobbering them.
+/// F1/F16: cwd-tracking hooks. Each built-in shell gets a spawn-time hook
+/// that reports its working directory over OSC 7 (`ESC ] 7 ; file://… `),
+/// which the PTY reader parses (`pty/session.rs`) so a split or new tab can
+/// inherit it. Custom shells (`custom-N`) get no hook (F11): their cwd stays
+/// unknown and splits from them fall back to home.
 ///
-/// cmd.exe has no comparable hook mechanism and `wsl.exe` hands off to the
-/// distro's login shell; those terminals keep cwd unknown, and splits off
-/// them fall back to home (the pre-F1 behaviour).
+/// - **pwsh/wps** (F1): a `-Command` preamble wraps the `prompt` function so
+///   every prompt render writes an OSC 7 file URI. The wrapper *chains* to the
+///   user's prompt (profile or built-in default) — it never replaces it — and
+///   is installed after the profile loads, so it wins over profile prompts
+///   without clobbering them.
+/// - **cmd** (F16): `cmd /k` gains a `prompt` command whose template opens
+///   with an OSC 7 sequence (`$e]7;file:///$p$e\` — `$e` is ESC, `$p` the
+///   current drive+path with backslashes, terminated by ST `$e\`). An
+///   `if defined PROMPT` guard chains to a user-set `%PROMPT%` instead of
+///   clobbering it; otherwise the default `$p$g` prompt is used. The scanner
+///   normalises the backslashes (`C:\x` → `C:/x`).
+/// - **wsl** (F16): `wsl.exe -e bash -c '<hook>'` defines a `__fc_osc7`
+///   function (prints OSC 7 for `$PWD`), exports it and `PROMPT_COMMAND`, then
+///   `exec -l bash` — the login shell imports both from the environment
+///   (verified: bash imports `PROMPT_COMMAND` from env) and fires the hook on
+///   every prompt. The reported cwd is a Linux path, which the scanner accepts.
+///   An inherited Linux cwd is prepended as `cd -- '<path>' 2>/dev/null` so a
+///   split starts there; a stale path falls back to the default, not an error.
 const CWD_HOOK: &str = concat!(
     "$__fc_orig = $function:prompt; ",
     "$function:global:prompt = { ",
@@ -135,19 +147,68 @@ const CWD_HOOK: &str = concat!(
     "} ",
 );
 
-/// Returns `shell` with the OSC 7 prompt hook added (pwsh/wps only).
+/// F16: cmd.exe prompt template that opens with an OSC 7 file URI. `$e` is
+/// ESC, `$p` the current drive+path (backslashes), `$g` `>`. The
+/// `if defined PROMPT` guard preserves a user-set `%PROMPT%`; the else branch
+/// reproduces the default `$P$G` prompt. Passed as the single argument of
+/// `cmd /k` (the built-in's base args are `["/k"]`).
+const CMD_CWD_HOOK: &str =
+    "if defined PROMPT (prompt $e]7;file:///$p$e\\%PROMPT%) else (prompt $e]7;file:///$p$e\\$p$g)";
+
+/// F16: bash hook for WSL. Defines `__fc_osc7` (prints an OSC 7 file URI for
+/// `$PWD`), exports the function and `PROMPT_COMMAND` so the `exec -l bash`
+/// login shell imports both from the environment and fires the hook on every
+/// prompt. `\033`/`\007` are literal — bash's printf interprets them.
+const WSL_CWD_HOOK: &str = r#"__fc_osc7() { printf '\033]7;file://%s\007' "$PWD"; }; export -f __fc_osc7; PROMPT_COMMAND=__fc_osc7; export PROMPT_COMMAND; exec -l bash"#;
+
+/// F16: a Linux cwd is safe to embed in the WSL spawn command (single-quoted)
+/// when it is absolute, bounded, and free of characters that could break out
+/// of the quotes or the command line. Everything else (Windows paths, quotes,
+/// `$`, backslash, control characters) is rejected — the split then falls back
+/// to the shell default rather than risking a broken spawn.
+pub fn wsl_cwd_is_safe(p: &str) -> bool {
+    !p.is_empty()
+        && p.starts_with('/')
+        && p.len() <= 4096
+        && !p
+            .chars()
+            .any(|c| c == '\'' || c == '"' || c == '`' || c == '$' || c == '\\' || c < ' ')
+}
+
+/// Returns `shell` with the OSC 7 cwd hook added (F1/F16). `inherited_cwd` is
+/// the directory a split/new tab should start in; for WSL it is a Linux path
+/// baked into the hook as a `cd`, for the other shells it is ignored (the
+/// caller passes it to CreateProcess instead).
 ///
 /// F11: custom profiles never match here (their ids are `custom-N` or
-/// user-chosen but never `powershell`/`wps` — reserved ids are rejected by
-/// [`normalize_custom`]), so they get no hook: their cwd stays unknown and
-/// splits from them fall back to home, as with cmd.exe/wsl.
-pub fn with_cwd_hook(shell: &ShellDef) -> ShellDef {
-    if shell.id != "powershell" && shell.id != "wps" {
-        return shell.clone();
-    }
+/// user-chosen but never `powershell`/`wps`/`cmd`/`wsl` — reserved ids are
+/// rejected by [`normalize_custom`]), so they get no hook: their cwd stays
+/// unknown and splits from them fall back to home.
+pub fn with_cwd_hook(shell: &ShellDef, inherited_cwd: Option<&str>) -> ShellDef {
     let mut out = shell.clone();
-    out.args.push("-Command".to_owned());
-    out.args.push(CWD_HOOK.to_owned());
+    match shell.id.as_str() {
+        "powershell" | "wps" => {
+            out.args.push("-Command".to_owned());
+            out.args.push(CWD_HOOK.to_owned());
+        }
+        "cmd" => {
+            // Base args are `["/k"]`; the hook is the command `/k` runs.
+            out.args.push(CMD_CWD_HOOK.to_owned());
+        }
+        "wsl" => {
+            out.args.push("-e".to_owned());
+            out.args.push("bash".to_owned());
+            out.args.push("-c".to_owned());
+            let hook = match inherited_cwd {
+                Some(p) if wsl_cwd_is_safe(p) => {
+                    format!("cd -- '{p}' 2>/dev/null; {WSL_CWD_HOOK}")
+                }
+                _ => WSL_CWD_HOOK.to_owned(),
+            };
+            out.args.push(hook);
+        }
+        _ => {}
+    }
     out
 }
 
@@ -350,6 +411,67 @@ mod tests {
         assert!(
             normalize_custom(&[profile("", "A", "a.exe"), profile("custom-1", "B", "b.exe")])
                 .is_err()
+        );
+    }
+
+    /// F16: only absolute, quote-free, bounded Linux paths are safe to embed
+    /// in the WSL spawn command; everything else falls back to the default.
+    #[test]
+    fn wsl_cwd_safety() {
+        assert!(wsl_cwd_is_safe("/home/user"));
+        assert!(wsl_cwd_is_safe("/mnt/c/dev/AI/FlexClaude2_RUST"));
+        assert!(wsl_cwd_is_safe("/home/my dir/project"));
+        assert!(!wsl_cwd_is_safe(""));
+        assert!(!wsl_cwd_is_safe("C:\\Users")); // Windows path
+        assert!(!wsl_cwd_is_safe("relative/path")); // not absolute
+        assert!(!wsl_cwd_is_safe("/home/user'; rm -rf /")); // quote breakout
+        assert!(!wsl_cwd_is_safe("/home/$(whoami)")); // command substitution
+        assert!(!wsl_cwd_is_safe("/home/user\n/etc")); // newline
+        assert!(!wsl_cwd_is_safe(&"/".repeat(5000))); // over the length cap
+    }
+
+    /// F1/F16: each built-in shell gets its hook; custom shells get none.
+    #[test]
+    fn with_cwd_hook_per_shell() {
+        let cmd = ShellDef::new("cmd", "Command Prompt", "cmd.exe", &["/k"], "cmd");
+        assert_eq!(with_cwd_hook(&cmd, None).args, vec!["/k", CMD_CWD_HOOK]);
+
+        let pwsh = ShellDef::new("powershell", "PowerShell 7", "pwsh.exe", &["-NoExit"], "powershell");
+        let hooked = with_cwd_hook(&pwsh, None);
+        assert_eq!(hooked.args.len(), 3);
+        assert_eq!(hooked.args[1], "-Command");
+        assert_eq!(hooked.args[2], CWD_HOOK);
+
+        let wsl = ShellDef::new("wsl", "WSL", "wsl.exe", &[], "wsl");
+        assert_eq!(
+            with_cwd_hook(&wsl, None).args,
+            vec!["-e", "bash", "-c", WSL_CWD_HOOK]
+        );
+
+        // Custom shell: no hook (F11).
+        let custom = ShellDef::new("custom-1", "Git Bash", "bash.exe", &[], "custom");
+        assert_eq!(with_cwd_hook(&custom, None).args, Vec::<String>::new());
+    }
+
+    /// F16: a safe inherited Linux cwd is baked into the WSL hook as a `cd`;
+    /// an unsafe one (or a Windows path) is ignored.
+    #[test]
+    fn with_cwd_hook_wsl_inherits_cwd() {
+        let wsl = ShellDef::new("wsl", "WSL", "wsl.exe", &[], "wsl");
+
+        let hooked = with_cwd_hook(&wsl, Some("/home/user/proj"));
+        assert_eq!(hooked.args.len(), 4);
+        assert_eq!(
+            hooked.args[3],
+            format!("cd -- '/home/user/proj' 2>/dev/null; {WSL_CWD_HOOK}")
+        );
+
+        // Windows path: not a safe WSL cwd → no cd prefix.
+        assert_eq!(with_cwd_hook(&wsl, Some("C:\\Users")).args[3], WSL_CWD_HOOK);
+        // Unsafe Linux path (quote breakout): no cd prefix.
+        assert_eq!(
+            with_cwd_hook(&wsl, Some("/home/x'; rm -rf /")).args[3],
+            WSL_CWD_HOOK
         );
     }
 }

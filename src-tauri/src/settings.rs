@@ -54,6 +54,12 @@ pub struct Shortcuts {
     pub toggle_top_bar: String,
     pub focus_next: String,
     pub focus_previous: String,
+    /// F23: cycle the selected tab within the focused tabset (next/previous,
+    /// wrapping). Scoped to the active tabset, never global. These took over
+    /// the tab keys (`ctrl+tab` / `ctrl+shift+tab`); the component-focus cycle
+    /// (`focus_next`/`focus_previous`) rebinds to alt+arrows.
+    pub tab_next: String,
+    pub tab_previous: String,
     pub terminal_search: String,
     pub open_settings: String,
     pub split_terminal: String,
@@ -78,8 +84,13 @@ impl Default for Shortcuts {
     fn default() -> Self {
         Self {
             toggle_top_bar: "ctrl+t".to_owned(),
-            focus_next: "ctrl+tab".to_owned(),
-            focus_previous: "ctrl+shift+tab".to_owned(),
+            // F23: the tab keys moved to tab navigation (tab_next/tab_previous
+            // below); the component-focus cycle rebinds to alt+arrows.
+            focus_next: "alt+arrowright".to_owned(),
+            focus_previous: "alt+arrowleft".to_owned(),
+            // F23: cycle tabs within the focused tabset.
+            tab_next: "ctrl+tab".to_owned(),
+            tab_previous: "ctrl+shift+tab".to_owned(),
             terminal_search: "ctrl+f".to_owned(),
             open_settings: "ctrl+,".to_owned(),
             split_terminal: "ctrl+shift+d".to_owned(),
@@ -163,6 +174,23 @@ impl Settings {
         self.quake_height_percent = self
             .quake_height_percent
             .clamp(MIN_QUAKE_HEIGHT_PERCENT, MAX_QUAKE_HEIGHT_PERCENT);
+
+        // F23 migration: the tab keys (`ctrl+tab` / `ctrl+shift+tab`) moved
+        // from the component-focus cycle to tab navigation (tab_next /
+        // tab_previous). A stored document that still carries the pre-F23
+        // defaults for *both* focus bindings — i.e. the user never customised
+        // them — would now collide with the new tab defaults, so rebind the
+        // focus cycle to its new defaults. A user who deliberately set both to
+        // exactly those old values is indistinguishable and gets migrated too
+        // (they can rebind in Settings); anyone who customised either binding
+        // is left untouched. Idempotent: after the rebind the guard no longer
+        // matches.
+        if self.shortcuts.focus_next == "ctrl+tab"
+            && self.shortcuts.focus_previous == "ctrl+shift+tab"
+        {
+            self.shortcuts.focus_next = "alt+arrowright".to_owned();
+            self.shortcuts.focus_previous = "alt+arrowleft".to_owned();
+        }
 
         self
     }
@@ -260,6 +288,8 @@ impl Settings {
                 "toggleTopBar" => self.shortcuts.toggle_top_bar = text.to_owned(),
                 "focusNext" => self.shortcuts.focus_next = text.to_owned(),
                 "focusPrevious" => self.shortcuts.focus_previous = text.to_owned(),
+                "tabNext" => self.shortcuts.tab_next = text.to_owned(),
+                "tabPrevious" => self.shortcuts.tab_previous = text.to_owned(),
                 "terminalSearch" => self.shortcuts.terminal_search = text.to_owned(),
                 "openSettings" => self.shortcuts.open_settings = text.to_owned(),
                 "splitTerminal" => self.shortcuts.split_terminal = text.to_owned(),
@@ -293,8 +323,12 @@ mod tests {
         assert_eq!(s.quake_edge, "top");
         assert_eq!(s.quake_height_percent, 50);
         assert_eq!(s.shortcuts.toggle_top_bar, "ctrl+t");
-        assert_eq!(s.shortcuts.focus_next, "ctrl+tab");
-        assert_eq!(s.shortcuts.focus_previous, "ctrl+shift+tab");
+        // F23: the component-focus cycle moved to alt+arrows; the tab keys
+        // now drive tab navigation within the focused tabset.
+        assert_eq!(s.shortcuts.focus_next, "alt+arrowright");
+        assert_eq!(s.shortcuts.focus_previous, "alt+arrowleft");
+        assert_eq!(s.shortcuts.tab_next, "ctrl+tab");
+        assert_eq!(s.shortcuts.tab_previous, "ctrl+shift+tab");
         assert_eq!(s.shortcuts.terminal_search, "ctrl+f");
         assert_eq!(s.shortcuts.open_settings, "ctrl+,");
         assert_eq!(s.shortcuts.split_terminal, "ctrl+shift+d");
@@ -314,7 +348,7 @@ mod tests {
         assert_eq!(s.font_family, "Consolas");
         assert_eq!(s.font_size, DEFAULT_FONT_SIZE);
         assert_eq!(s.theme, DEFAULT_THEME);
-        assert_eq!(s.shortcuts.focus_next, "ctrl+tab");
+        assert_eq!(s.shortcuts.focus_next, "alt+arrowright");
     }
 
     #[test]
@@ -340,7 +374,7 @@ mod tests {
         // Everything else survived.
         assert_eq!(s.theme, DEFAULT_THEME);
         assert_eq!(s.quake_shortcut, DEFAULT_QUAKE_SHORTCUT);
-        assert_eq!(s.shortcuts.focus_next, "ctrl+tab");
+        assert_eq!(s.shortcuts.focus_next, "alt+arrowright");
     }
 
     #[test]
@@ -483,7 +517,7 @@ mod tests {
         s.apply_patch(patch.as_object().unwrap()).unwrap();
 
         assert_eq!(s.shortcuts.focus_next, "alt+right");
-        assert_eq!(s.shortcuts.focus_previous, "ctrl+shift+tab");
+        assert_eq!(s.shortcuts.focus_previous, "alt+arrowleft");
 
         let err = s
             .apply_patch(&json!({ "shortcuts": { "focusNext": "  " } })
@@ -492,6 +526,61 @@ mod tests {
                 .clone())
             .unwrap_err();
         assert!(err.contains("must not be empty"), "{err}");
+    }
+
+    #[test]
+    fn f23_tab_shortcut_keys_patch_and_validate() {
+        // F23: tab navigation is rebindable through the same key-by-key
+        // shortcut patch as everything else.
+        let mut s = Settings::default();
+        let patch = json!({ "shortcuts": {
+            "tabNext": "ctrl+arrowdown",
+            "tabPrevious": "ctrl+arrowup"
+        } });
+        s.apply_patch(patch.as_object().unwrap()).unwrap();
+        assert_eq!(s.shortcuts.tab_next, "ctrl+arrowdown");
+        assert_eq!(s.shortcuts.tab_previous, "ctrl+arrowup");
+        // Untouched neighbours survive.
+        assert_eq!(s.shortcuts.focus_next, "alt+arrowright");
+        assert_eq!(s.shortcuts.toggle_top_bar, "ctrl+t");
+
+        let err = s
+            .apply_patch(&json!({ "shortcuts": { "tabNext": "  " } })
+                .as_object()
+                .unwrap()
+                .clone())
+            .unwrap_err();
+        assert!(err.contains("must not be empty"), "{err}");
+    }
+
+    #[test]
+    fn f23_migration_rebinds_stale_focus_defaults() {
+        // A stored document from before F23 carries the old component-focus
+        // defaults (ctrl+tab / ctrl+shift+tab). Those keys now belong to tab
+        // navigation, so normalize() rebinds the focus cycle to alt+arrows
+        // instead of leaving a collision with tab_next/tab_previous.
+        let stored = json!({
+            "shortcuts": { "focusNext": "ctrl+tab", "focusPrevious": "ctrl+shift+tab" }
+        });
+        let s: Settings = serde_json::from_value::<Settings>(stored).unwrap().normalize();
+        assert_eq!(s.shortcuts.focus_next, "alt+arrowright");
+        assert_eq!(s.shortcuts.focus_previous, "alt+arrowleft");
+        // The tab keys keep their (new) defaults.
+        assert_eq!(s.shortcuts.tab_next, "ctrl+tab");
+        assert_eq!(s.shortcuts.tab_previous, "ctrl+shift+tab");
+
+        // Idempotent: a second normalize changes nothing.
+        let s2 = s.clone().normalize();
+        assert_eq!(s2.shortcuts.focus_next, "alt+arrowright");
+
+        // A user who customised only one focus binding is left alone (no
+        // collision to resolve, and their intent is preserved).
+        let stored = json!({
+            "shortcuts": { "focusNext": "ctrl+tab", "focusPrevious": "ctrl+j" }
+        });
+        let s: Settings = serde_json::from_value::<Settings>(stored).unwrap().normalize();
+        assert_eq!(s.shortcuts.focus_next, "ctrl+tab");
+        assert_eq!(s.shortcuts.focus_previous, "ctrl+j");
     }
 
     #[test]

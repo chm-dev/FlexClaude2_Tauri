@@ -40,8 +40,9 @@ pub fn create_terminal(
     // replayed — output made while no page was listening (page reload).
     // `None` (fresh page state, no stored entry) replays nothing.
     since_ms: Option<u64>,
-    // F1: spawn directory inherited from another terminal (split / new tab).
-    // `None` or a path that is not a directory → the shell default (home).
+    // F1/F16: spawn directory inherited from another terminal (split / new
+    // tab). `None` or a path that is not a directory → the shell default
+    // (home). A WSL terminal reports a Linux path, inherited by a wsl split.
     cwd: Option<String>,
 ) -> Value {
     // The Channels live in a shared holder from the start, so a recreate that
@@ -89,8 +90,17 @@ pub fn create_terminal(
 
     // F1: only spawn in the inherited cwd when it is a real directory — a
     // stale path (folder deleted since the split was prepared) must not fail
-    // the spawn; it falls back to the shell default.
-    let spawn_cwd = cwd.filter(|p| std::path::Path::new(p).is_dir());
+    // the spawn; it falls back to the shell default. F16: a WSL terminal
+    // reports a Linux cwd, which is not a Windows directory; for a wsl shell
+    // it is passed through (and baked into the spawn hook as a `cd`) when it
+    // is a safe absolute Linux path.
+    let spawn_cwd = cwd.filter(|p| {
+        if p.starts_with('/') {
+            shell.id == "wsl" && shells::wsl_cwd_is_safe(p)
+        } else {
+            std::path::Path::new(p).is_dir()
+        }
+    });
 
     match session::spawn(
         terminal_id.clone(),
@@ -153,10 +163,13 @@ pub fn close_terminal(state: State<'_, AppState>, terminal_id: String) -> Value 
     }
 }
 
-/// F1: the working directory a terminal has reported via OSC 7, for a split
-/// or new tab to inherit. `{success:true, cwd:null}` when the shell has not
-/// reported one (cmd.exe, wsl) — the renderer then passes no cwd and the new
-/// terminal spawns in home, as before.
+/// F1/F16: the working directory a terminal has reported via OSC 7, for a
+/// split or new tab to inherit. All four built-in shells report one (pwsh/wps
+/// via the prompt wrapper, cmd via its prompt template, wsl via a bash
+/// `PROMPT_COMMAND` hook). `{success:true, cwd:null}` when the shell has not
+/// reported one yet (a custom shell, or before the first prompt) — the
+/// renderer then passes no cwd and the new terminal spawns in home. A WSL
+/// terminal reports a Linux path, which a wsl split inherits via `cd`.
 #[tauri::command]
 pub fn get_terminal_cwd(state: State<'_, AppState>, terminal_id: String) -> Value {
     match state.terminals.ready(&terminal_id) {

@@ -90,6 +90,17 @@ window.electronAPI = {
   // missing parent directories.
   readTextFile: (path) => invoke('read_text_file', { path }),
   writeTextFile: (path, content) => invoke('write_text_file', { path, content }),
+  // F15: reveal a file-backed tab's file in Windows Explorer
+  // (`explorer /select,<path>`); the editor's "Open File location" menu
+  // item calls this. Usual `{success,...}` envelope — Explorer's own exit
+  // code is never surfaced (it is non-zero even on success).
+  revealFileInExplorer: (path) => invoke('reveal_file_in_explorer', { path }),
+  // F14: external-change detection for file-backed editor tabs. Resolves to
+  // `{success:true, mtimeMs}` (last-modified time, ms since the Unix epoch)
+  // or `{success:false, error}`. The editor records this when a tab opens and
+  // re-records it after its own Save, then polls: a differing mtime means the
+  // file changed on disk since the buffer was loaded (star + close alert).
+  getFileMtime: (path) => invoke('get_file_mtime', { path }),
   onTerminalData(cb) { listeners['terminal-data'].add(cb); return cb; },
   onTerminalExit(cb) { listeners['terminal-exit'].add(cb); return cb; },
   removeListener(channel, listener) { listeners[channel]?.delete(listener); },

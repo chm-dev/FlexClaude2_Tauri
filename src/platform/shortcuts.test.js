@@ -8,6 +8,9 @@ import {
   eventToBinding,
   bindingToLabel,
   conflictingBindings,
+  matchesChord,
+  cycleTabIndex,
+  TOPBAR_CHORDS,
   DEFAULT_SHORTCUTS,
   SHORTCUT_ACTIONS,
 } from './shortcuts';
@@ -168,5 +171,102 @@ describe('conflictingBindings', () => {
     // would show an empty capture; the list and defaults must stay in sync.
     const ids = SHORTCUT_ACTIONS.map((a) => a.id);
     expect(Object.keys(DEFAULT_SHORTCUTS).sort()).toEqual([...ids].sort());
+  });
+
+  it('no default binding conflicts with another (F23 rebind regression guard)', () => {
+    // The F23 rebind moved the tab keys to tab navigation and the component
+    // focus cycle to alt+arrows. Every default must stay mutually distinct —
+    // this fails if a future edit reintroduces a duplicate.
+    for (const [id, binding] of Object.entries(DEFAULT_SHORTCUTS)) {
+      const conflicts = conflictingBindings(DEFAULT_SHORTCUTS, binding, id);
+      expect(conflicts, `${id} (${binding}) conflicts with ${conflicts.join(', ')}`).toEqual([]);
+    }
+  });
+});
+
+describe('matchesChord (F20 top-bar chords)', () => {
+  it('maps each bare chord key to its action', () => {
+    expect(matchesChord(ev('t'))).toBe('newTerminal');
+    expect(matchesChord(ev('e'))).toBe('newEditor');
+    expect(matchesChord(ev('s'))).toBe('newSpreadsheet');
+    expect(matchesChord(ev('d'))).toBe('splitTerminal');
+    expect(matchesChord(ev('o'))).toBe('openSettings');
+    expect(matchesChord(ev('p'))).toBe('openCommandPalette');
+  });
+
+  it('lower-cases the key before matching', () => {
+    // (A real shifted 'T' arrives with shiftKey set and is rejected below;
+    // this checks the matcher's own case-insensitivity.)
+    expect(matchesChord(ev('T'))).toBe('newTerminal');
+  });
+
+  it('rejects any modified press — chords are bare keys', () => {
+    expect(matchesChord(ev('t', { ctrlKey: true }))).toBeNull();
+    expect(matchesChord(ev('t', { shiftKey: true }))).toBeNull();
+    expect(matchesChord(ev('t', { altKey: true }))).toBeNull();
+    expect(matchesChord(ev('t', { metaKey: true }))).toBeNull();
+  });
+
+  it('rejects the keys the top bar needs (Escape / arrows / Enter / Tab)', () => {
+    expect(matchesChord(ev('Escape'))).toBeNull();
+    expect(matchesChord(ev('ArrowUp'))).toBeNull();
+    expect(matchesChord(ev('ArrowDown'))).toBeNull();
+    expect(matchesChord(ev('Enter'))).toBeNull();
+    expect(matchesChord(ev('Tab'))).toBeNull();
+  });
+
+  it('rejects modifier-only presses and empty keys', () => {
+    expect(matchesChord(ev('Shift'))).toBeNull();
+    expect(matchesChord(ev('Control'))).toBeNull();
+    expect(matchesChord(ev(''))).toBeNull();
+    expect(matchesChord({ key: undefined })).toBeNull();
+  });
+
+  it('chord keys never collide with a default modifier binding', () => {
+    // A chord is a bare key; every default binding carries a modifier, so no
+    // chord can ever shadow one. Guard the invariant explicitly.
+    for (const key of Object.keys(TOPBAR_CHORDS)) {
+      for (const binding of Object.values(DEFAULT_SHORTCUTS)) {
+        const b = parseBinding(binding);
+        const bare = !b.ctrl && !b.shift && !b.alt && !b.meta;
+        if (bare && b.key === key) {
+          throw new Error(`chord '${key}' collides with a bare default binding`);
+        }
+      }
+    }
+  });
+});
+
+describe('cycleTabIndex (F23 tab cycling within a tabset)', () => {
+  it('advances and wraps forward', () => {
+    expect(cycleTabIndex(0, 3, 1)).toBe(1);
+    expect(cycleTabIndex(1, 3, 1)).toBe(2);
+    expect(cycleTabIndex(2, 3, 1)).toBe(0); // wraps to first
+  });
+
+  it('retreats and wraps backward', () => {
+    expect(cycleTabIndex(2, 3, -1)).toBe(1);
+    expect(cycleTabIndex(1, 3, -1)).toBe(0);
+    expect(cycleTabIndex(0, 3, -1)).toBe(2); // wraps to last
+  });
+
+  it('stays put on a single-tab tabset', () => {
+    expect(cycleTabIndex(0, 1, 1)).toBe(0);
+    expect(cycleTabIndex(0, 1, -1)).toBe(0);
+  });
+
+  it('starts from an end when nothing is selected', () => {
+    expect(cycleTabIndex(-1, 3, 1)).toBe(0);
+    expect(cycleTabIndex(-1, 3, -1)).toBe(2);
+  });
+
+  it('recovers from a stale out-of-range index', () => {
+    expect(cycleTabIndex(5, 3, 1)).toBe(0);
+    expect(cycleTabIndex(5, 3, -1)).toBe(2);
+  });
+
+  it('returns -1 for an empty tabset', () => {
+    expect(cycleTabIndex(0, 0, 1)).toBe(-1);
+    expect(cycleTabIndex(-1, 0, -1)).toBe(-1);
   });
 });

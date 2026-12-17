@@ -7,14 +7,807 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-17 — Ctrl+Tab now focuses the component on the target tab
+
+**Goal** (user request, verbatim): *"When tab is being changed (with ctrl tab) -
+whatever module is on a tab being switched to should be focused."* Ctrl+Tab /
+Ctrl+Shift+Tab (F23) switched the tab but left the component on the newly
+selected tab (terminal / editor / spreadsheet) unfocused — the user had to focus
+it manually.
+
+### Root cause — the target component is not focusable when `selectTab` runs
+
+`cycleTab` (App.jsx) dispatched `Actions.selectTab(targetId)` and nothing else;
+selecting a tab never moves DOM focus. The obvious fix — "call the component's
+focus function after `selectTab`" — does **not** work, for two reasons verified
+against the vendored flexlayout-react 0.7.15 source (`node_modules/flexlayout-react/src/`):
+
+1. **Lazy mount, then keep-mounted-hidden.** `tabEnableRenderOnDemand` defaults
+   to `true` (`model/Model.ts:75`). `view/Tab.tsx` renders a tab's component only
+   once it has been selected: `renderComponent` state starts as
+   `!enableRenderOnDemand || selected` and a `useLayoutEffect` flips it to `true`
+   when `selected` arrives — **and never resets it**. So:
+   - **First visit**: the component is **not mounted** → never registered with
+     `useFocusManager` → there is no focus function to call.
+   - **Revisit**: the component **is mounted but hidden** — `hideElement`
+     (`view/Utils.tsx:60`) puts `display:none` on unselected tabs
+     (`enableUseVisibility` defaults to `false`, `Model.ts:59`). `.focus()` on a
+     `display:none` element is a **no-op**.
+2. **React has not committed the re-render yet.** `model.doAction(selectTab)` →
+   flexlayout `Layout.onModelChange` → `forceUpdate()` (`view/Layout.tsx:325`),
+   which React 18 **schedules** (default lane → Scheduler/MessageChannel), it is
+   not synchronous. A focus call issued right after `doAction` runs against the
+   **pre-commit DOM**: the target element is still hidden (revisit) or absent
+   (first visit).
+
+So in **both** cases the component cannot be focused at the moment `selectTab`
+returns. (The active tabset is already correct — `SELECT_TAB` sets
+`_activeTabSet`, `Model.ts:370` — so no Bug-A-style sync is needed here.)
+
+### Fix — `focusComponent` in `useFocusManager`, deferred across frames
+
+New `focusComponent(componentId)` (returned by the hook) tells the two cases
+apart and waits out the commit:
+
+- **Not registered** (first visit): delegate to the existing **F21 `requestFocus`
+  mark**. `registerFocusable` consumes it when the component mounts — by then it
+  is the selected (visible) tab, so the focus lands. No new mechanism; the same
+  path newly created components already use, and `unregisterFocusable` still
+  drops the mark if the component goes away first.
+- **Already registered** (revisit): call the registered focus function on the
+  next `requestAnimationFrame`, **retrying while `document.activeElement` does
+  not move** (up to `MAX_ATTEMPTS = 5`). A non-moving activeElement means the
+  element is still hidden (React has not committed); once it moves, focus has
+  landed and `currentFocusIndex` is advanced — **only then**, so the alt+arrow
+  cycle never starts from a component that is not focused. A `console.warn`
+  fires if focus never takes (diagnosable, not silent).
+
+`cycleTab` calls `focusComponent(targetId)` right after `selectTab`. It
+deliberately does **not** fire `onFocusChange` — `SELECT_TAB` already set the
+active tabset, so a sync dispatch would be redundant.
+
+**No focus stealing on startup / layout restore**: `focusComponent` is only
+called from the two explicit user actions below. Layout restore
+(`applyLayoutJson` → `Model.fromJson`) never dispatches `SELECT_TAB` and never
+calls `focusComponent`; restored components keep the F21 behaviour (no mark → no
+focus grab).
+
+### Extended beyond Ctrl+Tab (explicitly, per the task's allowance)
+
+- **Command-palette "Jump to: …"** entries now also call `focusComponent(id)`
+  after `selectTab(id)` — the same one-line extension, equally safe: the palette
+  runs `onClose()` **before** `command.run()` (`CommandPalette.jsx:49-52`), so
+  there is no palette input to steal focus back from.
+- **Mouse-click tab switching is NOT changed.** It is handled inside flexlayout
+  (the tab-button click dispatches `SELECT_TAB` internally); hooking it would
+  mean intercepting `onModelChange` for every `SELECT_TAB` — more invasive, and
+  it would double-fire with the two paths above. Click-to-select-without-
+  focusing-the-content is also standard tab behaviour, so it is left as-is.
+
+### Evidence
+
+- `npm run test`: **103 passed** (baseline unchanged — no regressions).
+- `npx vite build`: clean — only the pre-existing >500 kB chunk-size warnings
+  (Spreadsheet / Editor / Terminal components), `✓ built in ~20s`.
+- flexlayout behaviour verified against the vendored source (file:line refs
+  above), not assumed.
+
+### Decisions / notes
+
+- **Why rAF-retry instead of `flushSync` or a single rAF**: `flushSync` does not
+  reliably flush flexlayout's Scheduler-scheduled `forceUpdate` (a default-lane
+  update, not sync-lane), and a **single** rAF can fire *before* the
+  MessageChannel task carrying React's re-render (the browser may run a rendering
+  step between the keydown task and the scheduled task). The retry loop is robust
+  to both orderings and to a delayed commit; 5 frames (~80 ms) is ample margin
+  for a re-render that normally lands within 1–2.
+- **Why the `document.activeElement` check**: it is the only synchronous signal
+  that focus actually landed (a `.focus()` on a hidden element is a silent
+  no-op). It cannot false-positive here: while the target is still hidden, the
+  previous tab's element is not yet `display:none`, so nothing else moves
+  activeElement; and the target element cannot already be activeElement (it was
+  blurred when its tab was hidden).
+- **No new unit tests**: the fix is imperative DOM-timing logic (rAF,
+  `document.activeElement`, refs). The vitest suite is deliberately node-only
+  ("Pure logic only — no DOM", `vitest.config.js`), and there is no new *pure*
+  helper worth extracting — the registration check and the retry counter are
+  trivial one-liners, and wrapping the rAF loop in a dependency-injected function
+  purely for coverage would make the real code harder to read without testing
+  anything real. The fix is therefore verified by the unchanged 103-test
+  baseline + clean build + the source-level timing analysis above. A live
+  tauri-pilot check (Ctrl+Tab → confirm the terminal/editor/spreadsheet takes
+  focus) is the recommended end-to-end confirmation but was **not** run (the
+  user's app may be running; task said not to disrupt it).
+
+---
+
+## 2026-12-17 — Bug fixes: new-tab targeting after keyboard focus (A) + top-bar close after chord (B)
+
+**Goal**: fix two renderer bugs reported after F20/F23 landed:
+
+- **Bug A** — after moving focus into a terminal in another tabset with alt+arrows
+  (the F23 component-focus cycle), a new terminal/editor/spreadsheet/split lands in
+  the **wrong** tabset (the last mouse-clicked one, not the focused one).
+  Mouse-clicking the target tabset first works correctly.
+- **Bug B** — after a top-bar chord action (Ctrl+T shows+focuses the bar, then
+  T/E/S/D/O/P), the top bar **stays open**; it should close after the action runs.
+
+### Root cause (Bug A) — confirmed in flexlayout-react 0.7.15
+
+flexlayout tracks an "active tabset" (`Model._activeTabSet`) that is updated
+**only by mouse-driven actions**:
+
+- `SELECT_TAB` — a tab-button click (also sets the active tabset),
+- `SET_ACTIVE_TABSET` — a mousedown inside a tab's content or on its tab strip
+  (`Tab.onMouseDown` / `TabSet.onMouseDown`, `lib/view/`),
+- `MAXIMIZE_TOGGLE`.
+
+The F23 component-focus cycle (`useFocusManager.focusNext/Previous`) moves focus
+with a programmatic `element.focus()`, which fires **none** of those handlers. So
+after alt+arrows move focus into another tabset the active tabset is stale (still
+the last mouse-clicked one). Every "add to active tabset" path —
+`addNewTerminal`/`addNewEditor`/`addNewSpreadsheet` (`layoutRef.addTabToActiveTabSet`),
+`addSplitTerminal` (`model.getActiveTabset()`) — plus `getActiveTerminalCwd`,
+Ctrl+W, Ctrl+S and Ctrl+Tab cycling then target the wrong part. A mouse click on
+the target tabset works because the click updates the active tabset.
+
+The active tabset is **runtime state, not serialised**: `Model.toJson()` emits
+`{global, borders, layout}` only, so it is never persisted (and a layout restore
+never carries it).
+
+### Fix (Bug A) — keep the active tabset in sync with keyboard focus
+
+The task hypothesis was to re-point the add paths at "the tabset holding DOM
+focus". **Decision: a different, smaller fix.** flexlayout exposes no node-id DOM
+attribute (only index-based `data-layout-path`), so a DOM→node mapping would be
+fragile and would still leave mouse-click staleness. Instead the fix keeps
+flexlayout's own active tabset honest — one source of truth, no add-path changes:
+
+- `useFocusManager` gains an `onFocusChange(componentId)` option, fired after the
+  cycle successfully focuses a component (held in a ref so `focusNext`/
+  `focusPrevious` don't churn their dep arrays).
+- App.jsx's `handleFocusChange` resolves the focused component's tabset with the
+  pure `resolveFocusTabsetSync` (new `src/platform/focusTabset.js`) and, when it
+  differs from the current active tabset, dispatches
+  `Actions.setActiveTabset(tabset.getId())`.
+- Mouse behaviour is untouched (flexlayout already updates the active tabset on
+  click), so the active tabset always reflects the last interaction — keyboard or
+  mouse. Every consumer of it (add paths, split, cwd inheritance, Ctrl+W/S,
+  Ctrl+Tab cycling) now targets the focused part consistently.
+- `handleModelChange` skips the layout save + revision bump for `SET_ACTIVE_TABSET`
+  (focus state, not a layout change, and not serialised) so the per-focus-change
+  sync doesn't write the layout on every alt+arrow.
+
+**cwd inheritance** (`getActiveTerminalCwd`) needs no separate change — it reads
+`model.getActiveTabset()`, which is now synced, so a new terminal inherits the cwd
+of the terminal in the *focused* tabset.
+
+**Known gap (accepted, not a regression)**: focus moved by the browser's own Tab
+key (not the alt+arrow cycle) is not synced — it is outside the reported repro and
+would need the DOM→node mapping this fix deliberately avoids.
+
+### Fix (Bug B) — close the top bar after every chord action
+
+In App.jsx's chord keydown block, `setIsTopBarVisible(false)` now runs after
+`chordActionsRef.current[chordAction]?.()`. **Decision**: close after *every*
+chord, not just the ones that add a tab — the bar is a transient launcher
+(menu-like), so it should never linger after a keyboard action. Focus ends up
+somewhere sensible for all six chords: the add paths `requestFocus` the new
+component; the settings/palette chords focus their own modal/input (which mount in
+the same re-render that unmounts the bar).
+
+### Files changed
+
+- `src/platform/focusTabset.js` (new): `resolveFocusTabsetSync` — pure decision
+  (focused component → tabset to activate, or null when there is nothing to do).
+- `src/platform/focusTabset.test.js` (new): 12 tests — a mock-model decision table
+  plus 4 integration tests against the real flexlayout `Model` (node→tabset
+  mapping via `getParent`/`getType`/`getId`).
+- `src/hooks/useFocusManager.js`: `onFocusChange` option + ref; fired in
+  `focusNext`/`focusPrevious` after a successful focus.
+- `src/App.jsx`: `handleFocusChange` wired into `useFocusManager`;
+  `setIsTopBarVisible(false)` after the chord action; `handleModelChange` skips
+  `SET_ACTIVE_TABSET`.
+
+### Tests
+
+- `npm run test`: **103 passed** (91 baseline + 12 new in focusTabset.test.js).
+- `npx vite build`: succeeds (only the pre-existing chunk-size warnings).
+- No Rust change; `cargo test` unaffected. Renderer-only fix, `src-tauri` untouched.
+
+---
+
+## 2026-12-17 — F20: chord-style shortcuts while the top bar is focused
+
+**Goal**: Ctrl+T opens *and focuses* the top bar; while the top bar has focus,
+single unmodified "chord" keys trigger actions (e.g. `T` = new terminal). Extends
+the keyboard-shortcut system (D23).
+
+### Mechanism
+
+- **Top-bar-focused context**: the TopBar root is focusable (`tabIndex={-1}`) and
+  focuses itself on mount (via a `containerRef` owned by App). Ctrl+T shows the bar
+  → it mounts → it takes focus → the chord context is active. Focus stays until the
+  user clicks/tabs elsewhere. Ctrl+T's existing show/hide toggle is unchanged.
+- **Chord handling**: App.jsx's capture-phase keydown handler checks
+  `topBarRef.current.contains(document.activeElement)` (and that the active element
+  is not a text entry — `isTextEntryTarget`) before the modifier bindings. A chord
+  is a **bare key** (no ctrl/shift/alt/meta) in `TOPBAR_CHORDS`; on a match it runs
+  the mapped action and returns. Because chords are bare keys they can never collide
+  with the modifier bindings, and keys the top bar needs (Escape, arrows, Enter on a
+  focused button) are not chords and pass through untouched.
+- **Fixed, not rebindable** (decision): chords are a context mode rather than
+  app-wide bindings, so they live in `TOPBAR_CHORDS` (platform/shortcuts.js) outside
+  `SHORTCUT_ACTIONS`/`DEFAULT_SHORTCUTS`/the settings UI.
+- Chord actions are wired through a `chordActionsRef` (assigned each render after
+  the handlers exist) so the keydown effect — defined earlier in the file — avoids a
+  TDZ dep-array reference.
+
+### Chord map (fixed)
+
+| Key | Action |
+|---|---|
+| `T` | New terminal (spec anchor) |
+| `E` | New editor |
+| `S` | New spreadsheet |
+| `D` | Split terminal |
+| `O` | Open settings |
+| `P` | Open command palette |
+
+Covers the top bar's actions (terminal/editor/spreadsheet/settings) plus split and
+the palette. No chord for "close window" (too dangerous as a single key).
+Escape/arrows/Enter are deliberately not chords.
+
+### Files changed
+
+- `src/platform/shortcuts.js`: `TOPBAR_CHORDS`, `CHORD_ACTIONS`, `matchesChord`.
+- `src/components/TopBar.jsx`: focusable root (`tabIndex={-1}`, `containerRef`),
+  self-focus on mount.
+- `src/App.jsx`: `topBarRef`, `isTextEntryTarget`, chord block in the keydown
+  handler, `chordActionsRef` wiring, `containerRef` prop to TopBar.
+- `src/platform/shortcuts.test.js`: matchesChord tests (bare-key match, modifier
+  rejection, top-bar keys pass through, no collision with default bindings).
+
+### Tests
+
+- `npm run test`: **91 passed** (78 baseline + 13 new in shortcuts.test.js: 24 → 37).
+- `cargo test`: 78 passed (unchanged by F20 — no Rust change for chords).
+- `npx vite build`: succeeds.
+
+---
+
+## 2026-12-17 — F23: tab navigation within the focused layout part (tabset)
+
+**Goal**: Ctrl+Tab / Ctrl+Shift+Tab cycle the selected tab **within the focused
+tabset only** — scoped to that part, never jumping across tabsets or layout parts.
+Extends the keyboard-shortcut system (D23).
+
+### Binding reconciliation (decision)
+
+`focusNext` (ctrl+tab) / `focusPrevious` (ctrl+shift+tab) already moved focus
+between *components* globally (`useFocusManager`). F23's default (Ctrl+Shift+Tab)
+collided with `focusPrevious`. **Chose option (b): distinct tab-nav actions +
+rebind** — keep the component-focus cycle (a separate feature) and give tab
+navigation its own actions:
+
+- `tabNext` = `ctrl+tab`, `tabPrevious` = `ctrl+shift+tab` (new; the tab keys now
+  cycle tabs within the focused tabset).
+- `focusNext` → `alt+arrowright`, `focusPrevious` → `alt+arrowleft` (component
+  focus cycle rebinds; behaviour unchanged).
+
+Rationale: the tab keys match browser/multiplexer convention for *tabs*, and F23
+wants Ctrl+Shift+Tab for tab cycling; moving component focus to alt+arrows keeps
+both. The conflict finder stays honest — all defaults mutually distinct
+(regression-tested).
+
+**Migration**: a stored document carrying the pre-F23 defaults for *both* focus
+bindings (user never customised them) would now collide with the new tab defaults,
+so `Settings::normalize()` rebinds the focus cycle to alt+arrows. Idempotent; a
+user who customised either binding is left untouched. (A user who deliberately set
+both to exactly the old values is indistinguishable and gets migrated — they can
+rebind in Settings.)
+
+### Mechanism
+
+- `cycleTab(delta)` (App.jsx): reads `model.getActiveTabset()` — flexlayout's own
+  active-tabset tracking (a tab click dispatches SELECT_TAB which sets
+  `_activeTabSet`; a mousedown inside a tab's content dispatches SET_ACTIVE_TABSET),
+  so "focused part" = the part the user last interacted with. Computes the next
+  index with the pure `cycleTabIndex(current, total, delta)` (wraps), then dispatches
+  `Actions.selectTab(targetId)` — the same action a tab click uses, which keeps the
+  tabset active. The result indexes the tabset's own children, so the cycle cannot
+  escape it.
+- `cycleTabIndex` (platform/shortcuts.js): pure index math, unit-tested (forward/
+  back wrap, single tab, nothing selected, stale index, empty tabset).
+- Keydown branches in App.jsx's capture handler; `useFocusManager` keeps alt+arrows
+  for component focus (distinct bindings — no collision).
+
+### Files changed
+
+- `src/platform/shortcuts.js`: tabNext/tabPrevious actions + defaults; focusNext/
+  focusPrevious rebind; `cycleTabIndex`.
+- `src-tauri/src/settings.rs`: `tab_next`/`tab_previous` fields + defaults; patch
+  cases; migration in `normalize()`; updated + new tests.
+- `src/App.jsx`: `cycleTab`, tabNext/tabPrevious keydown branches.
+- `src/platform/shortcuts.test.js`: cycleTabIndex tests + default-distinctness guard.
+
+### Tests
+
+- `cargo test`: **78 passed** (76 baseline + 2 new: `f23_tab_shortcut_keys_patch_and_validate`,
+  `f23_migration_rebinds_stale_focus_defaults`), 3 ignored.
+- `npm run test`: 91 passed (shared count — see F20 entry).
+- `npx vite build`: succeeds.
+
+---
+
+## 2026-12-17 — F16: pwd (cwd) tracing across all known shells
+
+**Goal**: every built-in shell (`cmd`, `powershell`/pwsh 7+, `wps`/Windows
+PowerShell 5.1, `wsl`) reports its current working directory, so
+`get_terminal_cwd` returns a cwd for all of them and split/new tabs can inherit
+it. Custom shells (`custom-N`) stay hook-less (cwd unknown) per F11. The
+Electron app has **no** pwd tracing — this is a new feature, not a port.
+
+### Mechanism per shell
+
+All hooks emit **OSC 7** (`ESC ] 7 ; file://<host>/<path> BEL|ST`) — the standard
+cwd-reporting escape — which the existing `Osc7Scanner` (F1) parses.
+`shells::with_cwd_hook(shell, inherited_cwd)` builds the per-shell args:
+
+- **powershell / wps** (unchanged from F1): `-Command` + a prompt wrapper that
+  emits OSC 7 before each prompt.
+- **cmd** (new): `cmd /k "if defined PROMPT (prompt $e]7;file:///$p$e\%PROMPT%)
+  else (prompt $e]7;file:///$p$e\$p$g)"`. `$e` = ESC, `$p` = current drive+path
+  (backslashes), `$g` = `>`; `$e\` is the ST terminator. The `if defined PROMPT`
+  guard **preserves a user-set prompt**: if `PROMPT` is defined (by the user or
+  an AutoRun tool) the hook chains to it via `%PROMPT%` (expanded at parse time)
+  instead of clobbering it; the else branch reproduces the default `$p$g`. The
+  hook contains no `"` chars, so cmd's `/k` quote-stripping can't interfere.
+  `$p` yields backslash paths → the scanner normalises them (below); UNC stays
+  rejected.
+- **wsl** (new): `wsl.exe -e bash -c '<hook>'` where the hook is
+  `__fc_osc7() { printf '\033]7;file://%s\007' "$PWD"; }; export -f __fc_osc7;
+  PROMPT_COMMAND=__fc_osc7; export PROMPT_COMMAND; exec -l bash`. **Force bash**
+  (not `$SHELL` — unreliable, reports `sh` on this machine). `export -f` is
+  required (else the child bash errors `command not found`). bash imports
+  `PROMPT_COMMAND` from the environment (verified, even with `--norc`) and it
+  fires in the interactive login shell reached via `exec -l bash`. The reported
+  cwd is a **Linux path** (e.g. `/mnt/c/Users/chm2`, `/home/user`).
+- **custom-N**: no hook (cwd unknown), per F11.
+
+### WSL cwd inheritance
+
+A split off a WSL terminal should start in that terminal's Linux path.
+`with_cwd_hook` prepends `cd -- '<path>' 2>/dev/null; ` inside the hook when
+`inherited_cwd` is `Some(p)` and `shells::wsl_cwd_is_safe(p)`. Chose `cd` inside
+the hook over `wsl.exe --cd <path>` for version-independence and graceful
+fallback (a stale path falls back to the default cwd instead of erroring).
+`wsl_cwd_is_safe` requires: non-empty, starts with `/`, length ≤ 4096, and free
+of `'`, `"`, `` ` ``, `$`, `\` and control chars (denylist — the path is
+single-quoted in the hook, so these could break out / inject).
+
+`spawn()` bakes the Linux cwd into the hook and passes `None` to `cmd.cwd` for
+`/`-prefixed cwds (a Linux path is meaningless as a Windows process cwd).
+`create_terminal` forwards a `/`-prefixed cwd only when `shell.id == "wsl"` and
+the path is safe; Windows cwds still go through the `is_dir()` filter.
+
+### Scanner extension (`parse_osc7_payload`)
+
+The F1 scanner accepted only `file://<empty-host>/<unix-path>`. Extended to:
+
+- **Windows drive paths with backslashes** (`file:///C:\Users\test`): detected
+  via `bytes[1] == b':'` and `bytes[2]` being `/` or `\`; backslashes normalised
+  to `/` → `C:/Users/test`.
+- **Unix paths whose leading slash was consumed** (`file:///home/user` → after
+  stripping `file://` the remainder starts with `home`): the leading `/` is
+  restored → `/home/user`.
+- Still rejected: non-empty hosts (remote), UNC (`file://\\server\share`), empty
+  paths.
+
+### Verification (live, on this machine)
+
+Three `#[ignore]`d live tests in `session.rs` (`capture_pty_output` spawns a
+real shell under ConPTY, captures output for a fixed settle, kills the child +
+drops the master, then runs the bytes through `Osc7Scanner`). Run with
+`cargo test -- --ignored`:
+
+- **cmd** (`f16_live_cmd_emits_osc7`): passes **with `/D`** (disables registry
+  AutoRun). Captured `ESC]7;file:///C:\Users\chm2 ESC\` + default prompt
+  `C:\Users\chm2>` — backslash payload, ST-terminated, prompt preserved.
+  **Clink caveat**: this machine autoruns Clink, which replaces the prompt, so
+  the hook's OSC 7 does not appear under Clink (cmd cwd degrades gracefully to
+  unknown). The app does **not** pass `/D` (that would strip the user's
+  AutoRun/Clink); on Clink machines cmd cwd is unknown. The mechanism itself is
+  verified correct on a clean cmd.
+- **wsl** (`f16_live_wsl_emits_osc7`): passes end-to-end. Captured
+  `ESC]7;file:///mnt/c/Users/chm2 BEL` — Linux path, BEL-terminated, scanner
+  parses it.
+- **wsl inheritance** (`f16_live_wsl_inherits_cwd`): passes.
+  `with_cwd_hook(wsl, Some("/tmp"))` → the new shell starts in `/tmp` and
+  reports it.
+
+Empirical findings that shaped the design (from exploration): `$SHELL`
+unreliable; bash imports `PROMPT_COMMAND` from env; `export -f` required;
+Windows cmd `>` redirect mangles the OSC prefix (capture inside WSL instead);
+`wsl.exe --cd` works but falls back to `/` on an invalid path; wsl.exe starts
+with PWD = the translated Windows cwd.
+
+### Tests
+
+- `cargo test`: **76 passed** (baseline 71; +5 pure-logic: `wsl_cwd_safety`,
+  `with_cwd_hook_per_shell`, `with_cwd_hook_wsl_inherits_cwd`,
+  `osc7_normalises_cmd_backslash_paths`, `osc7_accepts_unix_paths`;
+  `osc7_rejects_remote_hosts_and_unix_paths` split into
+  `osc7_rejects_remote_hosts` + the two accept tests), **3 ignored** (live).
+- `npm run test`: **78 passed** (unchanged — no frontend change; the renderer
+  already passes the cwd string through).
+- `npx vite build`: succeeds (chunk-size warnings pre-existing).
+
+### Files changed
+
+- `src-tauri/src/shells.rs`: `CMD_CWD_HOOK` / `WSL_CWD_HOOK` consts,
+  `wsl_cwd_is_safe`, `with_cwd_hook(shell, inherited_cwd)`, updated CWD_HOOK
+  doc, 3 unit tests.
+- `src-tauri/src/pty/session.rs`: extended `parse_osc7_payload` + docs,
+  `spawn()` wires `with_cwd_hook` + Linux-cwd handling, scanner tests, 3
+  `#[ignore]`d live tests + `capture_pty_output` helper.
+- `src-tauri/src/commands/terminal.rs`: `create_terminal` cwd filter (Linux cwd
+  only for wsl + safe), `get_terminal_cwd` doc.
+
+---
+
+## 2026-12-17 — F14: modified-file protection in the editor (external-change detection)
+
+**Scope (confirmed by user 2026-12-17): external change detection only** — no
+dirty-buffer / unsaved-edit tracking. When a file opened from disk (F9 "open
+file in editor", or bound via Save As — the tab config carries `filePath`)
+changes on disk after it was opened, the app (1) shows a star on the tab title
+("this file changed on disk; my buffer is stale") and (2) asks before closing
+the tab, so a stale view is never silently discarded. If the user cancels, the
+tab stays open.
+
+### Detection mechanism — mtime polling
+
+- **New Tauri command `get_file_mtime(path)`** (`src-tauri/src/commands/files.rs`,
+  registered in `lib.rs` next to `reveal_file_in_explorer`): returns
+  `{success:true, mtimeMs}` — the file's last-modified time in **milliseconds
+  since the UNIX epoch** — or `{success:false, error}`. Guards mirror
+  `read_text_file`: non-empty (trimmed) path, stat-checked to an existing
+  regular file. Extracted into a `file_mtime_ms(path)` helper so the guard +
+  the mtime read are unit-testable.
+- **Renderer**: `electronAPICompat.js` exposes `getFileMtime(path)`.
+- **Pure logic** in a new module `src/platform/fileChangeDetection.js`:
+  `isExternallyModified(baselineMtimeMs, currentMtimeMs)` returns `false` if
+  either side is not a finite number (unknown → never flags), else
+  `baseline !== current`. Plus `MTIME_POLL_INTERVAL_MS = 3000`.
+- **Per-tab polling** in `EditorComponent.jsx`: on mount (and again whenever
+  `filePath` changes — the Save As binding) the component records the file's
+  current mtime as the **baseline** (the buffer's source of truth), then polls
+  every 3 s. A mtime that diverges from the baseline means the file changed on
+  disk → `onExternalChange(editorId, true)`; back to baseline → `false`. A
+  failed stat (file deleted / unreadable) is "unknown" and never flags. The
+  interval is cleared on unmount / `filePath` change.
+- **Lifecycle (documented decision)**: the flag is **reactive** — recomputed
+  each poll from baseline vs current. The app's own **Save re-records the
+  baseline** (after a successful write) and clears the star, so its write never
+  reads as an external change and the buffer == file again. The star stays until
+  the baseline is re-recorded (save / Save As rebind), the tab closes, or the
+  layout is swapped. Restored-but-never-selected tabs are not polled (flexlayout
+  `tabEnableRenderOnDemand` default) — they have no buffer to be stale and read
+  fresh content on first selection, so per-tab polling on mount is complete.
+
+### Star mechanism — flexlayout `iconFactory`
+
+flexlayout-react 0.7.15 renders the `Layout` prop `iconFactory(node)` as the
+tab button's **leading content** (`.flexlayout__tab_button_leading`, before the
+name; the button is `display:flex; gap:0.3em`, so the star is auto-separated).
+`App.jsx` passes an `iconFactory` that returns a styled `<span>★</span>`
+(`.editor-tab-ext-star`, amber `#e8a33d`, tooltip "Changed on disk — the buffer
+may be stale") **only** for editor tabs whose id is in `externalChangeRef`;
+everything else renders `null`. This does **not** touch the tab name, so the
+"name = filename" convention and the F13 rename-disable stay intact. (Chosen
+over `node.getClassName()` — that is persisted to the layout JSON and would
+leave a stale star after restart — and over `titleFactory`, which would replace
+the name.)
+
+State lives in `externalChangeRef` (a ref, so the close interception reads it
+synchronously) + an `externalChangeTick` state bumped **only on an actual flag
+transition** (so the poll's every-tick `false` calls don't churn re-renders).
+`EditorComponent` reports via the stable `handleExternalChange` callback.
+
+### Alert-before-close flow
+
+Two close paths, both intercepted:
+
+1. **Tab close button** — flexlayout routes it through `layout.doAction`, which
+   consults the `Layout` prop `onAction`; returning `undefined` **cancels** the
+   action. `handleLayoutAction` cancels the close for a flagged editor tab,
+   shows the confirmation, and on confirm re-dispatches the same action directly
+   on the model (`model.doAction` bypasses `onAction`, so no re-entry).
+2. **F3 / palette "Close tab"** — the app's own `closeActiveTab` →
+   `handleTerminalProcessExit` → `model.doAction` (not via `onAction`), so
+   `closeActiveTab` checks the flag itself and confirms before proceeding.
+
+The confirmation is `@tauri-apps/plugin-dialog`'s `confirm()` (warning kind,
+"Close tab" / "Keep open"); **cancel keeps the tab open**. A dialog failure
+fails safe (returns false → tab stays open), so a broken dialog can never
+silently discard a stale view. `dialog:allow-confirm` added to
+`capabilities/default.json`. Ref cleanup: `handleTerminalProcessExit` deletes
+the entry; `applyLayoutJson` clears the whole map on a layout swap.
+
+### Files touched
+
+- `src-tauri/src/commands/files.rs` — `file_mtime_ms` helper + `get_file_mtime`
+  command + test.
+- `src-tauri/src/lib.rs` — registered `get_file_mtime`.
+- `src-tauri/capabilities/default.json` — `dialog:allow-confirm`.
+- `src/platform/electronAPICompat.js` — `getFileMtime`.
+- `src/platform/fileChangeDetection.js` (new) — `isExternallyModified` +
+  `MTIME_POLL_INTERVAL_MS`.
+- `src/platform/fileChangeDetection.test.js` (new) — 8 vitest cases.
+- `src/components/EditorComponent.jsx` — baseline ref, poll effect, save
+  re-record, `onExternalChange` prop.
+- `src/App.jsx` — `externalChangeRef` + tick, `handleExternalChange`,
+  `confirmExternalChangeClose`, `isExternallyModifiedTab`, `handleLayoutAction`
+  (`onAction`), `iconFactory` (star), `closeActiveTab` interception, ref
+  cleanup; `confirm` import; `iconFactory`/`onAction` on `<Layout>`;
+  `onExternalChange` on `<EditorComponent>`.
+- `src/scss/app.scss` — `.editor-tab-ext-star` styling.
+
+### Tests / evidence
+
+- `cargo test` **71 passed** (70 + new `file_mtime_guard_and_change`: existing
+  file → positive mtime; `set_modified` to a known instant → `mtimeMs` equals
+  it exactly; empty / whitespace / missing / directory → `{success:false}`).
+  The `set_modified` handle must be opened **for writing** (Win32 SetFileTime
+  needs FILE_WRITE_ATTRIBUTES) — a read-only handle gives access-denied.
+- `npm run test` **78 passed** (70 + 8 new `fileChangeDetection` cases: match /
+  differ / unknown baseline / unknown current / both unknown / non-number
+  types / 0-is-a-valid-baseline / poll interval positive).
+- `npx vite build` clean (19.6 s, pre-existing chunk-size warnings only).
+- **Not live-verified** (app not launched per dev-loop hygiene). The command is
+  drivable via `tauri-pilot ipc get_file_mtime --args '{"path":"…"}'`; the
+  star + close alert need a manual run (open a file, edit it externally, watch
+  the star, try to close).
+
+### Deviations / notes
+
+- The star is a **leading icon**, not a title suffix — flexlayout has no
+  built-in "changed" indicator, and `iconFactory` is the least invasive hook
+  that doesn't touch the name.
+- File **deletion / rename** while a tab is open is treated as "unknown"
+  (stat fails → no flag), not as a change — mtime-based detection can't
+  distinguish a deletion from a transient stat error. Out of the confirmed
+  scope; noted as a known edge.
+- The confirmation message states the file on disk is **not modified** by
+  closing (accurate — closing discards the stale buffer, the newer file stays).
+
+---
+
+## 2026-12-17 — Batch 2, part 2: F15 (Open File location) + F18 feasibility
+
+### F15 — "Open File location" in the editor's file-actions menu
+
+New Tauri command `reveal_file_in_explorer(path)`
+(`src-tauri/src/commands/files.rs`, registered next to
+`read_text_file`/`write_text_file` in `lib.rs`):
+
+- **Guards** mirror `read_text_file`: non-empty (trimmed) path, stat-checked
+  to an existing regular file; otherwise `{success:false, error}`. Extracted
+  into `validate_reveal_path` so the guard is unit-testable without spawning
+  Explorer. No size cap — revealing a large file is harmless.
+- **Spawn**: `ShellExecuteW(NULL, "open", "explorer.exe", "/select,\"<path>\"",
+  NULL, SW_SHOWNORMAL)` — ShellExecuteW appends the parameters verbatim to
+  the executable, producing exactly the classic
+  `explorer /select,"C:\dir\file.txt"` command line (quoted path, spaces
+  survive). Deliberately *not* `std::process::Command::arg`: Rust re-quotes
+  the whole argument (`"/select,\"…\""`), which Explorer's command-line
+  parser does not reliably accept. HINSTANCE > 32 = success (Win32
+  contract); the opaque handle is compared as `isize`.
+- **Fire-and-forget**: explorer.exe exits non-zero even on success, so the
+  exit status is never inspected; the only surfaced failure is the shell
+  refusing to launch (ShellExecuteW ≤ 32).
+- Non-Windows fallback returns a descriptive error (module compiles
+  everywhere, like `clipboard.rs`).
+
+Renderer: `electronAPICompat.js` exposes `revealFileInExplorer(path)`;
+`EditorComponent.jsx` adds an "Open File location" menuitem to the FAB
+`.editor-fab-menu` (after Save As), rendered **only when `filePath` is set**
+(file-backed tabs — F9 open / Save As binding); plain in-memory tabs don't
+show it. `handleRevealFile` closes the menu, invokes the command, and
+console.errors on `{success:false}` (same pattern as `saveFile`).
+
+**Tests**: `cargo test` **70 passed** (69 + new `reveal_path_guard` covering
+existing file / empty / whitespace / missing / directory). The spawn itself
+is deliberately not tested — `cargo test` must not open real Explorer
+windows, and explorer.exe's exit code is meaningless anyway. `npm run test`
+**63 passed** (unchanged); `npx vite build` clean (19.7 s, pre-existing
+chunk warnings only). Not live-verified (app not launched); the command is
+drivable via `tauri-pilot ipc reveal_file_in_explorer --args '{"path":"…"}'`
+for a live check.
+
+### F18 — Monaco context-menu trim: implemented (navigation group removed)
+
+**Correction to an earlier same-day note**: I first concluded the first
+context-menu group was "already hidden" because the app registers no language
+providers. That was **wrong for the languages the user actually edits**. The
+app's `import * as monaco from 'monaco-editor'` resolves (per the package
+exports map, `"." → import → ./esm/vs/index.js`) to `esm/vs/index.js`, which
+imports `./languages/features/typescript/register.js` (and css/html/json).
+That register module is **not** a mere re-export — it ends with:
+
+```js
+languages.onLanguage("typescript", () => getMode().then((m) => m.setupTypeScript(typescriptDefaults)));
+languages.onLanguage("javascript", () => getMode().then((m) => m.setupJavaScript(javascriptDefaults)));
+```
+
+with `modeConfigurationDefault = { completionItems, hovers, documentSymbols,
+definitions, references, documentHighlights, rename, diagnostics, … : true }`.
+`tsMode.js:69-87` then calls `languages.registerDefinitionProvider` /
+`registerReferenceProvider` / `registerDocumentSymbolProvider` when those flags
+are set. So for **.ts/.js** files Monaco sets up the TS language service with
+definition + reference + document-symbol providers → `hasDefinitionProvider` /
+`hasReferenceProvider` are true → the navigation group **does** render. (The
+earlier "no providers" premise only holds for provider-less file types like
+plaintext.) The user's request implies they see the items — confirmed.
+
+The group (`MenuId.EditorContext`, group `navigation`) contains: Go to
+Definition (`editor.action.revealDefinition`), Go to Declaration
+(`editor.action.revealDeclaration`), Go to Type Definition
+(`editor.action.goToTypeDefinition`), Go to Implementations
+(`editor.action.goToImplementation`), Go to References
+(`editor.action.goToReferences`), and the "Peek" submenu entry
+(`MenuId.EditorContextPeek` → Peek Definition / Declaration / Type Definition /
+Implementations / References). (There is no "Go to Symbol" item in Monaco's
+context menu — "Go to Symbol…" is quick-access only, `standaloneGotoSymbolQuickAccess.js`;
+the request's list is approximate.)
+
+**What was implemented** — remove the whole navigation group from the context
+menu; the underlying commands/keybindings (F12, Shift+F12, …) keep working:
+
+- `src/platform/monacoContextMenuTrim.js` — **pure** filter logic + blocklists
+  (no monaco import, so it is unit-testable in the node vitest env).
+  `isTrimmedContextMenuItem(menuId, item)` drops, for `EditorContext`: any item
+  with `group === 'navigation'` (catches all five commands **and** the Peek
+  submenu entry, which carries no command) plus a command-id safety net; for
+  `EditorContextPeek`: the blocklisted Peek command ids. Every other menu
+  (command palette, menubar, …) is untouched. MenuId instances are compared via
+  their `.id` string (`MenuId` constructor stores `this.id = id`).
+- `src/platform/monacoContextMenuTrimPatch.js` — the monkey-patch. Deep-imports
+  `MenuRegistry` from `monaco-editor/platform/actions/common/actions.js` (the
+  exports map `"./*.js" → "./esm/vs/*.js"` allows it; it resolves to the **same**
+  module instance the `monaco-editor` graph uses — ESM identity is per resolved
+  file — verified: the built bundle contains a single copy of `actions.js`,
+  `_appendImplicitItems` appears exactly twice = one definition + one call site).
+  Wraps `MenuRegistry.getMenuItems` (the menu service calls it on every menu
+  build, `menuService.js createMenuActionGroups`), filtering the result with the
+  pure predicate. `this` is preserved via `.call`. Guards: skips the patch if
+  `getMenuItems` isn't a function, and passes through any non-array result — so
+  a future Monaco that renames the method or changes the item shape degrades to
+  "menu untrimmed" instead of breaking the editor.
+- `src/components/EditorComponent.jsx` — side-effect import of the patch module
+  (before any editor/menu is built).
+- `src/platform/monacoContextMenuTrim.test.js` — 7 vitest cases: navigation
+  group dropped (incl. the command-less Peek entry), command-id safety net,
+  clipboard/format items kept, Peek blocklist, other menus untouched, malformed
+  input defensive.
+
+**Why this approach**: Monaco 0.58.0 has no supported per-item context-menu
+control (`contextmenu: false` is all-or-nothing; `MenuRegistry` is not in the
+public `editor.api` surface). Filtering `getMenuItems` is the least-fragile
+lever — additive, cannot corrupt editor state, graceful degradation. Alternatives
+considered and rejected: filtering `_menuItems` directly (touches LinkedList
+internals), patching `appendMenuItem` pre-registration (import-order fragile),
+CSS/DOM hiding (i18n-fragile), `contextmenu:false` + custom menu (too invasive).
+
+**Tests**: `npm run test` **70 passed** (63 + 7 new). `cargo test` **70
+passed** (unchanged — no Rust touched). `npx vite build` clean (19.7 s,
+pre-existing chunk warnings only); verified the trim strings bundle into the
+EditorComponent chunk and `actions.js` is not duplicated. Not live-verified
+(app not launched — Alt+` may be held by the user's Electron app); the patch is
+additive and guarded, and the filter logic is unit-tested.
+
+## 2026-12-17 — Batch 2, part 1: F13 + F19 + F21 + F22 (renderer only)
+
+### F13 — tab rename disabled for file-backed editor tabs
+
+flexlayout-react 0.7.15's tab rename is the built-in **double-click** rename in
+`TabButton.tsx`, gated by `node.isEnableRename()` — a per-node `enableRename`
+attribute inherited from the global `tabEnableRename` (default true). A
+per-node `enableRename: false` overrides the global, and flexlayout persists
+it into the layout JSON (toJson writes it when it differs from the default),
+so restored tabs stay non-renameable without any backfill.
+
+`src/App.jsx`:
+
+- `openFileInEditor` (F9 open): tab JSON now carries `enableRename: false`
+  next to `helpText: path`.
+- `saveAsInEditor` (F9 Save As): the `updateNodeAttributes` payload now
+  includes `enableRename: false` (the tab becomes file-backed there).
+- The helpText backfill effect now also patches `enableRename: false` onto
+  file-backed editor tabs restored from layouts saved before this change
+  (collect patches first, then act — `doAction` mutates the tree; converges
+  because the patched tab no longer matches `isEnableRename()`).
+
+**Deviation from the task hint**: it mentioned "App.jsx's tab context menu" —
+no tab context menu exists in this app (`Layout` gets no `onContextMenu`; only
+`TerminalComponent` has one). Rename is double-click-only, so the per-node
+attribute is the complete gate. Plain in-memory editor tabs keep rename.
+
+### F19 — SPLIT button removed from the top bar
+
+`src/components/TopBar.jsx`: the hardcoded `component-button` block (⧉ icon,
+name "split", `onClick onAddSplitTerminal`) is gone, replaced by an
+explanatory comment. **Kept**: the `onAddSplitTerminal` prop in TopBar's
+signature and in App.jsx's `<TopBar>` usage; the Ctrl+Shift+D shortcut; the
+terminal context-menu split; the command palette's "Split terminal" entry.
+The underlying split feature is untouched.
+
+Mechanical note: the ⧉ character (U+29C9) would not match through the edit
+tool's literal matching; the block was removed with a verified line-range
+operation instead.
+
+### F21 — new module instances get focus once initialized
+
+`src/hooks/useFocusManager.js`: new `pendingFocusRef` Set + `requestFocus(id)`
+API. `registerFocusable` consumes the mark when the component registers itself
+ready (focus + `currentFocusIndex` sync); `unregisterFocusable` drops stale
+marks so a component closed before initializing can never fire later. Only
+newly created instances are marked — layout restore (app start, preset apply)
+never marks, so no focus stealing on startup.
+
+`src/App.jsx` calls `requestFocus` in: `addNewTerminal`, `addNewEditor`,
+`addNewSpreadsheet`, `addSplitTerminal`, `openFileInEditor`, and both
+`onExternalDrag` `onDrop` callbacks (guarded `node?.getId?.()` — flexlayout
+calls `onDrop` with no args when a drag is cancelled).
+
+`src/components/EditorComponent.jsx`: new `isEditorReady` state set in
+`handleEditorDidMount`; the focus-manager registration effect now deps on it
+instead of `editorRef.current` — a ref change never re-renders, so before
+this a new editor only registered on a later unrelated re-render and its
+pending focus could fire late and steal focus from whatever the user opened
+in the meantime. TerminalComponent (registers on `isReady`) and
+SpreadsheetComponent (registers on mount, container fallback focus) needed no
+changes.
+
+Not live-verified (renderer-only batch, app not launched); the mechanism is
+pure renderer state and the registration timing is covered by the existing
+component effects.
+
+### F22 — layout-derived module instance numbering
+
+`src/platform/tabNaming.js`: new `GENERIC_COMPONENT_BASE_NAMES`
+(`{editor: 'Editor', spreadsheet: 'Spreadsheet'}`) and
+`nextGenericTabName(component, usedNames)` — reuses `nextFreeSuffixedName`;
+unknown component ids are capitalized as a fallback, else `'Tab'`.
+
+`src/App.jsx`: `getTerminalTabNames` generalized to
+`getComponentTabNames(component)`; `addNewEditor`/`addNewSpreadsheet` name
+tabs via `nextGenericTabName(...)` instead of `Editor ${counter}`;
+`onExternalDrag` re-derives editor/spreadsheet names at drop time (TopBar
+bakes a counter-based name into the drag JSON at dragstart, before the layout
+state is known). Tab **ids** stay counter-based (`editor-${counter}`) for
+uniqueness; only the displayed name is layout-derived. `applyLayoutJson`'s
+counter derivation is unchanged. Create → close → create now yields "Editor"
+again; "Editor 2" only when an "Editor" tab is actually on the layout.
+
+### Evidence
+
+- `npm run test`: **63 passed** (4 files) — was 58; +5 `nextGenericTabName`
+  tests in `tabNaming.test.js` (17 in that file), covering base-name reuse
+  after close, suffix-only-when-taken, file-backed/shell-named tabs not
+  blocking the base, and the unknown-component fallback.
+- `npx vite build`: clean (21.1 s; only the pre-existing chunk-size warnings).
+- No commit (per instruction); changes left in the working tree.
+
 ## 2026-12-17 — feature backlog for next dev sessions (docs only)
 
 ### No code changes — user-requested backlog recorded in HANDOFF + plan
 
 User instruction: "Do not check anything or edit anything except docs." No
-code, no app inspection, no commits. Six features requested for the next dev
-sessions, recorded in `HANDOFF.md` (Feature backlog section) and
-`PORTING_PLAN.md` §7 ("Batch 2 — requested 2026-12-17", F13–F18):
+code, no app inspection, no commits. Eleven features requested for the next
+dev sessions, recorded in `HANDOFF.md` (Feature backlog section) and
+`PORTING_PLAN.md` §7 ("Batch 2 — requested 2026-12-17", F13–F23):
 
 1. **F13 — disable tab rename when the actual file from disk is opened in the
    editor.** File-backed tabs (F9) are named after the file; rename disabled.
@@ -32,6 +825,20 @@ sessions, recorded in `HANDOFF.md` (Feature backlog section) and
 6. **F18 — remove the first part of the Monaco editor context menu, if
    possible**: Go to Definition, Go to References, Go to Symbol, Peek. User
    caveat "if possible" — feasibility to confirm in Monaco 0.58.0.
+7. **F19 — remove SPLIT from the top bar.** Drop the SPLIT control from the
+   top bar; the underlying split feature stays unless told otherwise.
+8. **F20 — chord-style keyboard shortcuts after the top bar is shown**:
+   Ctrl+T opens and focuses the top bar; while the top bar is focused,
+   single-key chords apply (e.g. T creates a new terminal). Extends the
+   shortcut system; needs a top-bar-focused context.
+9. **F21 — creating a new instance of any module focuses it right after it is
+   initiated.**
+10. **F22 — module instance numbering should reflect current state**: name
+    "Editor" if no other Editor is on the layout; today the counter adds 1
+    per session-created instance (create → close → create = "Editor 2").
+11. **F23 — tab navigation on the currently focused layout part**: default
+    Ctrl+Shift+Tab; cycles tabs within the focused layout part (tabset).
+    Scoped to the focused part, not global. Extends the shortcut system.
 
 ## 2026-12-14 — terminal 3px inset + flexlayout panel-bg fix
 

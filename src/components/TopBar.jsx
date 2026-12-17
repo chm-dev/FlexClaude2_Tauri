@@ -1,10 +1,22 @@
 import React, { useState, useEffect, useRef } from 'react';
 import ShellButton from './ShellButton.jsx';
 
-const TopBar = ({ onAddTerminal, onAddEditor, onAddSpreadsheet, onAddSplitTerminal, onOpenSettings, layoutRef, terminalCounter, editorCounter, spreadsheetCounter, onUpdateCounters, onStartDrag, onShellDragStart }) => {
+const TopBar = ({ onAddTerminal, onAddEditor, onAddSpreadsheet, onAddSplitTerminal, onOpenSettings, layoutRef, containerRef, terminalCounter, editorCounter, spreadsheetCounter, onUpdateCounters, onStartDrag, onShellDragStart }) => {
   const [draggedComponent, setDraggedComponent] = useState(null);
   const [availableShells, setAvailableShells] = useState([]);
   const lastDragEventRef = useRef(null);
+
+  // F20: Ctrl+T shows *and* focuses the top bar. The root is focusable
+  // (tabIndex -1, so it is not in the Tab order but can hold focus
+  // programmatically); focusing it on mount establishes the "top bar focused"
+  // context that enables the single-key chords (App.jsx `handleKeyDown`).
+  // Focus stays here until the user clicks/tabs elsewhere, at which point the
+  // chords stand down. `containerRef` is owned by App (it also uses it to test
+  // whether the chord context is active).
+  useEffect(() => {
+    containerRef?.current?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     const loadShells = async () => {
@@ -123,7 +135,7 @@ const TopBar = ({ onAddTerminal, onAddEditor, onAddSpreadsheet, onAddSplitTermin
   };
 
   return (
-    <div className="top-bar">
+    <div className="top-bar" ref={containerRef} tabIndex={-1}>
       <div className="top-bar-left">
          <div className="component-buttons">
            {componentTypes.map((component) => (
@@ -140,14 +152,10 @@ const TopBar = ({ onAddTerminal, onAddEditor, onAddSpreadsheet, onAddSplitTermin
                <span className="component-name">{component.name}</span>
              </div>
            ))}
-           <div
-             className="component-button"
-             onClick={() => onAddSplitTerminal()}
-             title="Split the active pane into two terminals (Ctrl+Shift+D)"
-           >
-             <span className="component-icon">⧉</span>
-             <span className="component-name">split</span>
-           </div>
+           {/* F19: the SPLIT button was removed from the top bar. The split
+               feature itself stays - Ctrl+Shift+D shortcut, the terminal
+               context menu and the command palette all still split; the
+               `onAddSplitTerminal` prop is kept for callers/tests. */}
          </div>
 
 <div className="shell-buttons">

@@ -1,5 +1,9 @@
 //! `read_text_file` / `write_text_file` (roadmap F9): plain text I/O for
-//! file-backed editor tabs.
+//! file-backed editor tabs, plus `reveal_file_in_explorer` (F15: the
+//! editor's "Open File location" menu item reveals the bound file in
+//! Windows Explorer) and `get_file_mtime` (F14: external-change detection —
+//! the renderer polls the bound file's last-modified time to flag a tab
+//! whose file changed on disk after it was opened).
 //!
 //! Why not `tauri-plugin-fs`: every command in this crate resolves to the
 //! `{success, ...}` envelope and never rejects (plan §3.1) — plugin-fs
@@ -62,6 +66,127 @@ pub fn write_text_file(path: String, content: String) -> Value {
     }
 }
 
+/// F14: last-modified time of a file as milliseconds since the Unix epoch.
+/// Guards mirror `read_text_file` (non-empty path, existing regular file) but
+/// without the size cap — statting a huge file is harmless. Extracted from
+/// `get_file_mtime` so the read + guards are unit-testable without Tauri.
+fn file_mtime_ms(path: &str) -> Result<u64, String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err("empty path".to_owned());
+    }
+    let p = Path::new(trimmed);
+    let m = std::fs::metadata(p).map_err(|e| format!("cannot stat {trimmed}: {e}"))?;
+    if !m.is_file() {
+        return Err(format!("{trimmed} is not a regular file"));
+    }
+    let modified = m
+        .modified()
+        .map_err(|e| format!("cannot read mtime of {trimmed}: {e}"))?;
+    let millis = modified
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| format!("mtime of {trimmed} is before the Unix epoch: {e}"))?
+        .as_millis();
+    Ok(millis as u64)
+}
+
+/// F14: external-change detection for file-backed editor tabs. The renderer
+/// records this mtime when a tab opens (and re-records it after the app's own
+/// Save writes the file), then polls: a differing mtime means the file changed
+/// on disk since the buffer was loaded, so the tab gets a star and closing it
+/// asks for confirmation. Usual `{success,...}` envelope; a missing/unreadable
+/// file resolves to `{success:false}` (the renderer treats that as "unknown",
+/// never as a change, so a transient stat error cannot raise a false flag).
+#[tauri::command]
+pub fn get_file_mtime(path: String) -> Value {
+    match file_mtime_ms(&path) {
+        Ok(ms) => ok(&[("mtimeMs", Value::Number(serde_json::Number::from(ms)))]),
+        Err(e) => err(e),
+    }
+}
+
+/// F15 guard: non-empty path that stats as an existing regular file.
+/// Mirrors `read_text_file`'s guards minus the size cap — revealing a
+/// large file in Explorer is harmless. Extracted from
+/// `reveal_file_in_explorer` so the validation is unit-testable without
+/// spawning Explorer (a real window would open under `cargo test`).
+fn validate_reveal_path(path: &str) -> Result<std::path::PathBuf, String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err("empty path".to_owned());
+    }
+    let p = std::path::Path::new(trimmed);
+    match std::fs::metadata(p) {
+        Err(e) => Err(format!("cannot stat {trimmed}: {e}")),
+        Ok(m) if !m.is_file() => Err(format!("{trimmed} is not a regular file")),
+        Ok(_) => Ok(p.to_path_buf()),
+    }
+}
+
+/// F15: reveal a file in Windows Explorer (`explorer /select,<path>`),
+/// backing the editor's "Open File location" menu item (file-backed tabs
+/// only — the renderer hides the item for plain in-memory tabs).
+///
+/// Fire-and-forget: `explorer.exe` exits non-zero even on success, so the
+/// exit status is never inspected; the only real failure is the shell
+/// refusing to launch it (see `reveal_in_explorer`).
+#[tauri::command]
+pub fn reveal_file_in_explorer(path: String) -> Value {
+    let p = match validate_reveal_path(&path) {
+        Ok(p) => p,
+        Err(e) => return err(e),
+    };
+    match reveal_in_explorer(&p) {
+        Ok(()) => ok(&[]),
+        Err(e) => err(e),
+    }
+}
+
+/// Spawns Explorer via `ShellExecuteW` so the parameters reach
+/// CreateProcess verbatim: the classic `explorer /select,"C:\dir\file.txt"`
+/// form with the path quoted (spaces survive). `std::process::Command::arg`
+/// would re-quote the whole argument (`"/select,\"…\""`), which Explorer's
+/// command-line parser does not reliably accept.
+#[cfg(windows)]
+fn reveal_in_explorer(path: &Path) -> Result<(), String> {
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::PCWSTR;
+
+    let parameters = format!("/select,\"{}\"", path.display());
+    let wide: Vec<u16> = parameters.encode_utf16().chain(std::iter::once(0)).collect();
+    let verb: Vec<u16> = "open".encode_utf16().chain(std::iter::once(0)).collect();
+    let file: Vec<u16> = "explorer.exe".encode_utf16().chain(std::iter::once(0)).collect();
+
+    // SAFETY: standard ShellExecuteW usage — null parent window, "open"
+    // verb on an executable, per the Win32 API rules (shell32 docs). The
+    // wide buffers outlive the call.
+    let result = unsafe {
+        ShellExecuteW(
+            None,
+            PCWSTR(verb.as_ptr()),
+            PCWSTR(file.as_ptr()),
+            PCWSTR(wide.as_ptr()),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    // ShellExecuteW returns HINSTANCE (an opaque handle): the Win32 contract
+    // is "> 32 means success, <= 32 is an error code" (e.g.
+    // SE_ERR_FILE_NOT_FOUND = 2), so compare the pointer as an isize.
+    let code = result.0 as isize;
+    if code > 32 {
+        Ok(())
+    } else {
+        Err(format!("explorer refused the request (code {code})"))
+    }
+}
+
+#[cfg(not(windows))]
+fn reveal_in_explorer(_path: &Path) -> Result<(), String> {
+    Err("revealing files in Explorer is only supported on Windows".to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -93,6 +218,68 @@ mod tests {
         let missing = dir.join("nope.txt");
         assert_eq!(read_text_file(missing.to_string_lossy().into_owned())["success"], false);
         assert_eq!(read_text_file(dir.to_string_lossy().into_owned())["success"], false);
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// F15: the path guard only. The spawn itself is deliberately not
+    /// tested — `cargo test` must not open real Explorer windows, and
+    /// explorer.exe exits non-zero even on success, so there is no
+    /// reliable exit status to assert on anyway.
+    #[test]
+    fn reveal_path_guard() {
+        let dir = std::env::temp_dir().join(format!("f15-reveal-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("sample.txt");
+        std::fs::write(&file, "x").unwrap();
+
+        // Existing regular file passes.
+        assert!(validate_reveal_path(&file.to_string_lossy()).is_ok());
+        // Guards: empty/whitespace, missing file, directory.
+        assert!(validate_reveal_path("").is_err());
+        assert!(validate_reveal_path("   ").is_err());
+        let missing = dir.join("nope.txt");
+        assert!(validate_reveal_path(&missing.to_string_lossy()).is_err());
+        assert!(validate_reveal_path(&dir.to_string_lossy()).is_err());
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// F14: the mtime read + guards. The change *comparison* itself is pure
+    /// renderer logic (`src/platform/fileChangeDetection.js`, unit-tested
+    /// there); here we only verify the command returns a plausible mtime, that
+    /// it tracks a real mtime change, and that the guards hold.
+    #[test]
+    fn file_mtime_guard_and_change() {
+        let dir = std::env::temp_dir().join(format!("f14-mtime-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("sample.txt");
+        std::fs::write(&file, "x").unwrap();
+
+        // Existing regular file → success with a positive mtime.
+        let res = get_file_mtime(file.to_string_lossy().into_owned());
+        assert_eq!(res["success"], true, "{res}");
+        let ms = res["mtimeMs"].as_u64().expect("mtimeMs is a number");
+        assert!(ms > 0, "mtime should be positive, got {ms}");
+
+        // Setting a known mtime must be reflected — proves we read the real
+        // mtime, not a constant. `set_modified` touches only the modified time
+        // (created/access are left untouched).
+        let known = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000);
+        // `set_modified` needs write access (Win32 SetFileTime requires
+        // FILE_WRITE_ATTRIBUTES), so open the handle for writing, not reading.
+        let f = std::fs::OpenOptions::new().write(true).open(&file).unwrap();
+        f.set_modified(known).unwrap();
+        let res2 = get_file_mtime(file.to_string_lossy().into_owned());
+        assert_eq!(res2["success"], true, "{res2}");
+        assert_eq!(res2["mtimeMs"].as_u64(), Some(1_000_000));
+
+        // Guards: empty/whitespace, missing file, directory.
+        assert_eq!(get_file_mtime(String::new())["success"], false);
+        assert_eq!(get_file_mtime("  ".to_string())["success"], false);
+        let missing = dir.join("nope.txt");
+        assert_eq!(get_file_mtime(missing.to_string_lossy().into_owned())["success"], false);
+        assert_eq!(get_file_mtime(dir.to_string_lossy().into_owned())["success"], false);
 
         std::fs::remove_dir_all(&dir).ok();
     }

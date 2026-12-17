@@ -1,8 +1,14 @@
 import React, { useState, useRef, useEffect } from 'react';
 import Editor, { loader } from '@monaco-editor/react';
 import * as monaco from 'monaco-editor';
+// F18: trim the navigation group (Go to Definition / References / Peek …) from
+// Monaco's right-click context menu. Side-effect import — patches
+// MenuRegistry.getMenuItems before any editor/menu is built. See the module.
+import '../platform/monacoContextMenuTrimPatch.js';
 import { editor_bg, editor_fg, editor_line_highlight } from '../scss/colors.module.scss';
 import { useSettings } from '../hooks/useSettings.jsx';
+// F14: external-change detection — pure mtime comparison + poll cadence.
+import { isExternallyModified, MTIME_POLL_INTERVAL_MS } from '../platform/fileChangeDetection.js';
 
 // Provide a no-op blob worker so Monaco can "create" workers without erroring.
 // In Electron + Vite dev mode, the real worker bundles are served as HTML (404),
@@ -50,10 +56,21 @@ const EditorComponent = ({
   registerSaveHandler,
   // F9: floating-control actions (App.jsx owns the dialogs/model).
   onOpenFile,
-  onSaveAs
+  onSaveAs,
+  // F14: external-change detection — App.jsx owns the tab star + the
+  // close-time confirmation; this component reports the flag (true when the
+  // bound file's mtime diverges from the recorded baseline, false otherwise).
+  onExternalChange
 }) => {
   const [code, setCode] = useState(initialContent !== undefined ? initialContent : (filePath ? '' : WELCOME_CONTENT));
   const [language, setLanguage] = useState(initialLanguage || 'javascript');
+  // F21: Monaco readiness. `onMount` fires outside React's render cycle (the
+  // loader resolves asynchronously), so the focus-manager registration effect
+  // below needs this state to re-run once the editor instance exists —
+  // otherwise a newly created editor would only register on a later unrelated
+  // re-render, and its pending "focus me" request (App.jsx) could fire late
+  // and steal focus from whatever the user opened in the meantime.
+  const [isEditorReady, setIsEditorReady] = useState(false);
   // Minimap visibility is a persisted setting (mirrors `Settings` in
   // settings.rs); default on, matching Monaco's own default.
   const { settings, applyPatch } = useSettings();
@@ -65,6 +82,12 @@ const EditorComponent = ({
   // click or when the round button is toggled again.
   const [fileMenuOpen, setFileMenuOpen] = useState(false);
   const fileMenuRef = useRef(null);
+  // F14: the bound file's mtime (ms since epoch) when the buffer was loaded
+  // from disk, or re-recorded after the app's own Save wrote it. The poll
+  // below compares the file's current mtime against this baseline; a
+  // difference means the file changed on disk (external change). null until
+  // the first stat resolves.
+  const baselineMtimeRef = useRef(null);
 
   useEffect(() => {
     if (!fileMenuOpen) return undefined;
@@ -125,11 +148,66 @@ const EditorComponent = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filePath]);
 
+  // F14: external-change detection for file-backed tabs. On mount (and again
+  // whenever `filePath` changes — the Save As binding) record the file's
+  // current mtime as the baseline, then poll it: a mtime that diverges from
+  // the baseline means the file changed on disk after the buffer was loaded,
+  // so report the flag up (App.jsx shows the tab star + confirms before
+  // closing). The app's own Save re-records the baseline (see `saveFile`) so
+  // its write never reads as an external change. A failed stat (file deleted /
+  // unreadable) is "unknown" and never flags. Re-runs only on `filePath` /
+  // `editorId` / callback identity — `onExternalChange` is a stable useCallback
+  // in App.jsx, so this does not restart on unrelated re-renders.
+  useEffect(() => {
+    if (!filePath) return undefined;
+    let cancelled = false;
+    let timer = null;
+    (async () => {
+      // Baseline for this path (fresh open or Save As rebind): the file as it
+      // is right now is the buffer's source of truth, so no flag yet.
+      const base = await window.electronAPI.getFileMtime(filePath);
+      if (cancelled) return;
+      if (base?.success) {
+        baselineMtimeRef.current = base.mtimeMs;
+        onExternalChange?.(editorId, false);
+      }
+      timer = setInterval(async () => {
+        const res = await window.electronAPI.getFileMtime(filePath);
+        if (cancelled) return;
+        if (!res?.success) return; // unknown → leave the flag as-is
+        onExternalChange?.(editorId, isExternallyModified(baselineMtimeRef.current, res.mtimeMs));
+      }, MTIME_POLL_INTERVAL_MS);
+    })();
+    return () => {
+      cancelled = true;
+      if (timer) clearInterval(timer);
+    };
+  }, [filePath, editorId, onExternalChange]);
+
   // F9: write the current buffer back to the file (Save button / Ctrl+S).
   const saveFile = async () => {
     const res = await window.electronAPI.writeTextFile(filePath, codeRef.current);
     if (!res?.success) {
       console.error('F9: cannot save', filePath, res?.error);
+      return;
+    }
+    // F14: re-record the baseline after the app's own write so it does not
+    // read as an external change on the next poll, and clear the star — the
+    // buffer and the file are identical again.
+    const mtime = await window.electronAPI.getFileMtime(filePath);
+    if (mtime?.success) {
+      baselineMtimeRef.current = mtime.mtimeMs;
+    }
+    onExternalChange?.(editorId, false);
+  };
+
+  // F15: reveal the bound file in Windows Explorer ("Open File location"
+  // menu item). File-backed tabs only — the item is not rendered for plain
+  // in-memory tabs, so `filePath` is always set here.
+  const handleRevealFile = async () => {
+    const res = await window.electronAPI.revealFileInExplorer(filePath);
+    if (!res?.success) {
+      console.error('F15: cannot reveal', filePath, res?.error);
     }
   };
 
@@ -150,6 +228,9 @@ const EditorComponent = ({
 
   const handleEditorDidMount = (editor, monaco) => {
     editorRef.current = editor;
+    // F21: signal readiness so the focus-manager registration effect re-runs
+    // now that `editorRef.current` is set (see the state declaration above).
+    setIsEditorReady(true);
     
     // Set up the dark theme
     monaco.editor.defineTheme('vs-dark-custom', {
@@ -230,6 +311,9 @@ const EditorComponent = ({
   }, []);
 
   // Register/unregister with focus manager
+  // (F21: `isEditorReady` — not `editorRef.current` — is the dep that makes
+  // this effect re-run once Monaco has created the instance; a ref change
+  // alone never re-renders.)
   useEffect(() => {
     if (registerFocusable && editorRef.current) {
       const focusFunction = () => {
@@ -246,7 +330,7 @@ const EditorComponent = ({
         }
       };
     }
-  }, [editorId, registerFocusable, unregisterFocusable, editorRef.current]);
+  }, [editorId, registerFocusable, unregisterFocusable, isEditorReady]);
 
   const languages = [
     'javascript', 'typescript', 'python', 'java', 'csharp', 'cpp', 'c',
@@ -327,6 +411,22 @@ const EditorComponent = ({
               >
                 Save As
               </button>
+              {/* F15: file-backed tabs only — plain in-memory tabs have no
+                  file to reveal. */}
+              {filePath && (
+                <button
+                  type="button"
+                  className="editor-action-btn"
+                  role="menuitem"
+                  onClick={() => {
+                    setFileMenuOpen(false);
+                    handleRevealFile();
+                  }}
+                  title={`Reveal ${filePath} in Explorer`}
+                >
+                  Open File location
+                </button>
+              )}
               <button
                 type="button"
                 className={`editor-action-btn${minimapEnabled ? ' is-on' : ''}`}

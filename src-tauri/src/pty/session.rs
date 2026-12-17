@@ -83,11 +83,12 @@ impl ReplayBuf {
 /// (guards against a stray `\x1b]7;` swallowing the stream).
 const OSC7_MAX_PAYLOAD: usize = 4096;
 
-/// F1: incremental scanner for OSC 7 (`ESC ] 7 ; file://host/path BEL/ST`),
-/// the shell's way of reporting its working directory. cmd.exe and Windows
-/// PowerShell do not emit it natively; `shells::with_cwd_hook` wraps the
-/// `prompt` function of pwsh/wps so it does, and any shell with integration
-/// (WSL + shell hooks, etc.) works without changes here.
+/// F1/F16: incremental scanner for OSC 7 (`ESC ] 7 ; file://host/path BEL/ST`),
+/// the shell's way of reporting its working directory. No built-in shell emits
+/// it natively under ConPTY; `shells::with_cwd_hook` adds a hook to each (a
+/// `prompt` wrapper for pwsh/wps, a prompt template for cmd, a bash
+/// `PROMPT_COMMAND` hook for WSL), and any shell with integration of its own
+/// works without changes here.
 ///
 /// Stateful by design: ConPTY hands the reader arbitrary chunks, so a
 /// sequence can split across them — including between `\x1b` and `]`.
@@ -116,8 +117,8 @@ impl Osc7Scanner {
         Self { state: OscState::Idle, payload: Vec::new() }
     }
 
-    /// Feed one reader chunk; returns every Windows path parsed out of
-    /// complete OSC 7 sequences in it (usually none, occasionally one).
+    /// Feed one reader chunk; returns every cwd path parsed out of complete
+    /// OSC 7 sequences in it (usually none, occasionally one).
     pub fn scan(&mut self, chunk: &[u8]) -> Vec<String> {
         let mut found = Vec::new();
         for &b in chunk {
@@ -181,25 +182,36 @@ impl Default for Osc7Scanner {
     }
 }
 
-/// `file://host/path` payload → Windows path, or `None` when it is not one
-/// we can use. Only the empty-host form (`file:///C:/...`) is accepted: a
-/// non-empty host means a remote/WSL path with no Windows mapping. The path
-/// is percent-decoded (lenient: an invalid `%xx` stays literal) and must be
-/// a drive path (`C:/...`, the leading `/` before the drive dropped) —
-/// Unix-style paths are skipped.
+/// `file://host/path` payload → a usable cwd, or `None` when it is not one we
+/// can use. Only the empty-host form (`file:///...`) is accepted: a non-empty
+/// host means a remote path with no local mapping. Two shapes are recognised:
+///
+/// - **Windows drive path** (`C:/...` or `C:\...` — cmd.exe's `$P` emits
+///   backslashes): returned with backslashes normalised to `/`.
+/// - **Unix path** (`file:///home/...`, the WSL hook): the leading `/` was
+///   consumed as the authority separator, so it is restored (`/home/...`).
+///
+/// The path is percent-decoded (lenient: an invalid `%xx` stays literal). UNC
+/// paths (`\\server\share`) and anything else are skipped.
 fn parse_osc7_payload(payload: &[u8]) -> Option<String> {
     let s = std::str::from_utf8(payload).ok()?;
     let rest = s.strip_prefix("file://")?;
     let slash = rest.find('/')?;
     if !rest[..slash].is_empty() {
-        return None; // remote/WSL host — cannot map to a Windows path
+        return None; // remote host — cannot map to a local path
     }
     let path = percent_decode(&rest[slash + 1..])?;
     let bytes = path.as_bytes();
-    if bytes.len() < 3 || bytes[1] != b':' || bytes[2] != b'/' {
-        return None; // not a Windows drive path
+    // Windows drive path: `C:/...` or `C:\...` (cmd.exe's `$P`).
+    if bytes.len() >= 3 && bytes[1] == b':' && (bytes[2] == b'/' || bytes[2] == b'\\') {
+        return Some(path.replace('\\', "/"));
     }
-    Some(path)
+    // Unix path (WSL): `file:///home/...` — restore the leading `/` that was
+    // consumed as the authority separator. UNC (`\\...`) is not a Unix path.
+    if slash == 0 && !bytes.is_empty() && bytes[0] != b'/' && bytes[0] != b'\\' {
+        return Some(format!("/{path}"));
+    }
+    None
 }
 
 fn percent_decode(s: &str) -> Option<String> {
@@ -354,9 +366,11 @@ pub fn spawn(
     id: String,
     generation: u64,
     shell: &ShellDef,
-    // F1: explicit spawn directory (inherited from the terminal being split
-    // off). `None` keeps the shell default — home. The caller validates that
-    // the path is a real directory before passing it.
+    // F1/F16: explicit spawn directory (inherited from the terminal being
+    // split off). `None` keeps the shell default — home. For a Windows shell
+    // the caller validates it is a real directory; for WSL it may be a Linux
+    // path, which `with_cwd_hook` bakes into the spawn hook as a `cd` (it is
+    // not a valid CreateProcess cwd, so it is skipped below).
     cwd: Option<&str>,
     // Shared sink holder — the same `Arc` the manager's `Starting` slot holds,
     // so a recreate landing mid-spawn swaps the Channels and the coalescer
@@ -379,12 +393,17 @@ pub fn spawn(
     // `CommandBuilder` starts from the process environment, so this only adds
     // or overrides. `TERM` is set by hand because, unlike node-pty, there is no
     // `name` option to derive it from (plan §2.3, R6).
-    // F1: pwsh/wps get a `prompt` wrapper that reports the cwd via OSC 7 so
-    // splits can inherit it; other shells are used verbatim.
-    let shell = shells::with_cwd_hook(shell);
+    // F1/F16: each built-in shell gets an OSC 7 cwd hook so splits can inherit
+    // the directory; `inherited_cwd` (a split's source dir) is baked into the
+    // WSL hook as a `cd`. Custom shells are used verbatim (no hook, F11).
+    let shell = shells::with_cwd_hook(shell, cwd);
     let mut cmd = CommandBuilder::new(&shell.executable);
     cmd.args(&shell.args);
+    // F16: a Linux cwd (WSL inheritance) is not a valid CreateProcess cwd —
+    // `with_cwd_hook` already baked it into the hook as a `cd`, so skip
+    // `cmd.cwd` and let the shell default apply.
     let cwd = match cwd {
+        Some(c) if c.starts_with('/') => None,
         Some(c) => Some(c.to_owned()),
         None => {
             let resolved = shells::resolve_env_variables(&shell.cwd);
@@ -1010,12 +1029,41 @@ mod tests {
     }
 
     #[test]
-    fn osc7_rejects_remote_hosts_and_unix_paths() {
+    fn osc7_rejects_remote_hosts() {
         let mut s = Osc7Scanner::new();
-        // Non-empty host: WSL/remote — no Windows mapping.
+        // Non-empty host: remote — no local mapping.
         assert!(s.scan(b"\x1b]7;file://wslbox/home/u\x07").is_empty());
-        // Unix path (no drive letter).
-        assert!(s.scan(b"\x1b]7;file:///usr/bin\x07").is_empty());
+    }
+
+    /// F16: cmd.exe's `$P` emits backslashes; the scanner normalises them.
+    #[test]
+    fn osc7_normalises_cmd_backslash_paths() {
+        let mut s = Osc7Scanner::new();
+        assert_eq!(
+            s.scan(b"\x1b]7;file:///C:\\Users\\test\x07"),
+            vec!["C:/Users/test".to_owned()]
+        );
+        // Drive root.
+        assert_eq!(s.scan(b"\x1b]7;file:///D:\\\x07"), vec!["D:/".to_owned()]);
+        // UNC stays rejected.
+        assert!(s.scan(b"\x1b]7;file:///\\\\server\\share\x07").is_empty());
+    }
+
+    /// F16: the WSL bash hook reports Linux paths; the leading `/` (consumed
+    /// as the authority separator) is restored.
+    #[test]
+    fn osc7_accepts_unix_paths() {
+        let mut s = Osc7Scanner::new();
+        assert_eq!(
+            s.scan(b"\x1b]7;file:///home/user/project\x07"),
+            vec!["/home/user/project".to_owned()]
+        );
+        assert_eq!(s.scan(b"\x1b]7;file:///usr/bin\x07"), vec!["/usr/bin".to_owned()]);
+        // A path with a space (the hook emits it raw).
+        assert_eq!(
+            s.scan(b"\x1b]7;file:///home/my dir\x07"),
+            vec!["/home/my dir".to_owned()]
+        );
     }
 
     #[test]
@@ -1030,5 +1078,108 @@ mod tests {
         );
         // ESC in the middle of a payload aborts it without a false positive.
         assert!(s.scan(b"\x1b]7;file:///C:/trunc\x1bX").is_empty());
+    }
+
+    // ── F16: live shell verification (temporary; machine-dependent) ─────────
+
+    /// Spawns `executable args...` under ConPTY, collects output for `settle`,
+    /// then tears down (kill child, drop master) and returns the raw bytes.
+    /// Also writes them to `out_name` under the temp dir for inspection.
+    fn capture_pty_output(
+        executable: &str,
+        args: &[String],
+        settle: Duration,
+        out_name: &str,
+    ) -> Vec<u8> {
+        let pair = native_pty_system().openpty(size()).expect("openpty");
+        let mut cmd = CommandBuilder::new(executable);
+        cmd.args(args);
+        let child = pair.slave.spawn_command(cmd).expect("spawn");
+        drop(pair.slave);
+        let mut reader = pair.master.try_clone_reader().expect("reader");
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 4096];
+            let mut all: Vec<u8> = Vec::new();
+            loop {
+                match reader.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => all.extend_from_slice(&buf[..n]),
+                    Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                    Err(_) => break,
+                }
+            }
+            let _ = tx.send(all);
+        });
+        std::thread::sleep(settle);
+        let mut killer = child.clone_killer();
+        let _ = killer.kill();
+        drop(pair.master);
+        let out = rx.recv_timeout(Duration::from_secs(10)).expect("reader finished");
+        std::fs::write(std::env::temp_dir().join(out_name), &out).ok();
+        out
+    }
+
+    #[test]
+    #[ignore = "live shell verification (machine-dependent); run with --ignored"]
+    fn f16_live_cmd_emits_osc7() {
+        let shell = shells::get(Some("cmd"), &[]).expect("cmd available");
+        let hooked = shells::with_cwd_hook(&shell, None);
+        // `/D` disables registry AutoRun (Clink on this machine), isolating the
+        // hook mechanism. The app itself does not pass /D.
+        let mut args = hooked.args.clone();
+        args.insert(0, "/D".to_owned());
+        let out = capture_pty_output(
+            &hooked.executable,
+            &args,
+            Duration::from_secs(5),
+            "f16_cmd_out.bin",
+        );
+        let mut scanner = Osc7Scanner::new();
+        let paths = scanner.scan(&out);
+        assert!(
+            !paths.is_empty(),
+            "cmd emitted no parseable OSC 7; raw output in temp dir"
+        );
+    }
+
+    #[test]
+    #[ignore = "live shell verification (machine-dependent); run with --ignored"]
+    fn f16_live_wsl_emits_osc7() {
+        let shell = shells::get(Some("wsl"), &[]).expect("wsl available");
+        let hooked = shells::with_cwd_hook(&shell, None);
+        let out = capture_pty_output(
+            &hooked.executable,
+            &hooked.args,
+            Duration::from_secs(20),
+            "f16_wsl_out.bin",
+        );
+        let mut scanner = Osc7Scanner::new();
+        let paths = scanner.scan(&out);
+        assert!(
+            !paths.is_empty(),
+            "wsl emitted no parseable OSC 7; raw output in temp dir"
+        );
+    }
+
+    /// F16: a split off a WSL terminal inherits its Linux cwd — the hook's
+    /// `cd -- '<path>'` prefix must land the new shell there and report it.
+    #[test]
+    #[ignore = "live shell verification (machine-dependent); run with --ignored"]
+    fn f16_live_wsl_inherits_cwd() {
+        let shell = shells::get(Some("wsl"), &[]).expect("wsl available");
+        let hooked = shells::with_cwd_hook(&shell, Some("/tmp"));
+        let out = capture_pty_output(
+            &hooked.executable,
+            &hooked.args,
+            Duration::from_secs(15),
+            "f16_wsl_inherit_out.bin",
+        );
+        let mut scanner = Osc7Scanner::new();
+        let paths = scanner.scan(&out);
+        assert!(
+            paths.contains(&"/tmp".to_owned()),
+            "wsl did not inherit /tmp; parsed {paths:?}; raw output in temp dir"
+        );
     }
 }
