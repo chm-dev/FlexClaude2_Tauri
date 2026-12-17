@@ -715,6 +715,7 @@ touched). F17 is gated by the user — do not start unprompted.
 | F15 | "Open File location" in the editor context menu | For tabs opened from disk; reveal the file in Explorer (e.g. `explorer /select,<path>` via a Tauri command). |
 | F16 | pwd tracing across all known shells | Custom implementation per shell: cmd, bash. Known shell ids: `cmd`, `powershell`, `wps`, `wsl`. |
 | F17 | Status bar | **Gated by the user** — more specifics needed before actionable; kept in the backlog so it is not forgotten. |
+| F18 | Trim Monaco editor context menu (if possible) | Remove the first context-menu group: Go to Definition, Go to References, Go to Symbol, Peek. User said "if possible" — verify feasibility in Monaco 0.58.0 (candidate direction: filter context-menu actions via editor override / menu registry; unverified). |
 
 ---
 

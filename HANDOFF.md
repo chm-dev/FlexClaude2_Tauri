@@ -29,7 +29,7 @@ panel chrome unification (`5f2ef92`), terminal 3px inset + tabset fix
 ## Feature backlog — requested 2026-12-17 (docs-only session; not started)
 
 For the next dev sessions; details in PROGRESS.md and PORTING_PLAN.md §7
-("Batch 2", F13–F17). F17 is gated — do not start it unprompted.
+("Batch 2", F13–F18). F17 is gated — do not start it unprompted.
 
 1. **F13 — disable tab rename for file-backed editor tabs**: when a tab holds
    the actual file from disk, the tab name is the filename; rename disabled.
@@ -42,6 +42,9 @@ For the next dev sessions; details in PROGRESS.md and PORTING_PLAN.md §7
    shell (cmd, bash); shell ids `cmd`, `powershell`, `wps`, `wsl`.
 5. **F17 — status bar: GATED by the user.** More specifics needed before
    actionable; kept in the backlog so it is not forgotten.
+6. **F18 — trim the Monaco editor context menu (if possible)**: remove the
+   first group — Go to Definition, Go to References, Go to Symbol, Peek.
+   Feasibility to confirm in Monaco 0.58.0; user said "if possible".
 
 ## Next steps
 
