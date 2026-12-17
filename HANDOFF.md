@@ -7,13 +7,14 @@ or the proof. The plan, design and decision log live in `PORTING_PLAN.md`.
 
 ## Current state
 
-**Branch `feature/post-m6-improvements`** (HEAD `7cbea93`), **working tree has
-uncommitted changes** (not committed per instruction). The post-M6 roadmap is
-**complete** — F1–F12, P1–P10, the user-added features (context menu, shell-based
-tab naming, floating editor controls, top-bar title removal) and a
-dependency-upgrade pass — plus post-roadmap fixes and **Batch 2 (F13–F23)**. The
-latest uncommitted work is **two renderer bug fixes + a tab-focus fix**
-(mechanics + evidence in PROGRESS.md):
+**Branch `main`** (HEAD `ac7b550`), **working tree clean**. Batch 2 (F13–F23)
+and the three renderer fixes below were committed as `ac7b550` and merged
+(fast-forward) from `feature/post-m6-improvements` into `main` at the user's
+request. The post-M6 roadmap is **complete** — F1–F12, P1–P10, the user-added
+features (context menu, shell-based tab naming, floating editor controls,
+top-bar title removal) and a dependency-upgrade pass — plus post-roadmap fixes
+and **Batch 2 (F13–F23)**. The latest work is **two renderer bug fixes + a
+tab-focus fix** (mechanics + evidence in PROGRESS.md):
 
 - **Bug A** — a new terminal/editor/spreadsheet/split landed in the **wrong**
   tabset after the alt+arrow component-focus cycle moved focus. Cause:
