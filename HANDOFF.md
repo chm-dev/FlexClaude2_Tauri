@@ -1,6 +1,6 @@
 # Handoff
 
-Last updated: 2026-12-14. This file is small on purpose — only what the next
+Last updated: 2026-12-17. This file is small on purpose — only what the next
 session needs. All history, evidence and implementation detail lives in
 `PROGRESS.md` (chronological, newest first); consult it when you need the why
 or the proof. The plan, design and decision log live in `PORTING_PLAN.md`.
@@ -25,6 +25,23 @@ panel chrome unification (`5f2ef92`), terminal 3px inset + tabset fix
 | `src-tauri` | M6 + F1 cwd hook, clipboard, presets, history store, log rotation; 69 cargo tests |
 | Vendored PTY | unchanged: `portable-pty` 0.9.0 + P1/P2, `PATCHES.md` |
 | Deps | tauri 2.13.1, monaco 0.58.0; skips documented in PROGRESS.md |
+
+## Feature backlog — requested 2026-12-17 (docs-only session; not started)
+
+For the next dev sessions; details in PROGRESS.md and PORTING_PLAN.md §7
+("Batch 2", F13–F17). F17 is gated — do not start it unprompted.
+
+1. **F13 — disable tab rename for file-backed editor tabs**: when a tab holds
+   the actual file from disk, the tab name is the filename; rename disabled.
+2. **F14 — modified-file protection in the editor**: star on the tab title +
+   alert before closing when a file opened from disk changes. *Confirm scope
+   with the user first* (dirty buffer vs. external change detection).
+3. **F15 — "Open File location" in the editor context menu** for tabs opened
+   from disk (reveal the file in Explorer).
+4. **F16 — pwd tracing across all known shells**: custom implementation per
+   shell (cmd, bash); shell ids `cmd`, `powershell`, `wps`, `wsl`.
+5. **F17 — status bar: GATED by the user.** More specifics needed before
+   actionable; kept in the backlog so it is not forgotten.
 
 ## Next steps
 

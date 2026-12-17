@@ -703,6 +703,19 @@ roadmap item ships.
 | P9 | JS tests (vitest) | 34 Rust tests, zero JS. Pure logic first: scrollback capture/trim, `parseBinding`/`matchesBinding`, settings merge. |
 | P10 | Cosmetics | Sass deprecation warnings under Vite; `wsl` never run end-to-end under this code. |
 
+#### Batch 2 — requested 2026-12-17 (docs-only session; not started)
+
+Requested by the user for the next dev sessions; recorded docs-only (no code
+touched). F17 is gated by the user — do not start unprompted.
+
+| # | Feature | Notes / anchor |
+|---|---|---|
+| F13 | Disable tab rename for file-backed editor tabs | Tabs opened from disk (F9) are named after the file; disable rename for them. |
+| F14 | Modified-file protection in the editor | Star on the tab title + alert before closing when a file opened from disk changes. User wording is ambiguous between dirty-buffer protection and external-change detection — confirm scope before implementing. |
+| F15 | "Open File location" in the editor context menu | For tabs opened from disk; reveal the file in Explorer (e.g. `explorer /select,<path>` via a Tauri command). |
+| F16 | pwd tracing across all known shells | Custom implementation per shell: cmd, bash. Known shell ids: `cmd`, `powershell`, `wps`, `wsl`. |
+| F17 | Status bar | **Gated by the user** — more specifics needed before actionable; kept in the backlog so it is not forgotten. |
+
 ---
 
 ## 8. Risks and mitigations

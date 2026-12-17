@@ -7,6 +7,29 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-17 — feature backlog for next dev sessions (docs only)
+
+### No code changes — user-requested backlog recorded in HANDOFF + plan
+
+User instruction: "Do not check anything or edit anything except docs." No
+code, no app inspection, no commits. Five features requested for the next dev
+sessions, recorded in `HANDOFF.md` (Feature backlog section) and
+`PORTING_PLAN.md` §7 ("Batch 2 — requested 2026-12-17", F13–F17):
+
+1. **F13 — disable tab rename when the actual file from disk is opened in the
+   editor.** File-backed tabs (F9) are named after the file; rename disabled.
+2. **F14 — modified-file protection in the editor when a file opened from disk
+   changes**: star on the tab title + alert before closing. *Open question:*
+   the wording covers both a dirty editor buffer and external change detection
+   on the file on disk — confirm scope with the user before implementing.
+3. **F15 — "Open File location" in the editor context menu** for tabs opened
+   from disk (reveal the file in Explorer).
+4. **F16 — pwd tracing across all known shells**, custom implementation per
+   shell (cmd, bash). Known shell ids: `cmd`, `powershell`, `wps`, `wsl`.
+5. **F17 — status bar. Gated by design from the user; more specifics needed
+   before actionable.** Kept in the backlog so it is not forgotten — do not
+   start unprompted.
+
 ## 2026-12-14 — terminal 3px inset + flexlayout panel-bg fix
 
 ### `43686e1` — user-requested CSS, cascade-order fix
