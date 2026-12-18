@@ -1,26 +1,17 @@
-import React, { useState } from 'react';
+import React from 'react';
 import '../scss/shell-button.scss';
 
 /**
- * ShellButton - A draggable button component for selecting and creating terminals with different shells
- * Can be dragged onto the grid to create a split terminal with the selected shell
+ * ShellButton - A drag-only button for creating a terminal with a specific shell.
+ * Reports mousedown to App, which gates a FlexLayout mouse-based drag (see
+ * App's startDeferredDrag); a click does nothing, matching the previous HTML5
+ * behaviour. Dragging onto the grid creates a split terminal with this shell.
  */
-const ShellButton = ({ shell, onDragStart }) => {
-  const handleDragStart = (e) => {
-    if (e && e.dataTransfer) {
-      e.dataTransfer.effectAllowed = 'copy';
-      e.dataTransfer.setData('application/shellid', shell.id);
-    }
-    if (onDragStart) {
-      onDragStart(e, shell);
-    }
-  };
-
+const ShellButton = ({ shell, onMouseDown }) => {
   return (
     <button
-      draggable
       className="shell-button"
-      onDragStart={handleDragStart}
+      onMouseDown={(e) => onMouseDown?.(e)}
       title={`Drag to create split terminal with ${shell.name}`}
     >
       <span className="shell-button-icon">{getIconForShell(shell.id)}</span>

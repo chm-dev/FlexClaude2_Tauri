@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback, lazy, Suspense } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { open as openNativeDialog, save as saveNativeDialog, confirm as confirmNativeDialog } from '@tauri-apps/plugin-dialog';
-import { Layout, Model, TabNode, Actions, DockLocation } from 'flexlayout-react';
+import { Layout, Model, TabNode, Actions, DockLocation, DragDrop } from 'flexlayout-react';
 import { useFocusManager } from './hooks/useFocusManager.js';
 import { useSettings } from './hooks/useSettings.jsx';
 import { matchesBinding, matchesChord, cycleTabIndex } from './platform/shortcuts';
@@ -23,18 +23,9 @@ import { resolveTabFocusTarget } from './platform/tabFocus';
 // close-prompt decision (pure, unit-tested) — see the module note.
 import { resolveEditorClosePrompt } from './platform/dirtyBuffer';
 // File-drop (drag a text file from Explorer onto the layout opens it in an
-// editor): uri-list parsing (best-effort) + the byte-read fallback's size /
-// binary gates (pure, unit-tested) — see the module note.
-import {
-  parseFileDropPath,
-  isOversizedDrop,
-  classifyReadError,
-  fileBaseName,
-  decodeDroppedText,
-} from './platform/fileDrop';
-// File-drop fallback: language id from the dropped file's name (WebView2 gives
-// no path), so the in-memory tab is highlighted like a file-backed one.
-import { languageForFileName } from './platform/editorLanguage';
+// editor): the native Tauri drag-drop handler supplies the real path; these
+// helpers classify a read failure and derive the tab name (pure, unit-tested).
+import { classifyReadError, fileBaseName } from './platform/fileDrop';
 // F22: editor context-menu global actions (Open / Minimap) — the registry the
 // context-menu commands read from; per-tab callbacks are registered by
 // EditorComponent. See src/platform/editorContextMenu.js.
@@ -99,6 +90,21 @@ const isTextEntryTarget = (el) => {
   );
 };
 
+// Native OS file drag (Tauri drag-drop) delivers cursor positions but no DOM
+// mouse events. FlexLayout's drag engine (drop zones, edge-dock indicators, the
+// outline rect, and the final Actions.addNode) is driven entirely by document
+// mousemove/mouseup, so we feed it synthesised events at the OS drag position.
+// Coordinates are viewport CSS px; the caller converts the physical position.
+const synthesizeMouse = (type, clientX, clientY) => {
+  document.dispatchEvent(new MouseEvent(type, {
+    clientX,
+    clientY,
+    bubbles: true,
+    cancelable: true,
+    view: window,
+  }));
+};
+
 const App = () => {
   const { settings, applyLocalPatch, applyPatch } = useSettings();
   const layoutRef = useRef(null);
@@ -115,8 +121,14 @@ const App = () => {
   const [terminalCounter, setTerminalCounter] = useState(1);
   const [editorCounter, setEditorCounter] = useState(1);
   const [spreadsheetCounter, setSpreadsheetCounter] = useState(1);
-  const [currentDragData, setCurrentDragData] = useState(null);
-  const currentShellDragIdRef = useRef(null); // Stores shell ID during drag (getData() is restricted during dragover)
+  // Native-DnD rewrite (phase 1): the top bar's component/shell buttons start a
+  // FlexLayout *mouse*-based drag (see startDeferredDrag) instead of an HTML5
+  // drag, so the native Tauri drag-drop handler can be enabled later without
+  // killing the layout UX. Holds the pending drag's start position + listeners.
+  const deferredDragRef = useRef(null);
+  // Native file drag (positional drop): true while an OS file drag is being
+  // mirrored into FlexLayout's drag engine (see the tauri://drag-* effect).
+  const fileDragRef = useRef({ active: false });
   const spreadsheetStatesRef = useRef({});
   // Unified tab naming: shell id → profile name map (built-ins + custom F11
   // profiles) so `nextTerminalTabName` can name custom-shell tabs after the
@@ -599,28 +611,19 @@ const App = () => {
     }
   }, [model]);
 
-  // F9: open a file in a new editor tab bound to its path. Native open
-  // dialog (tauri-plugin-dialog); the tab config carries `filePath` so the
-  // binding survives layout save/restore, the tab is named after the file,
-  // and the Monaco content stays out of the layout JSON (R10 — content
-  // lives in the file; only the path and a possible language override are
-  // persisted). The pre-read below is fail-fast (no tab for unreadable
-  // files); EditorComponent skips its own mount read when content is given.
-  // Defined before the keydown effect (Ctrl+O) like closeActiveTab above.
-  const openFileInEditor = useCallback(async () => {
-    let selected;
-    try {
-      selected = await openNativeDialog({ title: 'Open file', multiple: false });
-    } catch (e) {
-      console.error('F9: open dialog failed:', e);
-      return;
-    }
-    const path = Array.isArray(selected) ? selected[0] : selected;
+  // Open a file (by absolute path) in a new file-backed editor tab. Shared by
+  // the F9 Open dialog and the native drag-drop file path (phase 2). Reads via
+  // readTextFile (backend 20 MiB cap; invalid UTF-8 = binary → failure); on
+  // failure toasts the classified reason and opens nothing. The tab config
+  // carries `filePath` so the binding survives layout save/restore, the tab is
+  // named after the file, helpText is the full path (tab tooltip), and the
+  // Monaco content stays out of the layout JSON (R10). EditorComponent skips
+  // its own mount read when content is given.
+  const openFilePathInEditor = useCallback(async (path) => {
     if (!path) return;
-
     const res = await window.electronAPI.readTextFile(path);
     if (!res?.success) {
-      console.error('F9: cannot read', path, res?.error);
+      showToast(fileBaseName(path), classifyReadError(res?.error));
       return;
     }
 
@@ -641,7 +644,7 @@ const App = () => {
 
     layoutRef.current?.addTabToActiveTabSet({
       type: 'tab',
-      name: path.split(/[\\/]/).pop() || path,
+      name: fileBaseName(path),
       component: 'editor',
       id: editorId,
       // F9: full path as the tab tooltip (flexlayout renders helpText as
@@ -653,6 +656,23 @@ const App = () => {
       config: { filePath: path },
     });
   }, [editorCounter, requestFocus]);
+
+  // F9: open a file in a new editor tab bound to its path. Native open
+  // dialog (tauri-plugin-dialog); the read + tab creation live in
+  // openFilePathInEditor (shared with the native drag-drop file path).
+  // Defined before the keydown effect (Ctrl+O) like closeActiveTab above.
+  const openFileInEditor = useCallback(async () => {
+    let selected;
+    try {
+      selected = await openNativeDialog({ title: 'Open file', multiple: false });
+    } catch (e) {
+      console.error('F9: open dialog failed:', e);
+      return;
+    }
+    const path = Array.isArray(selected) ? selected[0] : selected;
+    if (!path) return;
+    await openFilePathInEditor(path);
+  }, [openFilePathInEditor]);
 
   // F22: Minimap toggle for the editor context menu (and the fab menu uses the
   // same setting). Global — one setting for the whole app; the editor's own
@@ -855,6 +875,112 @@ const App = () => {
       unlisten?.();
     };
   }, []);
+
+  // Native Tauri drag-drop — positional file drop. The native handler supplies
+  // real file paths (WebView2's HTML5 DnD gives none). Rather than always
+  // dropping into the active tabset, mirror the OS drag into FlexLayout's own
+  // drag engine so the user gets the same drop zones / edge-dock indicators as
+  // an internal tab drag, and the file lands where they release it.
+  //
+  // The OS drag emits no DOM mouse events, so each `tauri://drag-over` position
+  // becomes a synthesised `mousemove` (FlexLayout computes the drop target and
+  // paints the outline) and `tauri://drag-drop` becomes a `mouseup` (FlexLayout
+  // runs Actions.addNode at that target). The file is read up front — same 20 MiB
+  // / UTF-8 gate and failure toast as the Open dialog — so a bad drop never
+  // leaves an empty tab behind. `tauri://drag-leave` tears the mirrored drag
+  // down if the OS drag ends off-window, so no glass pane is left stranded.
+  const handleFileDragEnter = useCallback(async (event) => {
+    const paths = event?.payload?.paths;
+    if (!paths || paths.length === 0) return;
+    if (!layoutRef.current) return; // layout not mounted yet
+    const path = paths[0];
+    const res = await window.electronAPI.readTextFile(path);
+    if (!res?.success) {
+      showToast(fileBaseName(path), classifyReadError(res?.error));
+      return;
+    }
+    const newCounter = editorCounter + 1;
+    setEditorCounter(newCounter);
+    const editorId = `editor-${newCounter}`;
+    const nextStates = {
+      ...editorStatesRef.current,
+      [editorId]: {
+        ...(editorStatesRef.current[editorId] || {}),
+        content: res.content ?? '',
+      },
+    };
+    setEditorStates(nextStates);
+    editorStatesRef.current = nextStates;
+    // Queued until the editor registers (see useFocusManager pendingFocusRef).
+    requestFocus(editorId);
+    fileDragRef.current.active = true;
+    layoutRef.current.addTabWithDragAndDrop(undefined, {
+      type: 'tab',
+      name: fileBaseName(path),
+      component: 'editor',
+      id: editorId,
+      // F9: full path as the tab tooltip; F13: file-backed tabs are not renamed.
+      helpText: path,
+      enableRename: false,
+      config: { filePath: path },
+    }, (node) => {
+      fileDragRef.current.active = false;
+      // `node` is undefined when the drag was cancelled.
+      if (node?.getId?.()) requestFocus(node.getId());
+    });
+  }, [editorCounter, requestFocus]);
+
+  const handleFileDragOver = useCallback((event) => {
+    if (!fileDragRef.current.active) return;
+    const pos = event?.payload?.position;
+    if (!pos) return;
+    // The native position is physical px relative to the WebView2 child window's
+    // client area, which coincides with the page viewport; FlexLayout subtracts
+    // the layout rect itself, so viewport CSS px is the right input.
+    const dpr = window.devicePixelRatio || 1;
+    synthesizeMouse('mousemove', pos.x / dpr, pos.y / dpr);
+  }, []);
+
+  const handleFileDragDrop = useCallback((event) => {
+    if (!fileDragRef.current.active) return;
+    fileDragRef.current.active = false;
+    const pos = event?.payload?.position;
+    if (!pos) return;
+    const dpr = window.devicePixelRatio || 1;
+    synthesizeMouse('mouseup', pos.x / dpr, pos.y / dpr);
+  }, []);
+
+  const handleFileDragLeave = useCallback(() => {
+    if (!fileDragRef.current.active) return;
+    fileDragRef.current.active = false;
+    // The OS drag ended without landing on the window. Tear FlexLayout's drag
+    // state down (outline, edge indicators, glass pane, document listeners) so a
+    // stranded drag cannot block later interaction. `_onDragCancel` is the
+    // engine's own cancel path (Escape / dragleave); it is private, but it is
+    // the only clean teardown available.
+    try {
+      DragDrop.instance?._onDragCancel?.();
+    } catch (e) {
+      console.error('file drag cancel failed:', e);
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const unlistenFns = [];
+    const register = (promise) => promise.then((fn) => {
+      if (cancelled) fn();
+      else unlistenFns.push(fn);
+    });
+    register(listen('tauri://drag-enter', handleFileDragEnter));
+    register(listen('tauri://drag-over', handleFileDragOver));
+    register(listen('tauri://drag-drop', handleFileDragDrop));
+    register(listen('tauri://drag-leave', handleFileDragLeave));
+    return () => {
+      cancelled = true;
+      unlistenFns.forEach((fn) => fn());
+    };
+  }, [handleFileDragEnter, handleFileDragOver, handleFileDragDrop, handleFileDragLeave]);
 
   const factory = node => {
     if (!model) return null; // Model might not be ready yet
@@ -1117,243 +1243,6 @@ const App = () => {
     setExitToasts((prev) => [...prev.slice(-(MAX_TOASTS - 1)), toast]);
   };
 
-  // File-drop: an OS file dropped onto the layout opens in an editor tab.
-  //
-  // Path source: WebView2 does NOT populate `text/uri-list` for OS file drops
-  // (confirmed live — every drop arrived empty), and a dropped `File` has no
-  // `path` (`File.path` was Electron-only). The native Tauri drag-drop handler
-  // would supply real paths, but it replaces WebView2's internal IDropTarget
-  // and kills the HTML5 drag-and-drop the layout runs on (AGENTS.md;
-  // `disable_drag_drop_handler` in lib.rs) — so it stays off. `text/uri-list`
-  // is therefore only a best-effort first source; when it is empty (the normal
-  // case) the file's bytes are read straight from `dataTransfer.files[0]` and
-  // the tab opens in memory (no `config.filePath` — Save falls into the Save As
-  // flow, which binds the buffer to a path the user picks).
-  //
-  // onExternalDrag creates the tab from a placeholder JSON; this binds it to
-  // the content — or removes it and toasts why — once the read resolves.
-  // Mirrors openFileInEditor (F9): content stays in editorStates (out of the
-  // layout JSON). Binary / oversized files never keep a tab.
-  const handleFileDrop = async (node, event) => {
-    // `node` is undefined when the drag was cancelled — nothing was created.
-    if (!node?.getId?.()) return;
-    const id = node.getId();
-    const dataTransfer = event?.dataTransfer;
-    const file = dataTransfer?.files?.[0];
-
-    // Size gate before any read, so an oversized file is never loaded into
-    // memory. `files[0].size` is the dragged file's size; when the FileList is
-    // unavailable the backend's 20 MiB guard is the backstop (uri-list path).
-    if (file && isOversizedDrop(file.size)) {
-      model?.doAction?.(Actions.deleteTab(id));
-      showToast(file.name || 'Dropped file', 'The file is larger than 10 MB and cannot be opened in the editor.');
-      return;
-    }
-
-    // Best-effort: a real path from `text/uri-list` → file-backed tab (save
-    // back to the original file, external-change detection). Usually empty in
-    // WebView2, so this falls through to the byte-read fallback below.
-    const path = parseFileDropPath(dataTransfer?.getData?.('text/uri-list') ?? '');
-    if (path) {
-      const name = fileBaseName(path);
-      // Read + text check. `read_text_file` fails on invalid UTF-8 (binary) —
-      // the app's definition of "not a text file", same as the F9 path.
-      const res = await window.electronAPI.readTextFile(path);
-      // The tab may have been closed while the read was in flight.
-      if (!model?.getNodeById?.(id)) return;
-      if (!res?.success) {
-        model?.doAction?.(Actions.deleteTab(id));
-        showToast(name, classifyReadError(res?.error));
-        return;
-      }
-      const nextStates = {
-        ...editorStatesRef.current,
-        [id]: {
-          ...(editorStatesRef.current[id] || {}),
-          content: res.content ?? '',
-        },
-      };
-      setEditorStates(nextStates);
-      editorStatesRef.current = nextStates;
-      model?.doAction?.(Actions.updateNodeAttributes(id, {
-        name,
-        // Full path as the tab tooltip; persisted with the layout (F9).
-        helpText: path,
-        // The tab name is the file name — rename disabled for file-backed tabs.
-        enableRename: false,
-        config: { filePath: path },
-      }));
-      // F21: focus the editor once Monaco is ready.
-      requestFocus(id);
-      return;
-    }
-
-    // Fallback: no path — read the dropped file's bytes and open an in-memory
-    // tab. `File.text()` cannot be used for the binary gate (it substitutes
-    // U+FFFD for invalid bytes instead of failing), so the bytes are read as an
-    // ArrayBuffer and decoded with `fatal: true` — the same invalid-UTF-8 =
-    // binary check the backend uses.
-    if (!file) {
-      model?.doAction?.(Actions.deleteTab(id));
-      showToast('Dropped file', 'The dropped file could not be read.');
-      return;
-    }
-    const name = file.name || 'Dropped file';
-    let bytes;
-    try {
-      bytes = await file.arrayBuffer();
-    } catch {
-      model?.doAction?.(Actions.deleteTab(id));
-      showToast(name, 'The file could not be read.');
-      return;
-    }
-    // The tab may have been closed while the read was in flight.
-    if (!model?.getNodeById?.(id)) return;
-    const content = decodeDroppedText(bytes);
-    if (content === null) {
-      model?.doAction?.(Actions.deleteTab(id));
-      showToast(name, 'The file is not a valid text file (binary content).');
-      return;
-    }
-
-    const nextStates = {
-      ...editorStatesRef.current,
-      [id]: {
-        ...(editorStatesRef.current[id] || {}),
-        content,
-        // Highlight from the dropped file's name (no path is available).
-        // Unknown extension → plaintext (the editor's own default is
-        // javascript, which would flag non-JS content with syntax squiggles).
-        language: languageForFileName(name) || 'plaintext',
-      },
-    };
-    setEditorStates(nextStates);
-    editorStatesRef.current = nextStates;
-    // No `config.filePath`: the tab is not bound to the file (WebView2 does not
-    // expose the dropped file's path). Save / Ctrl+S falls into the Save As
-    // flow, which binds the buffer to a path the user picks.
-    model?.doAction?.(Actions.updateNodeAttributes(id, { name }));
-    // F21: focus the editor once Monaco is ready.
-    requestFocus(id);
-  };
-
-  const onExternalDrag = e => {
-    // Check if this is a shell button drag
-    if (e.dataTransfer.types.includes('application/shellid')) {
-      e.dataTransfer.dropEffect = 'copy';
-
-      // NOTE: dataTransfer.getData() returns empty string during dragover (browser security restriction).
-      // We use currentShellDragIdRef which was populated during the dragstart event instead.
-      const shellId = currentShellDragIdRef.current;
-
-      const tabJson = {
-        type: 'tab',
-        name: nextTerminalTabName(shellId),
-        component: 'terminal',
-        id: `terminal-${Date.now()}`,
-        config: {
-          shellId: shellId
-        }
-      };
-
-      return {
-        json: tabJson,
-        onDrop: (node, event) => {
-          currentShellDragIdRef.current = null;
-          // F21: focus the dropped terminal once it is ready. `node` is
-          // undefined when the drag was cancelled.
-          if (node?.getId?.()) requestFocus(node.getId());
-        }
-      };
-    }
-
-    // Check if this is our FlexLayout tab drag
-    if (e.dataTransfer.types.includes('text/plain') && currentDragData) {
-      console.log('Using stored drag data:', currentDragData);
-
-      // Set the drop effect
-      e.dataTransfer.dropEffect = 'copy';
-
-      // Honour the configured default shell (D23) for dragged terminal
-      // components — same as the click path in `addNewTerminal`. The top bar
-      // builds the tab JSON without a shellId, so without this a dragged
-      // terminal always fell back to cmd regardless of the setting.
-      let json = currentDragData;
-      if (
-        json.component === 'terminal' &&
-        !json.config?.shellId &&
-        settings.defaultShell
-      ) {
-        json = {
-          ...json,
-          config: {
-            ...(json.config ?? {}),
-            shellId: settings.defaultShell,
-          },
-        };
-      }
-      // Name dragged-in terminal tabs after their shell too (TopBar builds
-      // the JSON with a generic "Terminal N" name before the shell is known).
-      if (json.component === 'terminal') {
-        json = { ...json, name: nextTerminalTabName(json.config?.shellId) };
-      }
-      // F22: generic editor/spreadsheet tabs get their layout-derived name at
-      // drop time too (TopBar bakes a counter-based name into the drag JSON
-      // at dragstart, before the layout state is known).
-      if (json.component === 'editor') {
-        json = { ...json, name: nextGenericTabName('editor', getComponentTabNames('editor')) };
-      } else if (json.component === 'spreadsheet') {
-        json = { ...json, name: nextGenericTabName('spreadsheet', getComponentTabNames('spreadsheet')) };
-      }
-
-      // Return the configuration for FlexLayout
-      return {
-        json,
-        onDrop: (node, event) => {
-          console.log('External drag completed:', node);
-          setCurrentDragData(null); // Clear the drag data
-          // F21: focus the dropped component once it is ready. `node` is
-          // undefined when the drag was cancelled.
-          if (node?.getId?.()) requestFocus(node.getId());
-        }
-      };
-    }
-
-    // OS file drop from Explorer: create an editor tab that opens the dropped
-    // file. WebView2 gives no path (empty `text/uri-list`, no `File.path`), so
-    // the tab is created from a placeholder JSON and bound — or removed, with a
-    // toast — in `handleFileDrop`, which reads the file's bytes from the
-    // FileList. Binary / oversized files never keep a tab.
-    if (e.dataTransfer.types.includes('Files')) {
-      e.dataTransfer.dropEffect = 'copy';
-      return {
-        json: {
-          type: 'tab',
-          name: 'Editor',
-          component: 'editor',
-          id: `editor-${Date.now()}`,
-        },
-        onDrop: (node, event) => handleFileDrop(node, event),
-      };
-    }
-
-    return undefined;
-  };
-  const onUpdateCounters = (componentType, newCounter) => {
-    if (componentType === 'terminal') {
-      setTerminalCounter(newCounter);
-    } else if (componentType === 'editor') {
-      setEditorCounter(newCounter);
-    } else if (componentType === 'spreadsheet') {
-      setSpreadsheetCounter(newCounter);
-    }
-  };
-
-  const onStartDrag = dragData => {
-    console.log('Setting current drag data:', dragData);
-    setCurrentDragData(dragData);
-  };
-
   const addNewTerminal = async () => {
     // F1: inherit the active terminal's cwd when it reports one (see
     // addSplitTerminal); null → home, the pre-F1 behaviour.
@@ -1411,6 +1300,146 @@ const App = () => {
       component: 'spreadsheet',
       id: `spreadsheet-${newCounter}`
     });
+  };
+
+  // ---------------------------------------------------------------------------
+  // Native-DnD rewrite (phase 1): top-bar → layout drag on mouse events.
+  //
+  // The top bar's component/shell buttons used to be HTML5 `draggable` and
+  // leaned on FlexLayout's `onExternalDrag`/`onDragEnter` path. Enabling the
+  // native Tauri drag-drop handler (phase 2) replaces WebView2's internal
+  // IDropTarget, which kills HTML5 drag events — so the top-bar drag is being
+  // moved onto plain mouse events here, driving FlexLayout's own mouse-based
+  // drag engine (`addTabWithDragAndDrop`) instead.
+  //
+  // A plain click (no movement) must still add the component, but FlexLayout's
+  // `addTabWithDragAndDrop` starts its drag immediately with no start position
+  // (DragDrop._startX/_startY = 0) and no click callback, so it cannot be
+  // handed the mousedown event. We therefore gate the drag ourselves: record
+  // the mousedown, and only hand off to FlexLayout once the pointer has moved
+  // past the same 5px threshold FlexLayout uses. A mouseup before that is a
+  // click. This also keeps `newTabJson` unset on the click path, so a stale
+  // drag JSON can never hijack a later FlexLayout tab reorder.
+  // ---------------------------------------------------------------------------
+  const cancelDeferredDrag = () => {
+    const pending = deferredDragRef.current;
+    if (!pending) return;
+    deferredDragRef.current = null;
+    document.removeEventListener('mousemove', pending.onMouseMove);
+    document.removeEventListener('mouseup', pending.onMouseUp);
+  };
+
+  const startDeferredDrag = (e, buildDrag, onClickAction) => {
+    if (e.button !== 0) return; // left button only; let right/middle behave normally
+    // The buttons are user-select:none, but suppress the default mousedown
+    // behaviour too (matches FlexLayout's own tab drag, which preventDefaults
+    // the mousedown) so no text selection / native drag can start.
+    e.preventDefault();
+    cancelDeferredDrag(); // a new mousedown supersedes any pending drag
+    const startX = e.clientX;
+    const startY = e.clientY;
+
+    const onMouseMove = (moveEvent) => {
+      if (!deferredDragRef.current) return;
+      if (Math.abs(startX - moveEvent.clientX) > 5 || Math.abs(startY - moveEvent.clientY) > 5) {
+        cancelDeferredDrag();
+        const { json, onDrop } = buildDrag();
+        layoutRef.current?.addTabWithDragAndDrop(undefined, json, onDrop);
+      }
+    };
+
+    const onMouseUp = () => {
+      if (!deferredDragRef.current) return; // drag already started; FlexLayout owns it
+      cancelDeferredDrag();
+      onClickAction?.();
+    };
+
+    deferredDragRef.current = { startX, startY, onMouseMove, onMouseUp };
+    document.addEventListener('mousemove', onMouseMove);
+    document.addEventListener('mouseup', onMouseUp);
+  };
+
+  // Tab JSON for a dragged top-bar component button. Mirrors the click paths
+  // (addNewTerminal/addNewEditor/addNewSpreadsheet): counter-based id,
+  // layout-derived name, default shell honoured for terminals. The name is
+  // computed here (drag start) rather than at drop time — a single-pointer
+  // drag cannot change the layout between the two.
+  const buildComponentDragJson = (componentType) => {
+    let json;
+    if (componentType === 'terminal') {
+      const newCounter = terminalCounter + 1;
+      setTerminalCounter(newCounter);
+      json = {
+        type: 'tab',
+        name: nextTerminalTabName(settings.defaultShell),
+        component: 'terminal',
+        id: `terminal-${newCounter}`,
+      };
+      if (settings.defaultShell) {
+        json.config = { shellId: settings.defaultShell };
+      }
+    } else if (componentType === 'editor') {
+      const newCounter = editorCounter + 1;
+      setEditorCounter(newCounter);
+      json = {
+        type: 'tab',
+        name: nextGenericTabName('editor', getComponentTabNames('editor')),
+        component: 'editor',
+        id: `editor-${newCounter}`,
+      };
+    } else {
+      const newCounter = spreadsheetCounter + 1;
+      setSpreadsheetCounter(newCounter);
+      json = {
+        type: 'tab',
+        name: nextGenericTabName('spreadsheet', getComponentTabNames('spreadsheet')),
+        component: 'spreadsheet',
+        id: `spreadsheet-${newCounter}`,
+      };
+    }
+    return {
+      json,
+      onDrop: (node) => {
+        // F21: focus the dropped component once it is ready. `node` is
+        // undefined when the drag was cancelled.
+        if (node?.getId?.()) requestFocus(node.getId());
+      },
+    };
+  };
+
+  // Shell button drag: a terminal tab bound to the dragged shell.
+  const buildShellDragJson = (shell) => {
+    const newCounter = terminalCounter + 1;
+    setTerminalCounter(newCounter);
+    return {
+      json: {
+        type: 'tab',
+        name: nextTerminalTabName(shell.id),
+        component: 'terminal',
+        id: `terminal-${newCounter}`,
+        config: { shellId: shell.id },
+      },
+      onDrop: (node) => {
+        if (node?.getId?.()) requestFocus(node.getId());
+      },
+    };
+  };
+
+  const handleComponentMouseDown = (componentType, e) => {
+    startDeferredDrag(
+      e,
+      () => buildComponentDragJson(componentType),
+      () => {
+        if (componentType === 'terminal') addNewTerminal();
+        else if (componentType === 'editor') addNewEditor();
+        else if (componentType === 'spreadsheet') addNewSpreadsheet();
+      }
+    );
+  };
+
+  const handleShellMouseDown = (shell, e) => {
+    // Drag-only (matches the previous HTML5 behaviour): a click does nothing.
+    startDeferredDrag(e, () => buildShellDragJson(shell), undefined);
   };
 
   // F20: wire the top-bar chord actions. Assigned every render (after the
@@ -1710,19 +1739,11 @@ const App = () => {
       {isTopBarVisible && (
         <Suspense fallback={null}>
           <TopBar
-            onAddTerminal={addNewTerminal}
-            onAddEditor={addNewEditor}
-            onAddSpreadsheet={addNewSpreadsheet}
+            onComponentMouseDown={handleComponentMouseDown}
+            onShellMouseDown={handleShellMouseDown}
             onAddSplitTerminal={addSplitTerminal}
             onOpenSettings={() => setSettingsOpen(true)}
-            layoutRef={layoutRef}
             containerRef={topBarRef}
-            terminalCounter={terminalCounter}
-            editorCounter={editorCounter}
-            spreadsheetCounter={spreadsheetCounter}
-            onUpdateCounters={onUpdateCounters}
-            onStartDrag={onStartDrag}
-            onShellDragStart={(shellId) => { currentShellDragIdRef.current = shellId; }}
           />
         </Suspense>
       )}
@@ -1732,7 +1753,6 @@ const App = () => {
             ref={layoutRef}
             model={model}
             factory={factory}
-            onExternalDrag={onExternalDrag}
             onModelChange={handleModelChange}
             iconFactory={iconFactory}
             onAction={handleLayoutAction}

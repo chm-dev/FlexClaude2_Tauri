@@ -1,10 +1,15 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import ShellButton from './ShellButton.jsx';
 
-const TopBar = ({ onAddTerminal, onAddEditor, onAddSpreadsheet, onAddSplitTerminal, onOpenSettings, layoutRef, containerRef, terminalCounter, editorCounter, spreadsheetCounter, onUpdateCounters, onStartDrag, onShellDragStart }) => {
-  const [draggedComponent, setDraggedComponent] = useState(null);
+// Native-DnD rewrite (phase 1): the component/shell buttons no longer use
+// HTML5 `draggable`/`onDragStart`. They report mousedown to App, which gates a
+// FlexLayout mouse-based drag (App's startDeferredDrag) and falls back to
+// click-to-add when the pointer never moves. The counter/name/shell logic that
+// used to live in handleDragStart moved to App (buildComponentDragJson /
+// buildShellDragJson), so this component no longer needs the counters or the
+// add/edit/spreadsheet callbacks.
+const TopBar = ({ onComponentMouseDown, onShellMouseDown, onAddSplitTerminal, onOpenSettings, containerRef }) => {
   const [availableShells, setAvailableShells] = useState([]);
-  const lastDragEventRef = useRef(null);
 
   // F20: Ctrl+T shows *and* focuses the top bar. The root is focusable
   // (tabIndex -1, so it is not in the Tab order but can hold focus
@@ -38,29 +43,25 @@ const TopBar = ({ onAddTerminal, onAddEditor, onAddSpreadsheet, onAddSplitTermin
     return () => window.removeEventListener('shells-changed', loadShells);
   }, []);
 
-  // `name` is the button label (stays lowercase); `tabName` is the display
-  // name baked into drag-built tab JSON — capitalized per the unified
-  // convention (`Editor 2`, `Spreadsheet 2`, `Terminal 2`; the terminal name
-  // is re-derived shell-based in App's external-drop handler).
+  // `name` is the button label (stays lowercase). The tab display name is
+  // derived in App (buildComponentDragJson) via the unified layout-derived
+  // naming convention.
   const componentTypes = [
     {
       type: 'terminal',
       name: 'terminal',
-      tabName: 'Terminal',
       icon: '🖥️',
       description: 'Terminal Component'
     },
     {
       type: 'editor',
       name: 'editor', 
-      tabName: 'Editor',
       icon: '📝',
       description: 'Monaco Editor Component'
     },
     {
       type: 'spreadsheet',
       name: 'spreadsheet',
-      tabName: 'Spreadsheet',
       icon: '📊',
       description: 'Spreadsheet Component'
     }
@@ -69,68 +70,6 @@ const TopBar = ({ onAddTerminal, onAddEditor, onAddSpreadsheet, onAddSplitTermin
   const handleWindowControl = (action) => {
     if (window.electronAPI) {
       window.electronAPI.windowControl(action);
-    }
-  };const handleDragStart = (e, componentType) => {
-    console.log('Drag started for:', componentType);
-    setDraggedComponent(componentType);
-    
-    // Create the tab configuration for FlexLayout using the next counter values
-    const newCounter = componentType.type === 'terminal' ? 
-      (terminalCounter + 1) :
-      componentType.type === 'editor' ?
-      (editorCounter + 1) :
-      (spreadsheetCounter + 1);
-    
-    const tabJson = {
-      type: "tab",
-      name: `${componentType.tabName} ${newCounter}`,
-      component: componentType.type,
-      id: `${componentType.type}-${newCounter}`
-    };
-    
-    console.log('Tab JSON for drag:', tabJson);
-    
-    // Update counters when drag starts
-    if (onUpdateCounters) {
-      onUpdateCounters(componentType.type, newCounter);
-    }
-    
-    // Store the drag data for the external drag handler
-    if (onStartDrag) {
-      onStartDrag(tabJson);
-    }
-    
-    // Set drag data in the format FlexLayout expects (like the demo)
-    const dragData = "FlexLayoutTab:" + JSON.stringify(tabJson);
-    e.dataTransfer.setData('text/plain', dragData);
-    e.dataTransfer.effectAllowed = 'copy';
-    
-    console.log('Drag data set:', dragData);
-  };
-
-  const handleDragEnd = () => {
-    setDraggedComponent(null);
-  };
-
-  const handleClick = (componentType) => {
-    if (componentType.type === 'terminal') {
-      onAddTerminal();
-    } else if (componentType.type === 'editor') {
-      onAddEditor();
-    } else if (componentType.type === 'spreadsheet') {
-      onAddSpreadsheet();
-    }
-  };
-
-  const handleShellDragStart = (e, shell) => {
-    if (e && e.dataTransfer) {
-      e.dataTransfer.effectAllowed = 'copy';
-      // Set the type so onExternalDrag can detect a shell drag
-      e.dataTransfer.setData('application/shellid', shell.id);
-    }
-    // Store the shell ID in the App ref during dragstart (getData won't work during dragover)
-    if (onShellDragStart) {
-      onShellDragStart(shell.id);
     }
   };
 
@@ -141,11 +80,8 @@ const TopBar = ({ onAddTerminal, onAddEditor, onAddSpreadsheet, onAddSplitTermin
            {componentTypes.map((component) => (
              <div
                key={component.type}
-               className={`component-button ${draggedComponent?.type === component.type ? 'dragging' : ''}`}
-               draggable
-               onDragStart={(e) => handleDragStart(e, component)}
-               onDragEnd={handleDragEnd}
-               onClick={() => handleClick(component)}
+               className="component-button"
+               onMouseDown={(e) => onComponentMouseDown(component.type, e)}
                title={`Click to add or drag to place ${component.description}`}
              >
                <span className="component-icon">{component.icon}</span>
@@ -163,7 +99,7 @@ const TopBar = ({ onAddTerminal, onAddEditor, onAddSpreadsheet, onAddSplitTermin
               <ShellButton
                 key={shell.id}
                 shell={shell}
-                onDragStart={(dragEvent, dragShell) => handleShellDragStart(dragEvent, dragShell)}
+                onMouseDown={(e) => onShellMouseDown(shell, e)}
               />
             ))}
           </div>

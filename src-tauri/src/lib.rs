@@ -267,9 +267,12 @@ pub fn run() {
             .resizable(false)
             .visible(false)
             .focused(true)
-            // Without this, HTML5 drag-and-drop — the whole layout UX — dies
-            // silently (plan R3, AGENTS.md).
-            .disable_drag_drop_handler()
+            // The native drag-drop handler is left ENABLED (the default): it
+            // supplies real file paths for OS file drops via `tauri://drag-drop`
+            // (WebView2's HTML5 DnD gives none — empty `text/uri-list`, no
+            // `File.path`). The top-bar drag is mouse-based (phase 1), so the
+            // HTML5 DnD this replaces no longer matters; only Monaco's
+            // drop-into-editor (HTML5) is lost, which is acceptable.
             .background_color(Color(0x1a, 0x18, 0x1a, 0xff))
             .build()?;
 

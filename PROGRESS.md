@@ -7,6 +7,134 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-18 — Positional native file drop: drop zones + splits via FlexLayout's drag engine
+
+**Trigger** (user, after the real-path drop landed): "I dont think you can test
+native drag and drop. But currently native file dropping do not work as it should.
+It just opens editor as a new tab on currently active tabset. You cannot pick the
+place it lands on." The Phase-2 `tauri://drag-drop` listener opened `paths[0]`
+into the **active** tabset (`addTabToActiveTabSet`), ignoring the release
+position. The user chose **full drop zones incl. splits** — parity with
+FlexLayout's internal tab drag.
+
+### Approach: mirror the OS drag into FlexLayout's own mouse-driven engine
+
+The native handler emits `tauri://drag-enter/over/drop/leave` with a
+`PhysicalPosition` but **no DOM mouse events**. FlexLayout's drop-zone rendering
+(outline rect, edge-dock indicators) and the final `Actions.addNode` are driven
+entirely by document `mousemove`/`mouseup` — `DragDrop.ts` `_onMouseMove`/
+`_onMouseUp` read only `clientX/clientY` (verified in source). So we
+**synthesise** those events from the OS drag positions and let FlexLayout do the
+rest: authentic parity, minimal custom code. Rejected: a custom overlay +
+`_findDropTargetNode` with a placeholder node (`Node._canDockInto` needs a real
+`Node`), and driving `Layout` internals directly (fragile).
+
+`src/App.jsx`:
+- Import `DragDrop`; add `fileDragRef` (is a file drag active) and a module-level
+  `synthesizeMouse(type, x, y)` helper.
+- Replace the `tauri://drag-drop`-only listener with four handlers:
+  - **drag-enter** — read the file up front (same 20 MiB / UTF-8 gate +
+    `classifyReadError` toast as the Open dialog, so a bad drop never leaves an
+    empty tab); pre-assign `editor-${n}`, seed `editorStatesRef` +
+    `setEditorStates` with the content, `requestFocus`, then
+    `addTabWithDragAndDrop(undefined, json, onDrop)` with `config.filePath` —
+    this starts FlexLayout's drag engine.
+  - **drag-over** — `synthesizeMouse('mousemove', pos.x/dpr, pos.y/dpr)`. The
+    native position is physical px relative to the WebView2 child-window client
+    area (== page viewport); FlexLayout subtracts the layout rect itself.
+  - **drag-drop** — `synthesizeMouse('mouseup', …)`; FlexLayout runs
+    `Actions.addNode` at the computed target, `onDrop` focuses the new tab.
+  - **drag-leave** — if a file drag is active, `DragDrop.instance._onDragCancel()`
+    (the engine's own Escape/dragleave teardown — private, but the only clean
+    one) so a drag released off-window doesn't strand the glass pane / outline.
+- The `dpr` conversion assumes the WebView2 child-window client area coincides
+  with the page viewport (offset ~0); live-verified at 100% DPI.
+
+### Evidence
+
+- HMR applied clean; `tauri-pilot ping` ✓, no error logs.
+- **User live-tested a real OS drag and confirmed all three**: (1) drop zones /
+  edge-dock indicators appear during the drag, (2) the file lands where released
+  (specific tabset / split / beside-a-tab), (3) "Open File location" works in the
+  editor context menu — "Yes all 3 are check. All works very well."
+- A synthetic renderer-emit probe was inconclusive (tab count shifted; the dropped
+  tab wasn't locatable by name) — the user's real drag is the authoritative signal.
+
+---
+
+## 2026-12-18 — Native Tauri drag-and-drop: dropped files get a real path ("Open File location")
+
+**Trigger** (user): "In the Editor when file is opened by being dropped it lacks
+Open File location option in context menu. It should act exactly as files opened
+by Open option from within editor." After the WebView2 path limitation was
+explained, the user approved rewriting the drag onto **Tauri native DnD** — on a
+new branch `dnd_rewrite`.
+
+### The hard constraint: WebView2 gives no path for HTML5 file drops
+
+The committed file-drop feature (entries below) opens dropped files **in memory**
+because WebView2/Chromium populates neither `text/uri-list` nor `File.path` for
+OS file drops (confirmed live). No path → no `config.filePath` → the editor
+context menu's "Open File location" (gated on `filePath`) never appears and Save
+can only go to Save-As. The only way to get a real path is the **native Tauri
+drag-drop handler**, which receives `CF_HDROP` paths at the OS level and emits
+them as `tauri://drag-drop` (`payload.paths`).
+
+### Why it took two phases
+
+Enabling the native handler makes wry's `DragDropController` `RevokeDragDrop` +
+`RegisterDragDrop` on every WebView2 child window, **replacing WebView2's
+internal `IDropTarget`** — which kills all HTML5 DOM drag events. The top-bar →
+layout drag ran on HTML5 DnD (FlexLayout `onExternalDrag`), so it would die.
+(FlexLayout's *internal* DnD — tab reorder, splitter, tabset — and Monaco's
+selection-drag are mouse-based and unaffected; only Monaco's drop-into-editor,
+an HTML5 feature, is lost — accepted.)
+
+**Phase 1 — top-bar drag onto mouse events.** The top bar's component/shell
+buttons dropped HTML5 `draggable`; `startDeferredDrag` records the mousedown and,
+past FlexLayout's own 5 px threshold, hands the drag to FlexLayout's mouse-based
+engine (`addTabWithDragAndDrop`). A click with no movement still adds the
+component. Fixed a latent arg-contract bug on the way: `ShellButton` forwarded
+`(shell, e)` while `TopBar` supplied a 1-param arrow, so the real event was
+dropped and `e.button` was `undefined` — the drag never started. `ShellButton`
+now forwards just the event.
+
+**Phase 2 — native handler + `tauri://drag-drop`.**
+- `src-tauri/src/lib.rs`: removed `.disable_drag_drop_handler()` (the native
+  handler is on by default — `tauri-runtime` `WebviewAttributes::new` sets
+  `drag_drop_handler_enabled: true`).
+- `src/App.jsx`: extracted `openFilePathInEditor(path)` from `openFileInEditor`
+  (read via `readTextFile`; toast the classified error on failure; else open a
+  file-backed tab — `config.filePath`, file-name tab, `helpText` = full path,
+  rename off). Added a `tauri://drag-drop` listener opening `paths[0]`. Removed
+  the dead HTML5 file-drop path (`handleFileDrop`, `onExternalDrag`,
+  `currentDragData`, `currentShellDragIdRef`, the `onExternalDrag` prop) and the
+  unused `fileDrop`/`editorLanguage` imports.
+- `src/main.jsx` + deleted `src/platform/dragDropGuard.js`: the navigation guard
+  listened for HTML5 `dragover`/`drop`, which never fire now — dead code.
+
+### Evidence
+
+- `tauri dev` cargo rebuild finished clean (13.9 s); app restarted,
+  `tauri-pilot ping` ✓, no error logs.
+- `npm run test` — **206 tests pass** (15 files). `fileDrop.test.js` +
+  `editorLanguage.test.js` untouched and green — the pure helpers stay; only the
+  App.jsx imports were trimmed.
+- **Needs a real file drag to verify end-to-end** (tauri-pilot can't simulate OS
+  `CF_HDROP` drags): drag a text file from Explorer onto the layout → it should
+  open file-backed with "Open File location" in the editor context menu.
+
+### Known limitations / edges
+
+- Only `paths[0]` is opened on a multi-file drop (avoids an `editorCounter`
+  staleness collision); multi-file is a possible follow-up (needs a ref counter).
+- The old 10 MiB front-end drop gate is gone; the backend's 20 MiB cap + UTF-8
+  gate apply (oversized/binary → toast, no tab).
+- `fileDrop.js` keeps `parseFileDropPath`/`isOversizedDrop`/`decodeDroppedText`
+  (now unused by the app, still unit-tested) — cleanup optional.
+
+---
+
 ## 2026-12-18 — File-drop editor: dirty ●, close-confirm and Save now work for dropped files
 
 **Trigger** (user test of the sidestep above): "Drag and drop works very well.
