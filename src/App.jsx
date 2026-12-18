@@ -183,7 +183,8 @@ const App = () => {
     // No transition → no re-render.
   }, []);
   // Close-focus fix: context captured just before a DELETE_TAB removes a tab
-  // from the tree (its parent tabset + whether it was that tabset's selection).
+  // from the tree (its parent tabset, whether it was that tabset's selection,
+  // and the tabset's siblings + index for the last-tab-close fallback).
   // Consumed in `handleModelChange` — the single funnel both close paths pass
   // through (Ctrl+W via direct `model.doAction`, X button via flexlayout's
   // `layout.doAction`). A ref because capture and consumption are two
@@ -1637,8 +1638,12 @@ const App = () => {
     // this single consumer covers both. The capture ran just before the delete
     // (the node is gone from the tree now); `resolveCloseFocusTarget` returns
     // null when there is nothing to focus — the closed tab was not the
-    // selection (selection unchanged → focus stays put) or the last tab closed
-    // (tabset gone/empty → do not steal focus).
+    // selection (selection unchanged → focus stays put), or no component
+    // remains at all (last tab of the only tabset). When the closed tab was
+    // the LAST of its tabset (tabset gone/empty, nothing revealed), the
+    // resolver falls back to a remaining component — the nearest surviving
+    // sibling tabset's selected tab, else the first remaining one in visit
+    // order — so focus is not lost (2026-12-18 follow-up).
     if (action?.type === Actions.DELETE_TAB) {
       const ctx = closeFocusRef.current;
       closeFocusRef.current = null;

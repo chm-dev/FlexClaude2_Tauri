@@ -7,6 +7,198 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-18 — Launch focus no longer lost when the only component is an editor
+
+**Trigger** (user): "When you launch an app and the only component on the screen
+is editor focus is lost (outside of the editor somewhere). Currently layout is
+editor only so you can debug."
+
+### Reproduction (tauri-pilot, instrumented cold start)
+
+Added temporary `[focus-dbg]` logs to `focusFirstVisible`, `focusComponent`, and
+the editor's `registerFocusable`, then cold-started the app (editor-only layout,
+one Monaco tab). The logs pinned it exactly:
+
+```
+focusFirstVisible START    t=1274 ms
+BUDGET EXHAUSTED frame 60  t=1522 ms   ← gave up after ~250 ms
+editor REGISTERED editor-7 t=3041 ms   ← Monaco registered ~1.5 s too late
+```
+
+`document.activeElement` stayed `BODY`, `.monaco-editor.focused` false, no warn
+logged (the budget-exhausted path is a deliberate silent no-op). A page **reload**
+in the same session worked (Monaco warm → registered at t≈183 ms, focus moved) —
+so the bug is specific to the **cold** start, where Monaco must initialize from
+scratch.
+
+### Root cause
+
+`focusFirstVisible` (the 2026-12-17 launch-focus fix) retried via `requestAnimationFrame`
+until a component registered, with a budget of **60 frames** ("~1 s at 60 fps",
+sized for "xterm/Monaco init … a few hundred ms"). Two things broke that assumption:
+
+1. **Cold Monaco is slow.** A cold editor took ~1.8 s from model-set to
+   `registerFocusable` (Monaco bundle + workers + instance), far past the budget.
+2. **Frame counts are not time.** rAF cadence is not vsync-locked here — the 60
+   frames burned in ~250 ms (~240 fps) under load, so the real budget was a
+   fraction of a second, not ~1 s.
+
+Either alone would likely have been survivable; together the budget expired long
+before the editor existed, and focus was silently dropped to the body.
+
+### Fix — time-based budget (`useFocusManager.focusFirstVisible`)
+
+Replaced the frame counter with a wall-clock budget:
+
+```js
+const BUDGET_MS = 5000;
+const start = performance.now();
+const tryFocus = () => {
+  const visible = getVisibleComponents();
+  if (visible.length > 0) {
+    if (!shouldTakeInitialFocus(document.activeElement, document.body)) return;
+    focusComponent(visible[0]);
+    return;
+  }
+  if (performance.now() - start < BUDGET_MS) requestAnimationFrame(tryFocus);
+};
+```
+
+Everything else is unchanged: the poll still runs each frame, the
+`shouldTakeInitialFocus` stand-down guard is untouched, and the loop still stops
+the moment a component registers (or the user interacts), so the longer budget
+only extends the *wait*, never delays the focus. 5 s ≈ 3× the measured cold-Monaco
+registration, with margin for slower machines; the cost of a longer budget is
+nil because the loop exits as soon as there is something to focus.
+
+**Why not a registration-triggered focus** (focus the component the instant it
+registers): the rAF poll already catches registration within one frame, so a
+trigger adds nothing but a stale-arm edge case (arm set at launch, layout empty,
+a tab added much later would auto-focus). The poll is simpler and equivalent.
+
+### Evidence
+
+- **Cold-start live check (final code, instrumentation removed)**: editor-only
+  layout, fresh `npm run dev` → `document.activeElement` = `DIV.native-edit-context`
+  inside `.editor-container`, `.monaco-editor.focused` true, `isBody:false`, no
+  error logs. (Same step before the fix left focus on `BODY`.)
+- `npm run test`: **220 pass** (unchanged — the fix is DOM-timing in a hook; the
+  node-only vitest suite can't exercise the rAF loop, and the pure decision half
+  `shouldTakeInitialFocus` is already covered in `initialFocus.test.js`).
+- `npx vite build`: clean — only the pre-existing >500 kB chunk warnings.
+
+### Decisions / notes
+
+- **Budget is a wait, not a delay**: the loop focuses on the first frame a
+  component is visible, so 5 s does not mean "focus lands after 5 s" — it means
+  "keep waiting up to 5 s for something to focus".
+- **Instrumentation removed** before finishing; the `[focus-dbg]` logs were
+  temporary and are not in the diff.
+- The close-focus (DELETE_TAB) fix from earlier today is untouched by this.
+
+---
+
+## 2026-12-18 — Closing the last tab of a tabset no longer loses focus
+
+**Trigger** (user): "When last tab in tabset is closed focus is lost."
+
+### The gap in the close-focus fix
+
+The 2026-12-17 close-focus fix moved focus to the tab flexlayout reveals when a
+closed tab goes away — but it deliberately returned `null` for the last-tab case
+("tabset gone/empty → do not steal focus", `closeFocus.js` edge-case note). The
+reasoning was that `_tidy` deletes the empty tabset and flexlayout creates a
+fresh empty one in an empty root, so "nothing is revealed". That is true for the
+*revealed-tab* decision, but it left focus on the body: the closed component
+unmounts and nothing takes its place, even when **other tabsets with live
+components remain**. User report: focus is lost.
+
+### What actually happens on last-tab close (verified against flexlayout 0.7.15)
+
+`TabNode._delete` → `TabSetNode._remove` → `_removeChild` → `model._tidy()`
+(`RowNode._tidy` deletes empty tabsets when `enableDeleteWhenEmpty`, default
+true; empty rows cascade up) → `adjustSelectedIndex`. Post-delete:
+
+- the closed tabset is gone from the id map (`getNodeById` misses);
+- if it was the only tabset, the root gets a fresh empty tabset
+  (`selected: -1`, no children) and it becomes the active tabset;
+- if other tabsets remain, they are untouched — their selections intact.
+
+So the only missing piece is the focus decision: when nothing is revealed in the
+closed tab's place, focus should fall back to a **remaining** component.
+
+### Fix — a fallback in the pure resolver, no wiring change
+
+`resolveCloseFocusTarget` already funnels both close paths (Ctrl+W / PTY exit
+via direct `model.doAction`; X button via `onAction`) through `handleModelChange`
+→ `focusComponent(targetId)` + `handleFocusChange(targetId)`. The fix only
+changes what the resolver returns for the last-tab case:
+
+- **`captureCloseFocusContext`** now also captures the tabset's **siblings**
+  (its parent row's children ids, in order) and its **index** among them — the
+  tree is gone by decision time, and a sibling row tidied away with it cannot be
+  recovered post-hoc.
+- **`resolveCloseFocusTarget`**: when the closed tab was the selection and
+  nothing is revealed (tabset gone, or left empty under
+  `enableDeleteWhenEmpty: false`), it falls back to:
+  1. the **nearest surviving sibling tabset** with a selection — left sibling
+     first, then right, then the rest in row order (non-tabset siblings and
+     gone/unselected ones skipped);
+  2. else the **first remaining tabset with a selection** in model visit order
+     (`visitNodes`, left-to-right / top-to-bottom) — covers nested rows and the
+     case where the closed tabset's whole row was tidied away;
+  3. else `null` — the closed tabset was the only one (fresh empty tabset, no
+     component remains); focus is genuinely unattachable and stays put.
+- **App.jsx**: no wiring change — `handleModelChange` already focuses whatever
+  target the resolver returns (and `handleFocusChange` re-points the active
+  tabset, which `_tidy` left dangling). Comments updated.
+
+### Edge cases
+
+- **Only tabset closed** → fresh empty tabset has no selection → `null` → focus
+  stays on the body (nothing to focus; unchanged from before, correctly).
+- **Non-selected tab closed** → `wasSelected:false` → `null` (focus stays put),
+  even if it was the tabset's last tab — focus was never on it.
+- **Sibling with no selection / gone sibling / nested-row sibling** → skipped in
+  order; the visit-order fallback catches the rest.
+- **First-visit fallback target** (component not yet mounted) → `focusComponent`
+  handles it via the `requestFocus` mark (unchanged machinery).
+- **Active tabset after the delete** → `_tidy` leaves `_activeTabSet` pointing at
+  a gone node; `getActiveTabset()` returns undefined, and `handleFocusChange`
+  re-points it at the fallback target's tabset (Bug-A invariant).
+
+### Evidence
+
+- `npm run test`: **220 passed** (206 baseline + **14 new** in
+  `closeFocus.test.js` — 19 → 33: capture now asserts `siblings`/`index`; eight
+  mock fallback cases incl. the defensive unknown-index case; five real-`Model`
+  integration cases incl. two/three tabsets, nearest-sibling preference, and a
+  nested-row visit-order fallback).
+- `npx vite build`: clean — only the pre-existing >500 kB chunk warnings.
+- **Live check (tauri-pilot, debug build)**: layout had two tabsets, one tab
+  each — tabset 0 "cmd 2" (terminal, focused: `xterm-helper-textarea`), tabset 1
+  "drv.txt" (editor). Clicked tabset 0's X button → tabsets 2→1, and
+  `document.activeElement` moved from the terminal to the drv.txt editor
+  (`.editor-container` → `.monaco-editor`, `.monaco-editor.focused` true,
+  `isBody:false`), no error logs. Before the fix this exact step dropped focus
+  to the body. (Side effect: the "cmd 2" test tab is gone from the saved layout —
+  part of the test-residue cleanup HANDOFF already lists.)
+
+### Decisions / notes
+
+- **Why a fallback instead of keeping the empty tabset**: deleting the empty
+  tabset is the layout behaviour the app wants (`tabSetEnableDeleteWhenEmpty`
+  default, relied on by the existing tests); only the focus decision was wrong.
+- **Why nearest-sibling over first-in-visit-order**: with 3+ tabsets in a row,
+  first-in-order jumps to the leftmost even when the closed tabset was on the
+  right; nearest-left matches what a terminal-multiplexer user expects. Visit
+  order remains the fallback for nested rows.
+- **Why siblings are captured pre-delete**: `_tidy` can remove the closed
+  tabset's whole row (and any empty sibling rows) in the same action, so the
+  post-delete model cannot answer "what was next to it".
+
+---
+
 ## 2026-12-18 — Removed leftover diagnostics from the right-click-exit investigation
 
 **Trigger** (user): "When app in focus right click anywhere on the layout exits the

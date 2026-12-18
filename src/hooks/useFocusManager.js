@@ -274,11 +274,14 @@ export const useFocusManager = (model, revision = 0, options = {}) => {
   // `focusComponent` (already-registered path: rAF retry + already-focused
   // guard + console.warn on failure — all reused, nothing new to fail here).
   //
-  // Retry budget: ~60 frames (~1 s at 60 fps). Generous because xterm/Monaco
-  // init can take a few hundred ms on a cold start. If nothing registers within
-  // the budget (empty layout, or a layout swap mid-window unregisters
-  // everything), this is a silent no-op — an empty layout is not an error, so
-  // no warn.
+  // Retry budget: TIME-based, not frame-based. A frame count is unreliable —
+  // rAF cadence varies with load (a cold start burned 60 frames in ~250 ms),
+  // and a cold Monaco editor takes ~2 s to mount and register (measured
+  // 2026-12-18: editor registered at t≈3.0 s while a 60-frame budget had
+  // already expired at t≈1.5 s, so launch focus was silently lost). Retry
+  // until a component registers or the wall-clock budget expires. If nothing
+  // registers in time (empty layout, or a layout swap mid-window unregisters
+  // everything), this is a silent no-op — an empty layout is not an error.
   //
   // Focus-stealing guard: if the user has already moved focus during the retry
   // window (clicked into a component, opened the top bar), `activeElement` is
@@ -286,8 +289,8 @@ export const useFocusManager = (model, revision = 0, options = {}) => {
   // Called once on app launch by App.jsx (keyed on the first non-null model);
   // later model swaps (F10 preset apply) must NOT re-trigger it.
   const focusFirstVisible = useCallback(() => {
-    const MAX_FRAMES = 60;
-    let frames = 0;
+    const BUDGET_MS = 5000;
+    const start = performance.now();
     const tryFocus = () => {
       const visible = getVisibleComponents();
       if (visible.length > 0) {
@@ -298,7 +301,7 @@ export const useFocusManager = (model, revision = 0, options = {}) => {
         focusComponent(visible[0]);
         return;
       }
-      if (++frames < MAX_FRAMES) {
+      if (performance.now() - start < BUDGET_MS) {
         requestAnimationFrame(tryFocus);
       }
       // Budget exhausted with nothing visible (empty layout / nothing

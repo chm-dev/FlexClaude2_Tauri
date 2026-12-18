@@ -7,7 +7,8 @@ or the proof. The plan, design and decision log live in `PORTING_PLAN.md`.
 
 ## Current state
 
-**Branch `main`**, working tree **clean** (up to date with `origin/main`). The
+**Branch `main`**, working tree has **uncommitted changes** (the two focus fixes
+below + these doc updates; committing is left to the user). The
 **native Tauri drag-and-drop rewrite** is **committed** (6e45316) and merged.
 Files dropped from Explorer open **file-backed** (real path → "Open File
 location") **and land where you release them** (drop zones + splits, parity with
@@ -31,11 +32,21 @@ FlexLayout's internal tab drag). Mechanics + evidence in PROGRESS.md:
   `tauri://drag-leave` tears the mirrored drag down if released off-window.
 - **Status**: **user live-tested a real OS drag — all confirmed** (drop zones
   appear, file lands where released, "Open File location" works). `npm run test`
-  **206 pass**.
+  **220 pass**.
+- **Close-focus last-tab fix (uncommitted, 2026-12-18)**: closing the last tab
+  of a tabset no longer drops focus to the body — `resolveCloseFocusTarget`
+  now falls back to the nearest surviving sibling tabset's selected tab (then
+  visit order), `null` only when no component remains. Live-verified with
+  tauri-pilot; mechanics + evidence in PROGRESS.md.
+- **Launch-focus editor fix (uncommitted, 2026-12-18)**: launching with an
+  editor-only layout no longer loses focus — `focusFirstVisible`'s retry budget
+  is now **time-based (5 s)** instead of 60 frames, because a cold Monaco editor
+  registers ~1.8 s in and the frame budget expired (~250 ms observed) first.
+  Live-verified cold start; mechanics + evidence in PROGRESS.md.
 
 | Piece | State |
 |---|---|
-| Renderer (`src/`) | M6 + all F/P features + Batch 2 + fixes + file-drop (now native DnD); vitest **206 tests** |
+| Renderer (`src/`) | M6 + all F/P features + Batch 2 + fixes + file-drop (now native DnD) + close-focus & launch-focus fixes; vitest **220 tests** |
 | `src-tauri` | M6 + F1 cwd, clipboard, presets, history, log rotation, F15 reveal, F14 mtime, F16 pwd, F23 shortcuts; native drag-drop enabled; 78 cargo tests |
 | Vendored PTY | unchanged: `portable-pty` 0.9.0 + P1/P2, `PATCHES.md` |
 | Deps | tauri 2.13.1, monaco 0.58.0; skips documented in PROGRESS.md |
@@ -48,7 +59,9 @@ F13–F23 are **done** (details in PROGRESS.md). Only **F17 — status bar** rem
 ## Next steps
 
 1. **Clean up test tabs** in `%APPDATA%\com.example.flexclaude-terminal\config.json`
-   (grew during drag testing) — optional; the user may prefer to close them in-app.
+   (grew during drag testing) — optional; the user may prefer to close them
+   in-app. (The "cmd 2" terminal tab was closed during the close-focus live
+   check; a "drv.txt" editor test tab remains.)
 2. **Future run (user-deferred, do not start unprompted)**: flexlayout-react
    0.7.15 → 0.11.2 upgrade and @xterm/xterm 5.5 → 6.0 (reasons in PROGRESS.md).
 3. Pre-release gates parked by user decision: M5 packaging/updater, M4 perf
