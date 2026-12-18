@@ -1505,6 +1505,14 @@ const App = () => {
     { id: 'new-editor', label: 'New editor', run: () => addNewEditor() },
     { id: 'open-file', label: 'Open file…', run: () => openFileInEditor() },
     { id: 'new-spreadsheet', label: 'New spreadsheet', run: () => addNewSpreadsheet() },
+    // Quit: same path as the tray's Quit and the top-bar ✕ — window_control
+    // ("close") closes the main window; the run loop then tears the PTYs down,
+    // flushes the config and exits the process (lib.rs WindowEvent::Destroyed).
+    {
+      id: 'quit',
+      label: 'Quit',
+      run: () => window.electronAPI?.windowControl?.('close'),
+    },
   ];
 
   // ── Layout persistence ─────────────────────────────────────────────────

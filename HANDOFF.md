@@ -8,7 +8,8 @@ or the proof. The plan, design and decision log live in `PORTING_PLAN.md`.
 ## Current state
 
 **Branch `main`**, working tree has **uncommitted changes** (the two focus fixes
-below + these doc updates; committing is left to the user). The
+below, the palette Quit entry, and these doc updates; committing is left to the
+user). The
 **native Tauri drag-and-drop rewrite** is **committed** (6e45316) and merged.
 Files dropped from Explorer open **file-backed** (real path → "Open File
 location") **and land where you release them** (drop zones + splits, parity with
@@ -43,10 +44,14 @@ FlexLayout's internal tab drag). Mechanics + evidence in PROGRESS.md:
   is now **time-based (5 s)** instead of 60 frames, because a cold Monaco editor
   registers ~1.8 s in and the frame budget expired (~250 ms observed) first.
   Live-verified cold start; mechanics + evidence in PROGRESS.md.
+- **Palette Quit entry (uncommitted, 2026-12-18)**: the command palette now has
+  a "Quit" command (last entry) reusing `window_control("close")` — the same
+  path as the tray Quit / top-bar ✕. Live-verified end-to-end (F1 → "quit" →
+  Enter → app exits); mechanics + evidence in PROGRESS.md.
 
 | Piece | State |
 |---|---|
-| Renderer (`src/`) | M6 + all F/P features + Batch 2 + fixes + file-drop (now native DnD) + close-focus & launch-focus fixes; vitest **220 tests** |
+| Renderer (`src/`) | M6 + all F/P features + Batch 2 + fixes + file-drop (now native DnD) + close-focus & launch-focus fixes + palette Quit; vitest **220 tests** |
 | `src-tauri` | M6 + F1 cwd, clipboard, presets, history, log rotation, F15 reveal, F14 mtime, F16 pwd, F23 shortcuts; native drag-drop enabled; 78 cargo tests |
 | Vendored PTY | unchanged: `portable-pty` 0.9.0 + P1/P2, `PATCHES.md` |
 | Deps | tauri 2.13.1, monaco 0.58.0; skips documented in PROGRESS.md |

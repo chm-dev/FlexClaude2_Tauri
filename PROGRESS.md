@@ -7,6 +7,44 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-18 — Quit added to the command palette
+
+**Trigger** (user): "Add Quit to the command palette."
+
+### Change
+
+One entry appended to `paletteCommands` in `App.jsx`:
+
+```js
+{
+  id: 'quit',
+  label: 'Quit',
+  run: () => window.electronAPI?.windowControl?.('close'),
+},
+```
+
+It reuses the existing quit path — `window_control("close")`, the same one the
+tray's Quit menu item and the top-bar ✕ button use: the main window closes, the
+run loop's `WindowEvent::Destroyed` handler tears the PTYs down, flushes the
+config and `app.exit(0)` (lib.rs). No backend change, no confirmation dialog
+(consistent with tray/top-bar). The palette filters by label substring, so
+typing "quit" finds it; the entry sits last in the list.
+
+### Evidence
+
+- `npm run test`: **220 pass** (15 files).
+- Live (tauri-pilot, dev build): F1 (the user's `openCommandPalette` binding)
+  opens the palette; typing "quit" leaves exactly one item — "Quit", active;
+  Enter runs it → palette closes, window closes, process exits (`PROCESS GONE`,
+  `npm run dev` exits 0). The IPC path was also verified standalone:
+  `tauri-pilot ipc window_control --args '{"action":"close"}'` exits the app.
+- **Palette-test gotcha** (cost one false negative): clearing the query resets
+  `activeIndex` to 0, so Enter runs the *first* item — the first Enter attempt
+  ran "Jump to: drv.txt" (palette closed, window stayed). Type the target's
+  label first so it is the active match, then Enter.
+
+---
+
 ## 2026-12-18 — Launch focus no longer lost when the only component is an editor
 
 **Trigger** (user): "When you launch an app and the only component on the screen
