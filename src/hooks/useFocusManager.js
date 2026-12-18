@@ -7,6 +7,11 @@ import { isComponentFocused } from '../platform/tabFocus';
 // unit-tested) — see the module note. focusFirstVisible consults it before
 // taking focus on launch.
 import { shouldTakeInitialFocus } from '../platform/initialFocus';
+// Top-bar focus restore: the "which component holds focus" decision (pure,
+// unit-tested) — see the module note. The focusin listener below uses it to
+// remember the last focused component; restoreLastFocus returns focus to it
+// when the top bar toggle closes the bar.
+import { findFocusedComponentId } from '../platform/topBarFocus';
 
 /**
  * Hook to manage focus cycling between components
@@ -28,6 +33,10 @@ import { shouldTakeInitialFocus } from '../platform/initialFocus';
  *   retries across frames until the layout's components have registered, then
  *   focuses the first visible one; it stands down if the user has already moved
  *   focus (no focus stealing). Called once on app launch by App.jsx.
+ *   `restoreLastFocus()` is the top-bar focus restore: it returns focus to the
+ *   component that held it before the top bar was opened (no-op when nothing
+ *   was remembered or the component is gone). Called by App.jsx when the
+ *   top-bar toggle closes the bar.
  */
 export const useFocusManager = (model, revision = 0, options = {}) => {
   const {
@@ -55,6 +64,29 @@ export const useFocusManager = (model, revision = 0, options = {}) => {
   // app start uses the one-shot `focusFirstVisible` (launch-focus fix) instead,
   // and preset apply keeps whatever focus the browser gives — no focus stealing.
   const pendingFocusRef = useRef(new Set());
+  // Top-bar focus restore: id of the last component that held focus. The
+  // focusin listener below keeps it current — it tracks EVERY focus move
+  // (clicks into a component, the alt+arrow cycle, programmatic focus), not
+  // just the cycle's own. The top bar's root is not a registered component,
+  // so focusing the bar never overwrites the memory: the remembered id is
+  // always the component that was in use when the bar was opened (or the last
+  // one the user clicked into while it was open). `restoreLastFocus` returns
+  // focus to it when the toggle closes the bar; `unregisterFocusable` drops
+  // it when the component goes away.
+  const lastFocusedComponentRef = useRef(null);
+
+  // Top-bar focus restore: remember the component that holds focus. `focusin`
+  // bubbles (unlike `focus`), so one document-level listener sees every focus
+  // move; only moves INTO a registered component update the memory — focus on
+  // the body, the top bar, a modal or the palette leaves it untouched.
+  useEffect(() => {
+    const handleFocusIn = () => {
+      const id = findFocusedComponentId(focusableComponents.current, document.activeElement);
+      if (id) lastFocusedComponentRef.current = id;
+    };
+    document.addEventListener('focusin', handleFocusIn);
+    return () => document.removeEventListener('focusin', handleFocusIn);
+  }, []);
 
   // F21: mark a component id to be focused as soon as it registers (i.e. once
   // it is initialized). Idempotent; the mark is consumed by `registerFocusable`
@@ -137,13 +169,26 @@ export const useFocusManager = (model, revision = 0, options = {}) => {
   // instead of re-focusing/stealing. Optional: without it the already-focused
   // check simply never fires (backward compatible).
   const registerFocusable = useCallback((componentId, focusFunction, componentType = 'unknown', rootElement = null) => {
-    focusableComponents.current.set(componentId, {
+    const entry = {
       focus: focusFunction,
       type: componentType,
       id: componentId,
       root: rootElement
-    });
-    
+    };
+    focusableComponents.current.set(componentId, entry);
+
+    // Top-bar focus restore: (re-)remember the component when it registers
+    // while it ALREADY holds focus. The terminal/editor registration effects
+    // re-run on their ready flip (`isReady` / `isEditorReady`): the cleanup
+    // unregisters (dropping the memory) and the effect registers again — but
+    // the component was focused before the flip and stays focused across it,
+    // so no new `focusin` fires to re-set the memory. Without this check the
+    // memory would be wiped exactly when the component is still the focused
+    // one, and the top-bar toggle would have nothing to restore.
+    if (isComponentFocused(entry, document.activeElement)) {
+      lastFocusedComponentRef.current = componentId;
+    }
+
     // Update the component order based on layout
     updateComponentOrder();
 
@@ -167,6 +212,13 @@ export const useFocusManager = (model, revision = 0, options = {}) => {
     // F21: drop a pending focus request for a component that is going away
     // (e.g. closed before it finished initializing) so it cannot fire later.
     pendingFocusRef.current.delete(componentId);
+    // Top-bar focus restore: a component that is going away cannot be the
+    // restore target — drop the memory so a later toggle does not try to
+    // focus it (and so a recreated component with the same id does not
+    // inherit a stale focus request).
+    if (lastFocusedComponentRef.current === componentId) {
+      lastFocusedComponentRef.current = null;
+    }
     updateComponentOrder();
   }, []);
 
@@ -254,6 +306,21 @@ export const useFocusManager = (model, revision = 0, options = {}) => {
     };
     requestAnimationFrame(tryFocus);
   }, [getVisibleComponents, focusComponent]);
+
+  // Top-bar focus restore (post-M6, 2026-12-18): return focus to the component
+  // that held it before the top bar was opened. App.jsx calls this when the
+  // toggle closes the bar — the bar's root unmounts and the browser would
+  // otherwise drop focus to the body. No-ops when nothing was remembered or
+  // the component is gone (unregistered while the bar was open). Delegates to
+  // `focusComponent`, which carries the already-focused no-op (the user clicked
+  // into another component while the bar was open → focus stays there) and the
+  // rAF retry (the bar's removal commits in the same frame; the component
+  // itself is already mounted and visible, so the first attempt lands).
+  const restoreLastFocus = useCallback(() => {
+    const componentId = lastFocusedComponentRef.current;
+    if (!componentId || !focusableComponents.current.has(componentId)) return;
+    focusComponent(componentId);
+  }, [focusComponent]);
 
   // Focus next component
   const focusNext = useCallback(() => {
@@ -362,6 +429,7 @@ export const useFocusManager = (model, revision = 0, options = {}) => {
     requestFocus,
     focusComponent,
     focusFirstVisible,
+    restoreLastFocus,
     focusNext,
     focusPrevious,
     getVisibleComponents

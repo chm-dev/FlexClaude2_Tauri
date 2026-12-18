@@ -1,52 +1,44 @@
 # Handoff
 
-Last updated: 2026-12-17. This file is small on purpose — only what the next
+Last updated: 2026-12-18. This file is small on purpose — only what the next
 session needs. All history, evidence and implementation detail lives in
 `PROGRESS.md` (chronological, newest first); consult it when you need the why
 or the proof. The plan, design and decision log live in `PORTING_PLAN.md`.
 
 ## Current state
 
-**Branch `main`** (HEAD `4e6e263`); the dirty-buffer feature and the earlier
-close/tab-click/launch-focus fixes are **uncommitted** on top (committing is
-left to the user). The post-M6 roadmap is **complete** (F1–F12, P1–P10,
-user-added features, dependency-upgrade pass, post-roadmap fixes, Batch 2
-F13–F23). The latest work is the **editor right-click context menu** (F22) and
-the **unsaved-changes (dirty-buffer) feature** (mechanics + evidence in
-PROGRESS.md):
+**Branch `main`** (HEAD `4e6e263`); the dirty-buffer feature, the earlier
+close/tab-click/launch-focus fixes and the **top-bar focus restore** are
+**uncommitted** on top (committing is left to the user). The post-M6 roadmap is
+**complete** (F1–F12, P1–P10, user-added features, dependency-upgrade pass,
+post-roadmap fixes, Batch 2 F13–F23). The latest work is the **top-bar focus
+restore** (mechanics + evidence in PROGRESS.md):
 
-- **Editor context menu (F22)** — the fab (⋮) menu's options are now also in
-  Monaco's right-click editor context menu: **Open File location / Open / Save /
-  Save As** on top (group `'0_file'`, auto divider under them), then the built-in
-  groups, then **Minimap** directly before **Command Palette** (group
-  `'z_commands'`, order 0 vs 1). "Open File location" shows only for file-backed
-  tabs (per-editor context key `flexclaudeFileBacked`). The fab menu stays.
-  Pure registry in `src/platform/editorContextMenu.js` (unit-tested), items
-  registered via `monaco.editor.addEditorAction` in
-  `src/platform/editorContextMenuActions.js`; per-tab callbacks + context key
-  wired in EditorComponent, global actions (Open/Minimap) in App.jsx.
-- **Dirty-buffer star + close prompt** — a file-backed editor tab shows a blue
-  ● when its buffer has unsaved changes (differs from the last load/save), and
-  closing such a tab prompts before discarding. **Exact buffer-vs-baseline
-  comparison** (undo-back-to-original clears the flag). A tab that is BOTH dirty
-  and externally modified (F14) shows both markers (● + amber ★) and gets a
-  combined close prompt. Pure decisions in `src/platform/dirtyBuffer.js`
-  (`isBufferDirty`, `resolveEditorClosePrompt`), unit-tested. Reporting follows
-  the F14 `onExternalChange` pattern (`onDirtyChange` → `dirtyRef` + tick).
-  **File-backed tabs only** (in-memory tabs auto-save to the layout). F14
-  unchanged. Known narrow limit: preset apply (F10) reusing a dirty file tab
-  (see PROGRESS.md).
-- Earlier this session (details in PROGRESS.md): **close-focus** (closing a tab
-  focuses the tab flexlayout reveals; `src/platform/closeFocus.js`),
-  **tab-click focus** (clicking a tab focuses the component inside;
-  `src/platform/tabFocus.js`), **launch-focus** (app launch focuses the first
-  visible component; `focusFirstVisible` + `src/platform/initialFocus.js`), and
-  Bug A/B (active-tabset sync `src/platform/focusTabset.js`; top bar closes
-  after a chord).
+- **Top-bar focus restore** — closing the top bar (Ctrl+T or the palette's
+  "Toggle top bar") now returns focus to the component that was in use when the
+  toggle was invoked, instead of dropping it to the body. A document-level
+  `focusin` listener in `useFocusManager` remembers the last focused component
+  (`src/platform/topBarFocus.js`, pure + unit-tested); `restoreLastFocus`
+  re-focuses it via `focusComponent` (already-focused no-op + rAF retry). The
+  chord path (Bug B) deliberately does not restore — its own actions place
+  focus. Key subtlety: the terminal/editor registration effects re-run on their
+  ready flip (`isReady`/`isEditorReady`), and the unregister/re-register cycle
+  wiped the memory — `registerFocusable` now re-remembers a component that
+  registers while it already holds focus.
+- **Editor context menu (F22)** — the fab (⋮) menu's options are also in
+  Monaco's right-click menu (Open File location / Open / Save / Save As on top,
+  Minimap before Command Palette; "Open File location" file-backed tabs only).
+  Registry `src/platform/editorContextMenu.js`, items via
+  `monaco.editor.addEditorAction`. Details in PROGRESS.md.
+- **Dirty-buffer star + close prompt** — file-backed editor tabs show a blue ●
+  when unsaved and prompt on close (combined ● + ★ prompt when also changed on
+  disk). Pure decisions in `src/platform/dirtyBuffer.js`. Details in PROGRESS.md.
+- Earlier focus fixes (close/tab-click/launch-focus, Bug A/B) and the dirty
+  buffer are all in PROGRESS.md.
 
 | Piece | State |
 |---|---|
-| Renderer (`src/`) | M6 + all F/P features + Batch 2 + post-roadmap fixes + Bug A/B + focus fixes + dirty-buffer + editor context menu (F22); vitest suite (**170 tests**, `npm run test`) |
+| Renderer (`src/`) | M6 + all F/P features + Batch 2 + post-roadmap fixes + Bug A/B + focus fixes + dirty-buffer + editor context menu (F22) + top-bar focus restore; vitest suite (**178 tests**, `npm run test`) |
 | `src-tauri` | M6 + F1 cwd hook, clipboard, presets, history store, log rotation, F15 reveal, F14 `get_file_mtime`, F16 pwd tracing (cmd/WSL OSC 7 hooks), F23 shortcut keys (`tab_next`/`tab_previous` + migration); 78 cargo tests |
 | Vendored PTY | unchanged: `portable-pty` 0.9.0 + P1/P2, `PATCHES.md` |
 | Deps | tauri 2.13.1, monaco 0.58.0; skips documented in PROGRESS.md |
@@ -58,18 +50,13 @@ F13–F23 are **done** (details in PROGRESS.md). Only **F17 — status bar** rem
 
 ## Next steps
 
-1. **Live-verify the editor context menu (F22)**: launch the app, right-click
-   in an editor tab — confirm the menu shows **Open File location / Open / Save /
-   Save As** on top with a divider under them, and **Minimap** directly before
-   **Command Palette**; confirm "Open File location" is hidden for a plain
-   in-memory tab and shown for a file-backed one; confirm Save/Save As/reveal
-   act on the right-clicked tab. Also re-verify the dirty-buffer feature (and
-   the launch/close/tab-click focus fixes): open a file, edit it, confirm the
-   blue ● appears on the tab; close the tab, confirm the unsaved-changes prompt
-   (and that a both-dirty-and-changed-on-disk tab shows ● + ★ and the combined
-   prompt). Blocked while a Tauri/Electron instance holds the global `` Alt+` ``
-   hotkey (the app exits 1 if quake-shortcut registration fails) — quit it
-   first. Unit tests + build are green.
+1. **Live-verify the editor context menu (F22) + dirty buffer** (prior session,
+   unit tests + build green): right-click an editor tab — Open File location /
+   Open / Save / Save As on top, Minimap before Command Palette, "Open File
+   location" file-backed only; open+edit a file → blue ●, close → unsaved prompt
+   (● + ★ + combined prompt when also changed on disk). Blocked while a
+   Tauri/Electron instance holds the global `` Alt+` `` hotkey (app exits 1 if
+   quake registration fails) — quit it first.
 2. **Future run (user-deferred, do not start unprompted)**: flexlayout-react
    0.7.15 → 0.11.2 upgrade (needs `flex_theme.scss` rewrite for the
    `--fl-*` theme vars + new component API) and @xterm/xterm 5.5 → 6.0
@@ -94,6 +81,10 @@ F13–F23 are **done** (details in PROGRESS.md). Only **F17 — status bar** rem
 * **Pilot `ipc save_settings` / `save_shells` do not update the running app's
   React state** (settings load once on mount) — backend-side changes need an
   app restart before the UI path sees them.
+* **The user's `openCommandPalette` binding is `f1`**, not the default
+  `ctrl+shift+p` (settings load from the backend; the on-disk `config.json`
+  carries no `shortcuts` key — the backend stores them separately). Live tests
+  of the palette must press **F1**.
 * **Synthetic `` Alt+` `` does not trigger `RegisterHotKey`** in headless
   sessions (SendInput/keybd_event/enigo all fail) — F12's live hotkey-toggle
   check is impossible here; geometry is covered by unit tests instead.

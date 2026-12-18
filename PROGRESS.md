@@ -7,6 +7,96 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-18 — Top-bar focus restore: closing the bar returns focus to the component in use
+
+**Goal** (user report): "After topbar is opened and closed — focus does not
+return to any component. Should return to the component which was in use while
+top bar toggle was invoked."
+
+### Bug
+
+Ctrl+T shows the top bar **and focuses it** (F20: `TopBar` focuses its root on
+mount, establishing the chord context). Ctrl+T again hides it — the bar's root
+unmounts, the focused element is removed from the DOM, and the browser drops
+focus to `document.body`. No component is left focused, so the user cannot type
+until they click into one. (The chord path — Bug B — was already fine: its own
+actions place focus, the add paths `requestFocus` the new component.)
+
+### Fix
+
+Remember the last component that held focus; return focus to it when the toggle
+closes the bar.
+
+- **Tracking** (`useFocusManager`): a document-level `focusin` listener asks
+  the new pure helper `findFocusedComponentId` (`src/platform/topBarFocus.js`,
+  reuses `isComponentFocused`) which registered component contains
+  `document.activeElement`, and stores that id in `lastFocusedComponentRef`.
+  `focusin` bubbles, so one listener sees every focus move (clicks, the
+  alt+arrow cycle, programmatic focus). The bar's root is **not** a registered
+  component, so focusing the bar never overwrites the memory — the remembered id
+  is always the component in use when the bar was opened (or the last one the
+  user clicked into while it was open). `unregisterFocusable` drops the memory
+  when the component goes away.
+- **Restore** (`useFocusManager.restoreLastFocus`): no-ops when nothing was
+  remembered or the component is gone; otherwise delegates to `focusComponent`,
+  which already carries the already-focused no-op (a component the user clicked
+  into while the bar was open keeps focus) and the rAF retry (the bar's removal
+  commits in the same frame; the component is already mounted/visible, so the
+  first attempt lands).
+- **Wiring** (`App.jsx`): the Ctrl+T toggle and the palette's "Toggle top bar"
+  command call `restoreLastFocus()` **only when closing** (`isTopBarVisible`
+  was true). Opening needs nothing (`TopBar` focuses itself). The chord path
+  deliberately does **not** restore. `isTopBarVisible` + `restoreLastFocus`
+  added to the keydown effect's dep array so the handler closure is fresh.
+
+### The `isReady`-flip pitfall (found by live verification)
+
+The first live run still left focus on the body. Debug logging showed
+`restoreLastFocus` firing with a **null** memory. Cause: the terminal/editor
+registration effects re-run on their ready flip (`isReady` / `isEditorReady` in
+the dep array) — the cleanup `unregisterFocusable` **drops the memory**, then
+the effect registers again, but the component was focused before the flip and
+stays focused across it, so **no new `focusin` fires** to re-set the memory.
+The memory was wiped exactly when the component was still the focused one.
+
+Fix: `registerFocusable` now re-remembers the component when it registers
+**while it already holds focus** (`isComponentFocused(entry,
+document.activeElement)`). This handles the unregister/re-register lifecycle
+uniformly for all component types (terminal, editor, spreadsheet).
+
+### Evidence (live, tauri-pilot, debug build)
+
+Synthetic `KeyboardEvent`s via `eval` (plain DOM listeners, no `isTrusted`
+check); `document.activeElement` inspected after each step:
+
+- Ctrl+T open → `DIV.top-bar` focused; Ctrl+T close → focus back on
+  `TEXTAREA.xterm-helper-textarea` (`focusRestored: true`, not body). ✓
+- Repeated toggle cycles restore every time. ✓
+- Focused the **second** terminal, toggled → restore targeted terminal index 1
+  (the correct component, not just "a" terminal). ✓
+- Bar open → clicked into the first terminal → closed bar → focus **stayed** on
+  the clicked component (already-focused no-op). ✓
+- Editor tab (created via the `e` chord): toggled → `[DBG-restore] editor-2` →
+  focus back on Monaco's `native-edit-context` inside the editor tab. ✓
+- Palette (user's binding is **F1**, not the default ctrl+shift+p): bar+palette
+  open → "Toggle top bar" → bar+palette closed, focus restored to the terminal. ✓
+- Chord path (`e` → new editor): focus went to the new editor, no restore. ✓
+
+Note: the user's `openCommandPalette` binding is `f1` (settings loaded from the
+backend; the on-disk `config.json` has no `shortcuts` key — the backend stores
+them separately). Tests must use F1, not Ctrl+Shift+P.
+
+### Files
+
+- `src/platform/topBarFocus.js` (new) — `findFocusedComponentId` (pure).
+- `src/platform/topBarFocus.test.js` (new) — 8 unit tests.
+- `src/hooks/useFocusManager.js` — `lastFocusedComponentRef`, `focusin`
+  listener, re-remember-on-register, `restoreLastFocus`, unregister cleanup.
+- `src/App.jsx` — restore on toggle close (Ctrl+T + palette), dep-array update.
+- Suite: **178 tests** (was 170); `npm run build:react` clean.
+
+---
+
 ## 2026-12-17 — Editor right-click context menu gains the fab-menu options
 
 **Goal** (user request): copy the editor-fab (⋮) toggle-menu options into

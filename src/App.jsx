@@ -244,7 +244,7 @@ const App = () => {
   // structural change; the hook re-traverses the layout on that signal
   // instead of polling with a 1 s interval. Cycle bindings come from
   // settings; the listeners detach while the settings modal is open.
-  const { registerFocusable, unregisterFocusable, requestFocus, focusComponent, focusFirstVisible } = useFocusManager(model, layoutRevision, {
+  const { registerFocusable, unregisterFocusable, requestFocus, focusComponent, focusFirstVisible, restoreLastFocus } = useFocusManager(model, layoutRevision, {
     shortcuts: settings.shortcuts,
     enabled: !settingsOpen && !paletteOpen,
     onFocusChange: handleFocusChange,
@@ -750,6 +750,14 @@ const App = () => {
         event.preventDefault();
         event.stopPropagation();
         setIsTopBarVisible((prev) => !prev);
+        // Top-bar focus restore: closing the bar returns focus to the
+        // component that was in use when the toggle was invoked — the bar's
+        // root unmounts and the browser would otherwise drop focus to the
+        // body. Opening needs nothing (TopBar focuses itself on mount). The
+        // chord path above deliberately does NOT restore: its own actions
+        // place focus (the add paths requestFocus the new component; the
+        // settings/palette chords focus their modal/input).
+        if (isTopBarVisible) restoreLastFocus();
       } else if (matchesBinding(event, settings.shortcuts.openSettings)) {
         event.preventDefault();
         event.stopPropagation();
@@ -816,7 +824,7 @@ const App = () => {
     return () => {
       document.removeEventListener('keydown', handleKeyDown, true);
     };
-  }, [settings.shortcuts, settingsOpen, paletteOpen, addSplitTerminal, closeActiveTab, openFileInEditor, model, adjustQuakeHeight, cycleTab]);
+  }, [settings.shortcuts, settingsOpen, paletteOpen, addSplitTerminal, closeActiveTab, openFileInEditor, model, adjustQuakeHeight, cycleTab, isTopBarVisible, restoreLastFocus]);
 
   // Tray menu "Settings" (roadmap F6): the tray is the always-reachable
   // entry point while the TopBar — and its gear — is hidden by default.
@@ -1289,7 +1297,13 @@ const App = () => {
     {
       id: 'toggle-top-bar',
       label: 'Toggle top bar',
-      run: () => setIsTopBarVisible((prev) => !prev),
+      run: () => {
+        setIsTopBarVisible((prev) => !prev);
+        // Top-bar focus restore: same as the Ctrl+T toggle — closing the bar
+        // returns focus to the component that was in use (the palette's input
+        // unmounts with it, so focus would otherwise drop to the body).
+        if (isTopBarVisible) restoreLastFocus();
+      },
     },
     { id: 'open-settings', label: 'Open settings', run: () => setSettingsOpen(true) },
     { id: 'new-terminal', label: 'New terminal', run: () => addNewTerminal() },
