@@ -7,6 +7,36 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-18 — Removed leftover diagnostics from the right-click-exit investigation
+
+**Trigger** (user): "When app in focus right click anywhere on the layout exits the
+whole program. Some diagnostic work has already been done in previous unfinished
+session" — then corrected: "it got fixed in previous session. But some diagnostics
+are left over. Remove it."
+
+The previous (unfinished) session had added uncommitted diagnostic code to chase the
+right-click-exit bug, all marked `DIAGNOSTIC (right-click-exit bug)`:
+
+- `src-tauri/src/lib.rs`: a `std::panic::set_hook` writing `PANIC:` lines to
+  `app.log`; `window-event: {event:?}` tracing on every `RunEvent::WindowEvent`;
+  extra tracing on `Destroyed` (webview count), `app.exit(0)`, `ExitRequested`,
+  `Exit`; and a `no_maximize::set_trace_dir(...)` call.
+- `src-tauri/src/window/no_maximize.rs`: a `TRACE_DIR: OnceLock<PathBuf>` +
+  `set_trace_dir()`, and a message tracer logging `WM_CLOSE | WM_DESTROY |
+  WM_CONTEXTMENU | WM_SYSCOMMAND | WM_RBUTTONDOWN | WM_RBUTTONUP` (with wparam/
+  lparam) to `app.log` before the subclass chain.
+
+The user reported the bug itself as fixed in that session; only the diagnostics
+remained in the working tree. Removed with
+`git checkout -- src-tauri/src/lib.rs src-tauri/src/window/no_maximize.rs` — the
+only uncommitted changes were the diagnostics, so this restored both files to HEAD
+exactly. `git status` now clean on `main` at 6e45316; no `DIAGNOSTIC`/`msgtrace`/
+`TRACE_DIR`/`panic::set_hook` markers remain anywhere in `src-tauri/src`. The
+running app instance (started before the cleanup) keeps the old build until the
+next rebuild/restart.
+
+---
+
 ## 2026-12-18 — Positional native file drop: drop zones + splits via FlexLayout's drag engine
 
 **Trigger** (user, after the real-path drop landed): "I dont think you can test

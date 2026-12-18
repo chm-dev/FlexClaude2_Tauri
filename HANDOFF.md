@@ -7,12 +7,11 @@ or the proof. The plan, design and decision log live in `PORTING_PLAN.md`.
 
 ## Current state
 
-**Branch `dnd_rewrite`** (off `main`), **uncommitted**: the **native Tauri
-drag-and-drop rewrite** — the latest work, now **complete and live-verified**.
+**Branch `main`**, working tree **clean** (up to date with `origin/main`). The
+**native Tauri drag-and-drop rewrite** is **committed** (6e45316) and merged.
 Files dropped from Explorer open **file-backed** (real path → "Open File
 location") **and land where you release them** (drop zones + splits, parity with
-FlexLayout's internal tab drag). Mechanics + evidence in PROGRESS.md (top two
-entries):
+FlexLayout's internal tab drag). Mechanics + evidence in PROGRESS.md:
 
 - **Why**: WebView2 gives no path for HTML5 file drops (`text/uri-list` empty,
   no `File.path`), so dropped tabs had no `filePath` → no "Open File location",
@@ -48,13 +47,11 @@ F13–F23 are **done** (details in PROGRESS.md). Only **F17 — status bar** rem
 
 ## Next steps
 
-1. **Commit** the `dnd_rewrite` changes — committing is left to the user. The
-   branch is complete and live-verified.
-2. **Clean up test tabs** in `%APPDATA%\com.example.flexclaude-terminal\config.json`
+1. **Clean up test tabs** in `%APPDATA%\com.example.flexclaude-terminal\config.json`
    (grew during drag testing) — optional; the user may prefer to close them in-app.
-3. **Future run (user-deferred, do not start unprompted)**: flexlayout-react
+2. **Future run (user-deferred, do not start unprompted)**: flexlayout-react
    0.7.15 → 0.11.2 upgrade and @xterm/xterm 5.5 → 6.0 (reasons in PROGRESS.md).
-4. Pre-release gates parked by user decision: M5 packaging/updater, M4 perf
+3. Pre-release gates parked by user decision: M5 packaging/updater, M4 perf
    battery, M3 B1/B2/B6.
 
 ## Known rough edges, expected and not bugs
