@@ -7,6 +7,235 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-18 — File-drop editor: dirty ●, close-confirm and Save now work for dropped files
+
+**Trigger** (user test of the sidestep above): "Drag and drop works very well.
+But save / modified close confirm / modified icon in the tab title is not
+working for dropped files."
+
+### Root cause: every file-behavior is gated on `filePath`, and a dropped tab has none
+
+A dropped file opens as an **in-memory** tab (no `config.filePath` — WebView2
+gives no path, see the entry below). Three behaviors all key off `filePath` or
+the dirty flag, so none of them fired:
+
+1. **Dirty ● never showed.** `EditorComponent.handleEditorChange` only called
+   `reportDirty(...)` `if (filePath)`. In-memory tabs were deliberately excluded
+   ("auto-saved to the layout, a dirty flag is meaningless there").
+2. **Close-confirm never fired.** `App.jsx handleLayoutAction` / `closeActiveTab`
+   prompt only when `isDirtyTab(node) || isExternallyModifiedTab(node)`; with no
+   dirty flag ever set, a modified dropped tab closed silently.
+3. **The dirty baseline was never seeded even if tracking were enabled.**
+   `baselineContentRef` is initialised from `initialContent` **at mount** — but a
+   dropped tab is created from a placeholder and bound to its content *after*
+   mount (`handleFileDrop` → `setEditorStates`), so `initialContent` was
+   `undefined` at mount and the baseline stayed `null`. `isBufferDirty(null, …)`
+   never flags, so the tab could not be dirty even with the gate open.
+
+The **Save** path itself was already wired (`handleSave` / Ctrl+S → `onSaveAs` →
+`saveAsInEditor` → native Save dialog → `writeTextFile` → bind `config.filePath`);
+it simply had no dirty state to react to, and with no original path the only
+correct target is a user-chosen one (Save As).
+
+### Fix (EditorComponent.jsx only — two small changes)
+
+- **Seed the baseline when `initialContent` arrives post-mount.** The
+  `initialContent` effect (which already syncs `code`/`codeRef`) now also sets
+  `baselineContentRef.current = initialContent`. A fresh top-bar editor never
+  hits this branch — its content is typed, so `initialContent` tracks `code` and
+  the `initialContent !== code` guard stays false, leaving its baseline `null`.
+- **Open the dirty gate to baseline-carrying tabs.** `handleEditorChange` now
+  reports dirty when `filePath || baselineContentRef.current !== null`. A fresh
+  top-bar editor (null baseline) still never flags; a dropped tab (baseline =
+  the dropped content) tracks unsaved changes against it. Exact buffer-vs-
+  baseline comparison is unchanged, so undoing back to the dropped content
+  clears the ●.
+
+Everything downstream already worked once the flag is set: `reportDirty` →
+`handleDirtyChange` → `dirtyRef` + tick → `iconFactory` renders the blue ●, and
+`handleLayoutAction`/`closeActiveTab` show the unsaved-changes prompt. After a
+Save As the tab binds `filePath`, the rebind effect re-baselines and clears the
+●, and later Ctrl+S writes straight to the bound file.
+
+**Accepted side effect:** a *restored* in-memory editor tab (layout carried
+`editorContent`, no `filePath`) now also carries a baseline at mount, so it too
+tracks dirty and prompts on close. That is protective, not a regression — closing
+such a tab removes it from the layout and its content is not re-saved.
+
+### Evidence
+
+- `npm run test` — **206 tests pass** (no new tests; the change is component-
+  level, and `isBufferDirty`'s null-baseline contract is already covered).
+- `npm run build:react` — builds clean (✓ 18.85 s).
+- **User-verified live** (2026-12-18): "Everything works as expected" — drop a
+  text file → tab opens; edit → blue ● appears; close → unsaved-changes prompt;
+  Save / Ctrl+S → Save dialog binds a path, ● clears, later saves write to it.
+
+---
+
+## 2026-12-18 — File-drop editor: sidestep the empty `text/uri-list` — read the file's bytes from the FileList
+
+**Trigger** (user test of the feature below): "For all files there is this
+notification ['The file path could not be determined']. So your fear about
+uri-list not being populated is correct. Can this be sidestepped?"
+
+### Finding: `text/uri-list` is empty in WebView2 for OS file drops
+
+The original implementation's one open risk (the entry below) materialised:
+WebView2/Chromium does **not** populate `text/uri-list` when a file is dragged
+from Explorer — `dataTransfer.getData('text/uri-list')` returns `''` at drop
+time, so `parseFileDropPath` returned null for every drop and the tab was
+always removed with the "path could not be determined" toast.
+
+Both ways to get a real path were dead ends:
+
+- **`File.path`** — Electron-only; a Chromium `File` from a drop carries
+  `name`/`size`/`type`/`lastModified` but no path.
+- **The native Tauri drag-drop handler** (`DragDropEvent::Drop { paths }`, real
+  paths via CF_HDROP) — wry's `DragDropController` (`wry-0.58.2
+  src/webview2/drag_drop.rs`) enumerates the WebView2 child windows and, for
+  each, `RevokeDragDrop(hwnd)` + `RegisterDragDrop(hwnd, wry_target)`. That
+  **replaces** WebView2's internal `IDropTarget` — the object that converts OLE
+  drag messages into the HTML5 DOM drag events the layout runs on. Enabling it
+  kills HTML5 DnD (the whole top-bar→layout drag UX), exactly what
+  `disable_drag_drop_handler()` in `lib.rs` / AGENTS.md guards against. Not
+  viable.
+
+### The sidestep: read the bytes from `dataTransfer.files[0]`
+
+`dataTransfer.files` **is** populated at drop time (only `getData()` is
+restricted during dragover/dragenter). A dropped `File` gives `name`, `size`
+and the full content — just no path. So the fallback opens the file **in
+memory**: no `config.filePath`, the tab is named after `File.name`, and Save /
+Ctrl+S falls into the existing Save-As flow (EditorComponent already routes a
+path-less tab's save to `onSaveAs`, which binds the buffer to a user-chosen
+path). Trade-off: no save-back-to-original and no external-change detection for
+dropped files — the path simply is not available.
+
+**Why the bytes reach the handler** (verified in `flexlayout-react` source, not
+assumed): for an external drag, `Layout.onDragEnter` calls `onExternalDrag(event)`
+and stashes `drag.onDrop`; `DragDrop.startDrag` (event type `dragenter`)
+registers the document `drop` event as `_onMouseUp`, which calls `_fDragEnd(event)`
+→ `Layout.onDragEnd(event)` → `fnNewNodeDropped(newNode, event)`. So
+`handleFileDrop` receives the **real HTML5 drop event** with
+`dataTransfer.files` intact.
+
+### Implementation
+
+- **`src/platform/fileDrop.js`**: added `decodeDroppedText(bytes)` — decodes an
+  ArrayBuffer/ArrayBufferView as UTF-8 with `TextDecoder('utf-8', {fatal:true})`
+  and returns `null` on invalid UTF-8 (the app's binary definition, matching the
+  backend's `read_to_string`). `File.text()` is **not** usable for the gate: it
+  substitutes U+FFFD for invalid bytes instead of failing, so a binary file
+  would "succeed". Header comment rewritten to record the WebView2 reality.
+- **`src/platform/editorLanguage.js`** (new, pure): `EXT_LANGUAGE_MAP` extracted
+  from EditorComponent (single source of truth) + `languageForFileName(name)`
+  (last dot-segment, lowercased; undefined when no/unknown extension). The
+  fallback has no path, so the language comes from `File.name`.
+- **`src/components/EditorComponent.jsx`**: local `EXT_LANGUAGE_MAP` replaced by
+  the shared import (behaviour identical).
+- **`src/App.jsx`**: `handleFileDrop` restructured — size gate first (from
+  `files[0].size`, applies to both sources), then best-effort `text/uri-list` →
+  file-backed tab (unchanged, for any drag source that does provide it), else
+  the byte-read fallback: `file.arrayBuffer()` → `decodeDroppedText` → seed
+  `editorStates[id].content` + `.language` (`languageForFileName(file.name)`),
+  `updateNodeAttributes(id, {name})` (no `filePath`), `requestFocus`. Binary /
+  oversized / unreadable drops still remove the tab + toast. The "path could not
+  be determined" toast is gone.
+
+### Evidence
+
+- `npm run test` — **206 tests pass** (193 existing + 5 `decodeDroppedText` +
+  8 `editorLanguage`).
+- `npm run build:react` — builds clean (✓ 19.93 s); App/EditorComponent compile
+  with the new imports.
+- Live smoke test **blocked**: the user's packaged Electron app (PID 17368) was
+  running and owns the global ``Alt+` `` hotkey, so the Tauri app would exit 1
+  (AGENTS.md). Not killed (not started by this session). The real OS file drag
+  still needs a user-assisted test (HANDOFF Next steps) — but the path source is
+  now the FileList bytes, present at drop time by spec.
+
+---
+
+## 2026-12-18 — File-drop editor: dragging a text file from Explorer opens it in an editor tab
+
+**Goal** (user request, new feature — not in the Electron original): "Dragging a
+text based file onto the layout allows to create an editor component same way as
+if it was dragged from the top bar, but it opens the dragged file. If the file is
+not text based (ie binary) or it's size is bigger then 10mb it fails to create
+editor instance with the notification with info about it."
+
+### Design
+
+- **Mechanism**: FlexLayout's external-drag path — the same one the top-bar
+  buttons use. `onExternalDrag` returns `{json, onDrop}` at dragenter;
+  FlexLayout creates the tab synchronously at drop (`Actions.addNode`) and then
+  calls `onDrop(node, event)` with the HTML5 drop event. This lands the editor
+  at the **drop position** (a split/tabset under the cursor), which is what
+  "same way as if it was dragged from the top bar" asks for. The Tauri native
+  drag-drop handler (`DragDropEvent::Drop { paths }`, real paths) is **not** an
+  option: it is mutually exclusive with HTML5 DnD on Windows, and the layout UX
+  depends on HTML5 DnD (`disable_drag_drop_handler()` in `lib.rs`, plan R3).
+- **Path source**: `dataTransfer.getData('text/uri-list')` at **drop** time.
+  WebView2/Chromium exposes `dataTransfer.files` (name/size, no `path` —
+  `File.path` was Electron-only) and restricts `getData()` during
+  dragover/dragenter. `text/uri-list` carries `file:///C:/...` URIs. **Unverified
+  assumption**: that WebView2 populates it for OS file drops — tauri-pilot can't
+  simulate OS drags, so this needs a user-assisted real drag (HANDOFF Next
+  steps). Graceful failure: no path → the tab is removed and a toast explains.
+- **Gates**: size first (`dataTransfer.files[0].size > 10 MiB` → reject before
+  reading, so an oversized file is never loaded into memory), then the read.
+  Binary detection reuses the backend's `read_text_file` — `read_to_string`
+  fails on invalid UTF-8, the app's definition of "not a text file" (same check
+  F9 relies on). The backend's 20 MiB cap stays as a backstop; the drag path
+  enforces the stricter 10 MiB up front.
+- **Create-then-validate**: FlexLayout creates the tab synchronously from a
+  placeholder JSON, so validation is necessarily after creation. On any failure
+  the tab is removed (`Actions.deleteTab`) and a toast explains; on success it
+  is bound to the file. The size gate is synchronous, so an oversized drop is
+  removed in the same batch (no visible tab).
+- **No content seeding at dragenter**: the placeholder tab briefly shows the
+  editor's welcome content until the read resolves (~1–200 ms; imperceptible
+  for small files). Seeding `editorStates` at dragenter was rejected — it would
+  skip EditorComponent's mount-load effect (which sets the language from the
+  extension) and leak state on cancelled drags.
+
+### Implementation
+
+- **`src/platform/fileDrop.js`** (new, pure, 15 unit tests): `MAX_DROP_FILE_SIZE`
+  (10 MiB), `parseFileDropPath` (uri-list → first file path; drive-letter + UNC
+  forms, percent-decode, comment/non-file line skip, manual-strip fallback),
+  `isOversizedDrop`, `classifyReadError` (invalid UTF-8 → "not a valid text
+  file (binary content)"), `fileBaseName`.
+- **`src/App.jsx`**: `onExternalDrag` gains a `Files` branch (after the shell +
+  FlexLayout-tab branches) returning the placeholder editor tab
+  (`id: editor-${Date.now()}`, mirroring the shell drag's `terminal-${Date.now()}`)
+  and `onDrop: handleFileDrop`. `handleFileDrop` parses the path, gates on size,
+  reads via `read_text_file`, and on success seeds `editorStates[id].content`
+  (the `editorStatesRef` mirror pattern from `openFileInEditor`), binds
+  `config.filePath` + name + `helpText` + `enableRename:false` via
+  `Actions.updateNodeAttributes`, and `requestFocus(id)`. A `showToast(name,
+  detail)` helper pushes into the existing `exitToasts` stack.
+- **`src/components/ToastStack.jsx`**: `ExitToast` now uses `toast.detail` when
+  present (file-drop rejections), else derives the detail from `exitCode`
+  (unchanged exit behavior). CSS reused as-is.
+- **`src/components/EditorComponent.jsx`**: one-line fix — the `initialContent`
+  effect also sets `codeRef.current = initialContent`. The file-drop open binds
+  content + `filePath` in the same commit, and the Save-As rebind effect
+  baselines the dirty state from `codeRef`; without the sync it would baseline
+  the stale welcome content (wrong dirty state after undo). Verified safe for
+  the F9 / restore / Save-As flows (the effect only acts when the values differ).
+
+### Evidence
+
+- `npx vitest run` — **193 tests pass** (178 existing + 15 new `fileDrop`).
+- `npm run build:react` — builds clean (✓ 19.99 s); App/Editor/ToastStack
+  compile.
+- Not live-verified: the real OS file drag (tauri-pilot limitation). The
+  `text/uri-list` assumption is the one open risk — see HANDOFF Next steps.
+
+---
+
 ## 2026-12-18 — Top-bar focus restore: closing the bar returns focus to the component in use
 
 **Goal** (user report): "After topbar is opened and closed — focus does not

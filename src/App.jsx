@@ -22,6 +22,19 @@ import { resolveTabFocusTarget } from './platform/tabFocus';
 // Dirty-buffer (unsaved-changes) tracking: buffer-vs-baseline comparison +
 // close-prompt decision (pure, unit-tested) — see the module note.
 import { resolveEditorClosePrompt } from './platform/dirtyBuffer';
+// File-drop (drag a text file from Explorer onto the layout opens it in an
+// editor): uri-list parsing (best-effort) + the byte-read fallback's size /
+// binary gates (pure, unit-tested) — see the module note.
+import {
+  parseFileDropPath,
+  isOversizedDrop,
+  classifyReadError,
+  fileBaseName,
+  decodeDroppedText,
+} from './platform/fileDrop';
+// File-drop fallback: language id from the dropped file's name (WebView2 gives
+// no path), so the in-memory tab is highlighted like a file-backed one.
+import { languageForFileName } from './platform/editorLanguage';
 // F22: editor context-menu global actions (Open / Minimap) — the registry the
 // context-menu commands read from; per-tab callbacks are registered by
 // EditorComponent. See src/platform/editorContextMenu.js.
@@ -1080,6 +1093,17 @@ const App = () => {
     setExitToasts((prev) => prev.filter((t) => t.id !== toastId));
   }, []);
 
+  // Show a notification toast. `detail` is an explicit message — used for
+  // non-exit notifications such as file-drop rejections. Exit toasts omit it
+  // and ToastStack derives the detail from `exitCode` instead.
+  const showToast = (name, detail) => {
+    exitToastSeq.current += 1;
+    setExitToasts((prev) => [
+      ...prev.slice(-(MAX_TOASTS - 1)),
+      { id: exitToastSeq.current, name, detail },
+    ]);
+  };
+
   // F5: unexpected process exit. The `terminal-exit` event fires only for
   // this case — explicit closes (context menu, shortcut) set the backend
   // `closing` flag, which suppresses the event (session.rs `emit_exit`) — so
@@ -1092,6 +1116,127 @@ const App = () => {
     const toast = { id: exitToastSeq.current, name, exitCode };
     setExitToasts((prev) => [...prev.slice(-(MAX_TOASTS - 1)), toast]);
   };
+
+  // File-drop: an OS file dropped onto the layout opens in an editor tab.
+  //
+  // Path source: WebView2 does NOT populate `text/uri-list` for OS file drops
+  // (confirmed live — every drop arrived empty), and a dropped `File` has no
+  // `path` (`File.path` was Electron-only). The native Tauri drag-drop handler
+  // would supply real paths, but it replaces WebView2's internal IDropTarget
+  // and kills the HTML5 drag-and-drop the layout runs on (AGENTS.md;
+  // `disable_drag_drop_handler` in lib.rs) — so it stays off. `text/uri-list`
+  // is therefore only a best-effort first source; when it is empty (the normal
+  // case) the file's bytes are read straight from `dataTransfer.files[0]` and
+  // the tab opens in memory (no `config.filePath` — Save falls into the Save As
+  // flow, which binds the buffer to a path the user picks).
+  //
+  // onExternalDrag creates the tab from a placeholder JSON; this binds it to
+  // the content — or removes it and toasts why — once the read resolves.
+  // Mirrors openFileInEditor (F9): content stays in editorStates (out of the
+  // layout JSON). Binary / oversized files never keep a tab.
+  const handleFileDrop = async (node, event) => {
+    // `node` is undefined when the drag was cancelled — nothing was created.
+    if (!node?.getId?.()) return;
+    const id = node.getId();
+    const dataTransfer = event?.dataTransfer;
+    const file = dataTransfer?.files?.[0];
+
+    // Size gate before any read, so an oversized file is never loaded into
+    // memory. `files[0].size` is the dragged file's size; when the FileList is
+    // unavailable the backend's 20 MiB guard is the backstop (uri-list path).
+    if (file && isOversizedDrop(file.size)) {
+      model?.doAction?.(Actions.deleteTab(id));
+      showToast(file.name || 'Dropped file', 'The file is larger than 10 MB and cannot be opened in the editor.');
+      return;
+    }
+
+    // Best-effort: a real path from `text/uri-list` → file-backed tab (save
+    // back to the original file, external-change detection). Usually empty in
+    // WebView2, so this falls through to the byte-read fallback below.
+    const path = parseFileDropPath(dataTransfer?.getData?.('text/uri-list') ?? '');
+    if (path) {
+      const name = fileBaseName(path);
+      // Read + text check. `read_text_file` fails on invalid UTF-8 (binary) —
+      // the app's definition of "not a text file", same as the F9 path.
+      const res = await window.electronAPI.readTextFile(path);
+      // The tab may have been closed while the read was in flight.
+      if (!model?.getNodeById?.(id)) return;
+      if (!res?.success) {
+        model?.doAction?.(Actions.deleteTab(id));
+        showToast(name, classifyReadError(res?.error));
+        return;
+      }
+      const nextStates = {
+        ...editorStatesRef.current,
+        [id]: {
+          ...(editorStatesRef.current[id] || {}),
+          content: res.content ?? '',
+        },
+      };
+      setEditorStates(nextStates);
+      editorStatesRef.current = nextStates;
+      model?.doAction?.(Actions.updateNodeAttributes(id, {
+        name,
+        // Full path as the tab tooltip; persisted with the layout (F9).
+        helpText: path,
+        // The tab name is the file name — rename disabled for file-backed tabs.
+        enableRename: false,
+        config: { filePath: path },
+      }));
+      // F21: focus the editor once Monaco is ready.
+      requestFocus(id);
+      return;
+    }
+
+    // Fallback: no path — read the dropped file's bytes and open an in-memory
+    // tab. `File.text()` cannot be used for the binary gate (it substitutes
+    // U+FFFD for invalid bytes instead of failing), so the bytes are read as an
+    // ArrayBuffer and decoded with `fatal: true` — the same invalid-UTF-8 =
+    // binary check the backend uses.
+    if (!file) {
+      model?.doAction?.(Actions.deleteTab(id));
+      showToast('Dropped file', 'The dropped file could not be read.');
+      return;
+    }
+    const name = file.name || 'Dropped file';
+    let bytes;
+    try {
+      bytes = await file.arrayBuffer();
+    } catch {
+      model?.doAction?.(Actions.deleteTab(id));
+      showToast(name, 'The file could not be read.');
+      return;
+    }
+    // The tab may have been closed while the read was in flight.
+    if (!model?.getNodeById?.(id)) return;
+    const content = decodeDroppedText(bytes);
+    if (content === null) {
+      model?.doAction?.(Actions.deleteTab(id));
+      showToast(name, 'The file is not a valid text file (binary content).');
+      return;
+    }
+
+    const nextStates = {
+      ...editorStatesRef.current,
+      [id]: {
+        ...(editorStatesRef.current[id] || {}),
+        content,
+        // Highlight from the dropped file's name (no path is available).
+        // Unknown extension → plaintext (the editor's own default is
+        // javascript, which would flag non-JS content with syntax squiggles).
+        language: languageForFileName(name) || 'plaintext',
+      },
+    };
+    setEditorStates(nextStates);
+    editorStatesRef.current = nextStates;
+    // No `config.filePath`: the tab is not bound to the file (WebView2 does not
+    // expose the dropped file's path). Save / Ctrl+S falls into the Save As
+    // flow, which binds the buffer to a path the user picks.
+    model?.doAction?.(Actions.updateNodeAttributes(id, { name }));
+    // F21: focus the editor once Monaco is ready.
+    requestFocus(id);
+  };
+
   const onExternalDrag = e => {
     // Check if this is a shell button drag
     if (e.dataTransfer.types.includes('application/shellid')) {
@@ -1171,6 +1316,24 @@ const App = () => {
           // undefined when the drag was cancelled.
           if (node?.getId?.()) requestFocus(node.getId());
         }
+      };
+    }
+
+    // OS file drop from Explorer: create an editor tab that opens the dropped
+    // file. WebView2 gives no path (empty `text/uri-list`, no `File.path`), so
+    // the tab is created from a placeholder JSON and bound — or removed, with a
+    // toast — in `handleFileDrop`, which reads the file's bytes from the
+    // FileList. Binary / oversized files never keep a tab.
+    if (e.dataTransfer.types.includes('Files')) {
+      e.dataTransfer.dropEffect = 'copy';
+      return {
+        json: {
+          type: 'tab',
+          name: 'Editor',
+          component: 'editor',
+          id: `editor-${Date.now()}`,
+        },
+        onDrop: (node, event) => handleFileDrop(node, event),
       };
     }
 

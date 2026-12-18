@@ -21,6 +21,8 @@ import { useSettings } from '../hooks/useSettings.jsx';
 import { isExternallyModified, MTIME_POLL_INTERVAL_MS } from '../platform/fileChangeDetection.js';
 // Dirty-buffer (unsaved-changes) tracking — pure buffer-vs-baseline comparison.
 import { isBufferDirty } from '../platform/dirtyBuffer.js';
+// F9: file extension → Monaco language id (shared with the file-drop fallback).
+import { EXT_LANGUAGE_MAP } from '../platform/editorLanguage.js';
 
 // Provide a no-op blob worker so Monaco can "create" workers without erroring.
 // In Electron + Vite dev mode, the real worker bundles are served as HTML (404),
@@ -35,22 +37,10 @@ self.MonacoEnvironment = {
 // with fortune-sheet's numeral.js (which detects window.define.amd and then clashes).
 loader.config({ monaco });
 
-// F9: file extension → Monaco language id for file-backed tabs. Unknown
-// extensions open as plaintext; the dropdown below can override for the
-// session (file-backed tabs persist nothing but the path — the extension
-// decides the language on every load).
-const EXT_LANGUAGE_MAP = {
-  rs: 'rust',
-  js: 'javascript', mjs: 'javascript', cjs: 'javascript', jsx: 'javascript',
-  ts: 'typescript', tsx: 'typescript',
-  json: 'json', md: 'markdown', markdown: 'markdown',
-  py: 'python', toml: 'ini', ini: 'ini', cfg: 'ini',
-  yaml: 'yaml', yml: 'yaml',
-  html: 'html', htm: 'html', css: 'css', scss: 'scss',
-  xml: 'xml', sql: 'sql', php: 'php', go: 'go', java: 'java',
-  c: 'c', h: 'c', cpp: 'cpp', cxx: 'cpp', cc: 'cpp', hpp: 'cpp',
-  cs: 'csharp', sh: 'shell', bash: 'shell', ps1: 'shell',
-};
+// F9: file extension → Monaco language id lives in platform/editorLanguage.js
+// (shared with the file-drop fallback). Unknown extensions open as plaintext;
+// the dropdown below can override for the session (file-backed tabs persist
+// nothing but the path — the extension decides the language on every load).
 
 const WELCOME_CONTENT = '// Welcome to FlexClaude Terminal Editor\n// Start typing your code here...\n\nfunction hello() {\n  console.log("Hello, World!");\n}\n\nhello();';
 
@@ -156,6 +146,19 @@ const EditorComponent = ({
   useEffect(() => {
     if (initialContent !== undefined && initialContent !== code) {
       setCode(initialContent);
+      // Keep `codeRef` in sync immediately: the Save-As rebind effect below
+      // baselines the dirty state from `codeRef` when `filePath` changes in
+      // the same commit (the file-drop open binds content + filePath
+      // together), and a stale ref there would baseline the wrong content.
+      codeRef.current = initialContent;
+      // File-drop open: the tab is created from a placeholder and bound to the
+      // dropped file's content *after* mount, so `initialContent` arrives here
+      // (undefined → content) rather than at mount. Seed the dirty baseline so
+      // the tab tracks unsaved changes against the dropped content. A fresh
+      // top-bar editor never hits this branch — its content is typed, so
+      // `initialContent` tracks `code` and the guard above stays false (its
+      // baseline stays null → `isBufferDirty` never flags → never dirty).
+      baselineContentRef.current = initialContent;
     }
   }, [initialContent]);
 
@@ -376,10 +379,12 @@ const EditorComponent = ({
     if (onContentChange) {
       onContentChange(editorId, newCode);
     }
-    // Dirty tracking (file-backed tabs only): dirty when the live buffer
-    // differs from the load/save baseline. In-memory tabs are auto-saved to
-    // the layout (no explicit save), so a dirty flag is meaningless there.
-    if (filePath) {
+    // Dirty tracking: file-backed tabs, and file-drop tabs (in-memory, but
+    // opened from a file — they carry a baseline seeded from the dropped
+    // content, see the initialContent effect). A fresh top-bar editor has a
+    // null baseline, so `isBufferDirty` never flags and nothing is reported —
+    // its content is auto-saved to the layout, no explicit save exists.
+    if (filePath || baselineContentRef.current !== null) {
       reportDirty(isBufferDirty(baselineContentRef.current, newCode));
     }
   };

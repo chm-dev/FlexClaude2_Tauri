@@ -1,10 +1,11 @@
 import React, { useEffect } from 'react';
 
-// F5: process-exit notification. Hand-rolled, no library (roadmap F5). The
-// stack anchors bottom-right; toasts render newest-first so the newest sits
-// on top and the stack grows upward from the corner. Each toast auto-dismisses
-// after TOAST_TTL_MS; clicking one dismisses it early. App caps the stack at
-// MAX_TOASTS by dropping the oldest.
+// F5: process-exit notification, generalized to any short notification (the
+// file-drop feature reuses it for rejection toasts). Hand-rolled, no library
+// (roadmap F5). The stack anchors bottom-right; toasts render newest-first so
+// the newest sits on top and the stack grows upward from the corner. Each
+// toast auto-dismisses after TOAST_TTL_MS; clicking one dismisses it early.
+// App caps the stack at MAX_TOASTS by dropping the oldest.
 
 export const TOAST_TTL_MS = 5000;
 export const MAX_TOASTS = 5;
@@ -15,12 +16,15 @@ const ExitToast = ({ toast, onDismiss }) => {
     return () => clearTimeout(timer);
   }, [toast.id, onDismiss]);
 
-  // `exitCode` is null when the shell died without one (e.g. killed); any
-  // number — including 0 — is shown as-is.
+  // `detail` is an explicit message (file-drop rejections etc.). Exit toasts
+  // omit it and derive the detail from `exitCode` — null when the shell died
+  // without one (e.g. killed); any number — including 0 — is shown as-is.
   const detail =
-    toast.exitCode === null || toast.exitCode === undefined
-      ? 'exited without an exit code'
-      : `exited with code ${toast.exitCode}`;
+    toast.detail !== undefined
+      ? toast.detail
+      : toast.exitCode === null || toast.exitCode === undefined
+        ? 'exited without an exit code'
+        : `exited with code ${toast.exitCode}`;
 
   return (
     <div

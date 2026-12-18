@@ -7,38 +7,36 @@ or the proof. The plan, design and decision log live in `PORTING_PLAN.md`.
 
 ## Current state
 
-**Branch `main`** (HEAD `4e6e263`); the dirty-buffer feature, the earlier
-close/tab-click/launch-focus fixes and the **top-bar focus restore** are
-**uncommitted** on top (committing is left to the user). The post-M6 roadmap is
-**complete** (F1–F12, P1–P10, user-added features, dependency-upgrade pass,
-post-roadmap fixes, Batch 2 F13–F23). The latest work is the **top-bar focus
-restore** (mechanics + evidence in PROGRESS.md):
+**Branch `main`**; the **file-drop editor feature** (latest) is complete,
+user-verified and committed. The post-M6 roadmap is **complete** (F1–F12,
+P1–P10, user-added features, dependency-upgrade pass, post-roadmap fixes,
+Batch 2 F13–F23). The latest work is the **file-drop editor feature** (mechanics
++ evidence in PROGRESS.md):
 
-- **Top-bar focus restore** — closing the top bar (Ctrl+T or the palette's
-  "Toggle top bar") now returns focus to the component that was in use when the
-  toggle was invoked, instead of dropping it to the body. A document-level
-  `focusin` listener in `useFocusManager` remembers the last focused component
-  (`src/platform/topBarFocus.js`, pure + unit-tested); `restoreLastFocus`
-  re-focuses it via `focusComponent` (already-focused no-op + rAF retry). The
-  chord path (Bug B) deliberately does not restore — its own actions place
-  focus. Key subtlety: the terminal/editor registration effects re-run on their
-  ready flip (`isReady`/`isEditorReady`), and the unregister/re-register cycle
-  wiped the memory — `registerFocusable` now re-remembers a component that
-  registers while it already holds focus.
+- **File-drop editor (new, user-requested)** — dragging a text file from
+  Explorer onto the layout opens it in an editor tab at the drop position (same
+  FlexLayout external-drag mechanism as the top bar). Binary / > 10 MiB → toast,
+  no tab. **WebView2 gives no path** (`text/uri-list` is empty for OS drops —
+  confirmed live; the native drag-drop handler would kill the layout's HTML5
+  DnD), so the bytes are read from `dataTransfer.files[0]` and the tab opens **in
+  memory** — it still tracks dirty (blue ●), prompts on close, and Save/Ctrl+S
+  goes to Save-As (no original path to write back to; once bound, later saves
+  write to it). Pure modules `fileDrop.js` + `editorLanguage.js`;
+  `handleFileDrop` in App.jsx; dirty baseline seeded in EditorComponent. **Needs
+  a real file drag to verify** (tauri-pilot can't simulate OS drags); see Next
+  steps.
+- **Top-bar focus restore** — closing the bar (Ctrl+T / palette "Toggle top
+  bar") returns focus to the component in use, not the body
+  (`src/platform/topBarFocus.js`, pure + unit-tested).
 - **Editor context menu (F22)** — the fab (⋮) menu's options are also in
-  Monaco's right-click menu (Open File location / Open / Save / Save As on top,
-  Minimap before Command Palette; "Open File location" file-backed tabs only).
-  Registry `src/platform/editorContextMenu.js`, items via
-  `monaco.editor.addEditorAction`. Details in PROGRESS.md.
-- **Dirty-buffer star + close prompt** — file-backed editor tabs show a blue ●
-  when unsaved and prompt on close (combined ● + ★ prompt when also changed on
-  disk). Pure decisions in `src/platform/dirtyBuffer.js`. Details in PROGRESS.md.
-- Earlier focus fixes (close/tab-click/launch-focus, Bug A/B) and the dirty
-  buffer are all in PROGRESS.md.
+  Monaco's right-click menu (`src/platform/editorContextMenu.js`).
+- **Dirty-buffer star + close prompt** — file-backed and file-drop editor tabs
+  show a blue ● when unsaved and prompt on close (`src/platform/dirtyBuffer.js`).
+- Earlier focus fixes (close/tab-click/launch-focus, Bug A/B) — all in PROGRESS.md.
 
 | Piece | State |
 |---|---|
-| Renderer (`src/`) | M6 + all F/P features + Batch 2 + post-roadmap fixes + Bug A/B + focus fixes + dirty-buffer + editor context menu (F22) + top-bar focus restore; vitest suite (**178 tests**, `npm run test`) |
+| Renderer (`src/`) | M6 + all F/P features + Batch 2 + post-roadmap fixes + Bug A/B + focus fixes + dirty-buffer + editor context menu (F22) + top-bar focus restore + file-drop editor; vitest suite (**206 tests**, `npm run test`) |
 | `src-tauri` | M6 + F1 cwd hook, clipboard, presets, history store, log rotation, F15 reveal, F14 `get_file_mtime`, F16 pwd tracing (cmd/WSL OSC 7 hooks), F23 shortcut keys (`tab_next`/`tab_previous` + migration); 78 cargo tests |
 | Vendored PTY | unchanged: `portable-pty` 0.9.0 + P1/P2, `PATCHES.md` |
 | Deps | tauri 2.13.1, monaco 0.58.0; skips documented in PROGRESS.md |
@@ -50,13 +48,12 @@ F13–F23 are **done** (details in PROGRESS.md). Only **F17 — status bar** rem
 
 ## Next steps
 
-1. **Live-verify the editor context menu (F22) + dirty buffer** (prior session,
-   unit tests + build green): right-click an editor tab — Open File location /
-   Open / Save / Save As on top, Minimap before Command Palette, "Open File
-   location" file-backed only; open+edit a file → blue ●, close → unsaved prompt
-   (● + ★ + combined prompt when also changed on disk). Blocked while a
-   Tauri/Electron instance holds the global `` Alt+` `` hotkey (app exits 1 if
-   quake registration fails) — quit it first.
+1. **Live-verify the editor context menu (F22)** (prior session; unit tests +
+   build green): right-click an editor tab — Open File location / Open / Save /
+   Save As on top, Minimap before Command Palette, "Open File location"
+   file-backed only. (The dirty-buffer ● + close prompt are already verified via
+   the file-drop test.) Quit the Electron app first if it holds the `` Alt+` ``
+   hotkey.
 2. **Future run (user-deferred, do not start unprompted)**: flexlayout-react
    0.7.15 → 0.11.2 upgrade (needs `flex_theme.scss` rewrite for the
    `--fl-*` theme vars + new component API) and @xterm/xterm 5.5 → 6.0
