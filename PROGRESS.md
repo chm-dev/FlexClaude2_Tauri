@@ -7,6 +7,50 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-19 — Optimization audit recorded (proposal only, nothing implemented)
+
+**Trigger** (user): "Analyze codebase and propose optimizations if you find
+any places to apply them. Don't look for it at any cost. It is ok if
+codebase is sound." A follow-up asked to put the proposal into a
+separate MD and mark it as the next thing to do in HANDOFF.
+
+### Outcome
+
+Static analysis only (no builds, no live tests; subagents were stopped
+at the user's request — no VRAM for them). Verdict: the codebase is
+mostly sound; the hot paths already carry documented optimizations
+(base64 `Channel<String>`, immediate coalescer flush, `OnceLock` shell
+cache, debounced config writer). Six ranked candidates were recorded
+in `OPTIMIZATIONS.md`:
+
+1. `electronAPICompat.js` dispatch is O(N terminals) per chunk — key
+   listeners by terminal id.
+2. `App.jsx:1693-1710` — every in-memory-editor keystroke calls
+   `setEditorStates`, re-rendering the whole App; ref-only update is
+   safe (state is read only at mount; `EditorComponent.jsx:147` guard).
+   Needs a live pilot check.
+3. `pty/session.rs:122-176` — OSC 7 scanner byte-loops every chunk;
+   add a `chunk.contains(&0x1b)` fast path.
+4. `App.jsx:1734-1738` — spreadsheet dedupe stringifies the workbook
+   twice; cache the last JSON string.
+5. `pty/session.rs:558-559` — coalescer should take ownership of the
+   first chunk instead of `extend_from_slice`.
+6. `shells.rs` — `where` subprocess per custom shell per call
+   (speculative, cold path).
+
+Explicitly rejected: input batching (unmeasured, adds latency),
+`[profile.release]` LTO/strip (M5 packaging parked), gating the
+`devtools` feature (unverified in tauri 2.13).
+
+### Evidence
+
+File:line citations for every candidate are in `OPTIMIZATIONS.md`.
+Baselines referenced: vitest 220 pass, cargo 78 tests (HANDOFF state;
+not re-run in this audit). No code was changed; `HANDOFF.md` now lists
+the proposal as next step 1.
+
+---
+
 ## 2026-12-18 — Quit added to the command palette
 
 **Trigger** (user): "Add Quit to the command palette."

@@ -1,6 +1,6 @@
 # Handoff
 
-Last updated: 2026-12-18. This file is small on purpose — only what the next
+Last updated: 2026-12-19. This file is small on purpose — only what the next
 session needs. All history, evidence and implementation detail lives in
 `PROGRESS.md` (chronological, newest first); consult it when you need the why
 or the proof. The plan, design and decision log live in `PORTING_PLAN.md`.
@@ -63,13 +63,18 @@ F13–F23 are **done** (details in PROGRESS.md). Only **F17 — status bar** rem
 
 ## Next steps
 
-1. **Clean up test tabs** in `%APPDATA%\com.example.flexclaude-terminal\config.json`
+1. **Implement the optimization proposal in `OPTIMIZATIONS.md`**
+   (recorded 2026-12-19, nothing implemented yet). Do #1, #3, #4, #5
+   together (headless-testable, no live behaviour change), then #2
+   separately with a live pilot check; #6 only if custom shells become
+   a real annoyance. Suggested order and evidence are in that file.
+2. **Clean up test tabs** in `%APPDATA%\com.example.flexclaude-terminal\config.json`
    (grew during drag testing) — optional; the user may prefer to close them
    in-app. (The "cmd 2" terminal tab was closed during the close-focus live
    check; a "drv.txt" editor test tab remains.)
-2. **Future run (user-deferred, do not start unprompted)**: flexlayout-react
+3. **Future run (user-deferred, do not start unprompted)**: flexlayout-react
    0.7.15 → 0.11.2 upgrade and @xterm/xterm 5.5 → 6.0 (reasons in PROGRESS.md).
-3. Pre-release gates parked by user decision: M5 packaging/updater, M4 perf
+4. Pre-release gates parked by user decision: M5 packaging/updater, M4 perf
    battery, M3 B1/B2/B6.
 
 ## Known rough edges, expected and not bugs
