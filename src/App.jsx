@@ -130,6 +130,10 @@ const App = () => {
   // mirrored into FlexLayout's drag engine (see the tauri://drag-* effect).
   const fileDragRef = useRef({ active: false });
   const spreadsheetStatesRef = useRef({});
+  // Last-persisted JSON per spreadsheet id, so `handleSpreadsheetDataChange`
+  // compares only the new serialization instead of stringifying the
+  // previous data on every debounced onOp too.
+  const spreadsheetJsonRef = useRef({});
   // Unified tab naming: shell id → profile name map (built-ins + custom F11
   // profiles) so `nextTerminalTabName` can name custom-shell tabs after the
   // profile ("Git Bash" → `git bash`). Filled on mount, refreshed on the
@@ -364,6 +368,9 @@ const App = () => {
     editorStatesRef.current = newEditorStates;
     setSpreadsheetStates(newSpreadsheetStates);
     spreadsheetStatesRef.current = newSpreadsheetStates;
+    spreadsheetJsonRef.current = Object.fromEntries(
+      Object.entries(newSpreadsheetStates).map(([id, state]) => [id, JSON.stringify(state.data)])
+    );
     // F14: a layout swap replaces every tab — drop all external-change flags
     // (the new model's file-backed tabs re-record their baselines on mount).
     externalChangeRef.current = {};
@@ -1695,32 +1702,35 @@ const App = () => {
     // no debounced layout save per keystroke (R10). The editor's own state
     // already holds the text; Ctrl+S writes it to disk.
     if (model?.getNodeById(editorId)?.getConfig?.()?.filePath) return;
-    setEditorStates(prevStates => {
-      const newEditorStates = {
-        ...prevStates,
-        [editorId]: {
-          ...(prevStates[editorId] || { language: 'javascript' }), // Default language if new
-          content
-        }
-      };
-      editorStatesRef.current = newEditorStates; // Freshest snapshot for the debounced save
-      return newEditorStates;
-    });
+    // Keystrokes update the ref only: `editorStates` state is read solely
+    // for `initialContent`/`initialLanguage` at mount, and the editor's
+    // sync effect guards on `!== code`, so a re-render must not re-feed
+    // stale content. `buildLayoutJson` reads the ref at save flush time,
+    // so the debounced save still captures the latest text. (The open-file
+    // seeds above keep `setEditorStates` — they must mount with content.)
+    editorStatesRef.current = {
+      ...editorStatesRef.current,
+      [editorId]: {
+        ...(editorStatesRef.current[editorId] || { language: 'javascript' }), // Default language if new
+        content
+      }
+    };
     scheduleSave();
   };
 
   const handleEditorLanguageChange = (editorId, language) => {
-    setEditorStates(prevStates => {
-      const newEditorStates = {
-        ...prevStates,
-        [editorId]: {
-          ...(prevStates[editorId] || { content: '' }), // Default content if new
-          language
-        }
-      };
-      editorStatesRef.current = newEditorStates;
-      return newEditorStates;
-    });
+    // Base on the ref, not React state: the keystroke path no longer
+    // updates `editorStates`, so building from state here would clobber
+    // the ref's freshest content with the stale snapshot.
+    const newEditorStates = {
+      ...editorStatesRef.current,
+      [editorId]: {
+        ...(editorStatesRef.current[editorId] || { content: '' }), // Default content if new
+        language
+      }
+    };
+    setEditorStates(newEditorStates);
+    editorStatesRef.current = newEditorStates;
     scheduleSave();
   };
 
@@ -1731,7 +1741,11 @@ const App = () => {
       return;
     }
 
-    const previousJson = previousData ? JSON.stringify(previousData) : '';
+    // Compare against the cached last-persisted JSON only. Fall back to
+    // stringifying the previous data once if the cache has no entry yet
+    // (e.g. a spreadsheet seeded without going through the load path).
+    const cachedJson = spreadsheetJsonRef.current[spreadsheetId];
+    const previousJson = cachedJson ?? (previousData ? JSON.stringify(previousData) : '');
     const nextJson = JSON.stringify(normalizedData);
     if (previousJson === nextJson) {
       return;
@@ -1742,6 +1756,10 @@ const App = () => {
       [spreadsheetId]: {
         data: normalizedData
       }
+    };
+    spreadsheetJsonRef.current = {
+      ...spreadsheetJsonRef.current,
+      [spreadsheetId]: nextJson
     };
 
     scheduleSave();

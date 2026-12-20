@@ -51,6 +51,94 @@ the proposal as next step 1.
 
 ---
 
+## 2026-12-19 — Optimizations #1–#5 implemented (proposal in `OPTIMIZATIONS.md`)
+
+**Trigger** (user): "Let's do optimizations according to the docs" — i.e.
+HANDOFF next step 1. #1, #3, #4, #5 together (headless-testable), then #2
+with a live pilot check; #6 only if custom shells become a real annoyance.
+
+### #1 — Per-id `terminal-data` dispatch
+
+`src/platform/electronAPICompat.js`: `terminal-data` listeners now live in
+`Map<terminalId, Set<cb>>`; the data Channel's `onmessage` notifies only the
+owning terminal's bucket. `onTerminalData(terminalId, cb)` takes the id;
+`removeListener('terminal-data', listener, terminalId)` deletes from that
+bucket and prunes it when empty (omitting the id scans all buckets —
+cold unmount path only). `removeAllListeners('terminal-data')` clears the
+map. `terminal-exit` keeps the broadcast `Set` (exits are rare; its
+handler's id check is the routing). `TerminalComponent.jsx` passes
+`terminalId` on register/cleanup. New `electronAPICompat.test.js` (7
+tests, mocking `@tauri-apps/api/core`'s `Channel`/`invoke` and driving
+`onmessage` directly): only the owner is notified, removal is per-id,
+unkeyed removal scans, `removeAllListeners` clears, unknown id is a
+no-op, exit still broadcasts.
+
+### #3 — OSC 7 fast path
+
+`pty/session.rs` `Osc7Scanner::scan()`: `if matches!(state, Idle) &&
+!chunk.contains(&0x1b) { return Vec::new() }` — memchr skip for the ~99%
+of chunks with no escape. The idle guard is load-bearing: mid-sequence
+states (`Esc`/`Payload`/…) must still scan `ESC`-free chunks (payload
+collection, split sequences). `found` is now `Option<Vec<String>>`,
+allocated only on a hit. New test pins both halves: plain text skipped,
+and an `ESC`-free second chunk continuing a split payload still parses.
+
+### #5 — Coalescer takes the first chunk
+
+Coalescer loop: `if batch.is_empty() { batch = chunk; } else {
+batch.extend_from_slice(&chunk) }` — one less memcpy per batch (batch is
+always empty at loop entry after `flush`'s `clear()`).
+
+### #4 — Spreadsheet JSON cache
+
+`App.jsx`: new `spreadsheetJsonRef` (id → last-persisted JSON). The
+load path seeds it from `newSpreadsheetStates`; `handleSpreadsheetDataChange`
+compares only `JSON.stringify(normalizedData)` against the cached string
+and updates the cache on persist (one stringify per debounced `onOp`
+instead of two). Fallback: if the cache has no entry, stringify the
+previous data once.
+
+### #2 — Editor keystrokes update the ref only
+
+`handleEditorContentChange` now writes `editorStatesRef` directly and
+skips `setEditorStates` (state is read only for `initialContent` /
+`initialLanguage` at mount; the editor's sync effect guards on
+`!== code`; `buildLayoutJson` reads the ref at flush time). Open-file
+seeds (load, open dialog, file drag) keep `setEditorStates`. Found in
+review: `handleEditorLanguageChange` built from React state — after #2
+that would clobber the ref's freshest content with the stale snapshot,
+so it now bases on `editorStatesRef.current` too (still calls
+`setEditorStates` so the language prop reaches the editor).
+
+### #6 — Skipped
+
+Speculative cold-path work (`where` per custom shell); no annoyance
+reported, 0–2 custom profiles. Left as-is per the proposal's own gate.
+
+### Evidence
+
+- `npm run test`: **227 pass** (16 files; 220 baseline + 7 new).
+- `cargo test` (`src-tauri`): **79 pass, 3 ignored** (78 baseline + 1 new).
+- `npm run build:react`: clean.
+- Live (tauri-pilot, dev build): created a fresh in-memory "Editor 2"
+  (Ctrl+T + `e` chord), typed `zq9-mk2` via OS-level `press`, toggled the
+  top bar twice (unrelated re-renders) — marker intact in the visible
+  editor; `%APPDATA%\com.example.flexclaude-terminal\config.json`
+  contains `"editorContent": "zq9-mk2// Welcome to…"` (debounced save
+  captured the latest ref content). #1 live sanity: activated the `cmd`
+  and `powershell` tabs in turn and `ipc write_terminal`'d distinct
+  `echo … > opt1-t*.txt` markers — both files got their own terminal's
+  marker. (Terminal *content* is not DOM-visible, so the read-side
+  routing proof is the unit test; the live check proves the terminals
+  spawn/accept input as before.)
+- Test residue (user's app state, noted not cleaned): an "Editor 2"
+  tab was created and the pre-existing file-backed "Editor" tab's buffer
+  picked up stray keystrokes (`opt2m…` prepended — never saved to disk);
+  the `cmd`/`powershell` tabs were activated. Dev app stopped after the
+  checks.
+
+---
+
 ## 2026-12-18 — Quit added to the command palette
 
 **Trigger** (user): "Add Quit to the command palette."

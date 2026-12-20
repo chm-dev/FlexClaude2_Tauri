@@ -2,7 +2,13 @@
 // renderer keeps calling the Electron API names unchanged (porting plan §3.2).
 import { invoke, Channel } from '@tauri-apps/api/core';
 
-const listeners = { 'terminal-data': new Set(), 'terminal-exit': new Set() };
+// `terminal-data` is keyed by terminal id: a chunk is delivered only to its
+// owning terminal's listeners, instead of fanning out to every terminal and
+// relying on each handler's `id !== terminalId` early-return (O(N) callbacks
+// per chunk). `terminal-exit` keeps the broadcast set — exits are rare and
+// the handler's id check is the routing there.
+const terminalDataListeners = new Map(); // terminalId -> Set<cb>
+const listeners = { 'terminal-exit': new Set() };
 const live = new Map(); // terminalId -> { data, exit } to keep refs alive
 
 // Terminal output arrives base64-encoded (see session.rs): Tauri's channel
@@ -31,7 +37,8 @@ window.electronAPI = {
     const data = new Channel();
     data.onmessage = (b64) => {
       const bytes = decodeBase64(b64); // base64 string -> Uint8Array
-      for (const cb of listeners['terminal-data']) cb(terminalId, bytes);
+      const cbs = terminalDataListeners.get(terminalId);
+      if (cbs) for (const cb of cbs) cb(terminalId, bytes);
     };
     const exit = new Channel();
     // F5: the event fires only for unexpected exits — explicit closes set the
@@ -101,10 +108,40 @@ window.electronAPI = {
   // re-records it after its own Save, then polls: a differing mtime means the
   // file changed on disk since the buffer was loaded (star + close alert).
   getFileMtime: (path) => invoke('get_file_mtime', { path }),
-  onTerminalData(cb) { listeners['terminal-data'].add(cb); return cb; },
+  // Keyed by terminal id (see `terminalDataListeners` above). Returns the
+  // callback so the caller can pass it back to `removeListener` on unmount.
+  onTerminalData(terminalId, cb) {
+    let cbs = terminalDataListeners.get(terminalId);
+    if (!cbs) terminalDataListeners.set(terminalId, (cbs = new Set()));
+    cbs.add(cb);
+    return cb;
+  },
   onTerminalExit(cb) { listeners['terminal-exit'].add(cb); return cb; },
-  removeListener(channel, listener) { listeners[channel]?.delete(listener); },
-  removeAllListeners(channel) { listeners[channel]?.clear(); },
+  // For `terminal-data`, pass the terminal id so only that terminal's bucket
+  // is touched (empty buckets are pruned); without an id, scan every bucket
+  // (cold path — unmount only). Other channels keep the Set semantics.
+  removeListener(channel, listener, terminalId) {
+    if (channel === 'terminal-data') {
+      if (terminalId !== undefined) {
+        const cbs = terminalDataListeners.get(terminalId);
+        if (cbs) {
+          cbs.delete(listener);
+          if (cbs.size === 0) terminalDataListeners.delete(terminalId);
+        }
+      } else {
+        for (const [id, cbs] of terminalDataListeners) {
+          cbs.delete(listener);
+          if (cbs.size === 0) terminalDataListeners.delete(id);
+        }
+      }
+      return;
+    }
+    listeners[channel]?.delete(listener);
+  },
+  removeAllListeners(channel) {
+    if (channel === 'terminal-data') { terminalDataListeners.clear(); return; }
+    listeners[channel]?.clear();
+  },
   windowControl: (action) => invoke('window_control', { action }),
 
   // Layout persistence (plan §3.1 rows 6-7). The layout is a JSON *object*:

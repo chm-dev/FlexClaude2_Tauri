@@ -788,7 +788,7 @@ const TerminalComponent = ({ terminalId, shellId, initialCwd, onResize, onProces
       };
 
       // Set up listeners and store the actual listener functions for proper cleanup
-      dataListener = window.electronAPI.onTerminalData(dataHandler);
+      dataListener = window.electronAPI.onTerminalData(terminalId, dataHandler);
       exitListener = window.electronAPI.onTerminalExit(exitHandler);
 
       // Create terminal in main process first. The third argument is the R12
@@ -932,7 +932,7 @@ const TerminalComponent = ({ terminalId, shellId, initialCwd, onResize, onProces
         
         // Remove only the specific listeners for this terminal
         if (dataListener) {
-          window.electronAPI.removeListener('terminal-data', dataListener);
+          window.electronAPI.removeListener('terminal-data', dataListener, terminalId);
         }
         if (exitListener) {
           window.electronAPI.removeListener('terminal-exit', exitListener);

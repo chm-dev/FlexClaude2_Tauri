@@ -120,7 +120,15 @@ impl Osc7Scanner {
     /// Feed one reader chunk; returns every cwd path parsed out of complete
     /// OSC 7 sequences in it (usually none, occasionally one).
     pub fn scan(&mut self, chunk: &[u8]) -> Vec<String> {
-        let mut found = Vec::new();
+        // Fast path: while idle, a chunk with no `ESC` cannot start a
+        // sequence, so skip the byte loop entirely (`contains` uses memchr).
+        // Only valid when idle — mid-sequence states (`Esc`, `Payload`, …)
+        // must still scan `ESC`-free chunks to advance / collect the payload.
+        if matches!(self.state, OscState::Idle) && !chunk.contains(&0x1b) {
+            return Vec::new();
+        }
+        // Lazy: most scanned chunks yield nothing, so don't allocate.
+        let mut found: Option<Vec<String>> = None;
         for &b in chunk {
             match self.state {
                 OscState::Idle => {
@@ -145,7 +153,7 @@ impl Osc7Scanner {
                 OscState::Payload => {
                     if b == 0x07 {
                         if let Some(p) = parse_osc7_payload(&self.payload) {
-                            found.push(p);
+                            found.get_or_insert_with(Vec::new).push(p);
                         }
                         self.state = OscState::Idle;
                     } else if b == 0x1b {
@@ -159,7 +167,7 @@ impl Osc7Scanner {
                 OscState::PayloadEsc => {
                     if b == b'\\' {
                         if let Some(p) = parse_osc7_payload(&self.payload) {
-                            found.push(p);
+                            found.get_or_insert_with(Vec::new).push(p);
                         }
                         self.state = OscState::Idle;
                     } else if b == 0x1b {
@@ -172,7 +180,7 @@ impl Osc7Scanner {
                 }
             }
         }
-        found
+        found.unwrap_or_default()
     }
 }
 
@@ -556,7 +564,13 @@ pub fn spawn(
                 loop {
                     match chunk_rx.recv() {
                         Ok(chunk) => {
-                            batch.extend_from_slice(&chunk);
+                            // Take ownership when the batch is empty instead of
+                            // copying the first chunk into a fresh buffer.
+                            if batch.is_empty() {
+                                batch = chunk;
+                            } else {
+                                batch.extend_from_slice(&chunk);
+                            }
                             // Merge whatever else the reader already queued so
                             // a burst becomes one message, not one per read.
                             while batch.len() < MAX_BATCH {
@@ -1064,6 +1078,22 @@ mod tests {
             s.scan(b"\x1b]7;file:///home/my dir\x07"),
             vec!["/home/my dir".to_owned()]
         );
+    }
+
+    /// Fast path (#3): an `ESC`-free chunk while idle is skipped, but the
+    /// same guard must not drop an `ESC`-free chunk that continues a
+    /// mid-sequence payload — the state check is what keeps split sequences
+    /// (covered above) intact.
+    #[test]
+    fn osc7_fast_path_skips_plain_text_but_not_mid_payload_chunks() {
+        let mut s = Osc7Scanner::new();
+        assert!(s.scan(b"plain output, no escapes at all").is_empty());
+        assert_eq!(
+            s.scan(b"\x1b]7;file:///C:/"),
+            Vec::<String>::new(),
+            "sequence not complete yet"
+        );
+        assert_eq!(s.scan(b"Users/test\x07"), vec!["C:/Users/test".to_owned()]);
     }
 
     #[test]

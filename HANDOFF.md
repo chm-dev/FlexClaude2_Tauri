@@ -8,8 +8,8 @@ or the proof. The plan, design and decision log live in `PORTING_PLAN.md`.
 ## Current state
 
 **Branch `main`**, working tree has **uncommitted changes** (the two focus fixes
-below, the palette Quit entry, and these doc updates; committing is left to the
-user). The
+below, the palette Quit entry, the optimizations below, and these doc updates;
+committing is left to the user). The
 **native Tauri drag-and-drop rewrite** is **committed** (6e45316) and merged.
 Files dropped from Explorer open **file-backed** (real path → "Open File
 location") **and land where you release them** (drop zones + splits, parity with
@@ -48,11 +48,20 @@ FlexLayout's internal tab drag). Mechanics + evidence in PROGRESS.md:
   a "Quit" command (last entry) reusing `window_control("close")` — the same
   path as the tray Quit / top-bar ✕. Live-verified end-to-end (F1 → "quit" →
   Enter → app exits); mechanics + evidence in PROGRESS.md.
+- **Optimizations #1–#5 (uncommitted, 2026-12-19, from `OPTIMIZATIONS.md`)**:
+  #1 `terminal-data` dispatch keyed by terminal id; #3 OSC 7 scanner fast
+  path (idle + no `ESC`); #5 coalescer takes ownership of the first chunk;
+  #4 spreadsheet dedupe compares one new serialization against a cached
+  last-persisted JSON; #2 editor keystrokes update `editorStatesRef` only
+  (language handler rebased on the ref). #6 skipped (speculative cold
+  path, no annoyance reported). Live-verified #2 (marker survives top-bar
+  re-renders; saved layout captures it) and #1 sanity via `ipc
+  write_terminal`; mechanics + evidence in PROGRESS.md.
 
 | Piece | State |
 |---|---|
-| Renderer (`src/`) | M6 + all F/P features + Batch 2 + fixes + file-drop (now native DnD) + close-focus & launch-focus fixes + palette Quit; vitest **220 tests** |
-| `src-tauri` | M6 + F1 cwd, clipboard, presets, history, log rotation, F15 reveal, F14 mtime, F16 pwd, F23 shortcuts; native drag-drop enabled; 78 cargo tests |
+| Renderer (`src/`) | M6 + all F/P features + Batch 2 + fixes + file-drop (now native DnD) + close-focus & launch-focus fixes + palette Quit + optimizations #1/#2/#4; vitest **227 tests** |
+| `src-tauri` | M6 + F1 cwd, clipboard, presets, history, log rotation, F15 reveal, F14 mtime, F16 pwd, F23 shortcuts; native drag-drop enabled; optimizations #3/#5; 79 cargo tests |
 | Vendored PTY | unchanged: `portable-pty` 0.9.0 + P1/P2, `PATCHES.md` |
 | Deps | tauri 2.13.1, monaco 0.58.0; skips documented in PROGRESS.md |
 
@@ -63,18 +72,14 @@ F13–F23 are **done** (details in PROGRESS.md). Only **F17 — status bar** rem
 
 ## Next steps
 
-1. **Implement the optimization proposal in `OPTIMIZATIONS.md`**
-   (recorded 2026-12-19, nothing implemented yet). Do #1, #3, #4, #5
-   together (headless-testable, no live behaviour change), then #2
-   separately with a live pilot check; #6 only if custom shells become
-   a real annoyance. Suggested order and evidence are in that file.
-2. **Clean up test tabs** in `%APPDATA%\com.example.flexclaude-terminal\config.json`
-   (grew during drag testing) — optional; the user may prefer to close them
-   in-app. (The "cmd 2" terminal tab was closed during the close-focus live
-   check; a "drv.txt" editor test tab remains.)
-3. **Future run (user-deferred, do not start unprompted)**: flexlayout-react
+1. **Clean up test tabs** in `%APPDATA%\com.example.flexclaude-terminal\config.json`
+   (grew during drag testing, plus an "Editor 2" tab from the optimization
+   live check) — optional; the user may prefer to close them in-app.
+   (The "cmd 2" terminal tab was closed during the close-focus live check;
+   a "drv.txt" editor test tab remains.)
+2. **Future run (user-deferred, do not start unprompted)**: flexlayout-react
    0.7.15 → 0.11.2 upgrade and @xterm/xterm 5.5 → 6.0 (reasons in PROGRESS.md).
-4. Pre-release gates parked by user decision: M5 packaging/updater, M4 perf
+3. Pre-release gates parked by user decision: M5 packaging/updater, M4 perf
    battery, M3 B1/B2/B6.
 
 ## Known rough edges, expected and not bugs
@@ -95,7 +100,9 @@ F13–F23 are **done** (details in PROGRESS.md). Only **F17 — status bar** rem
 * **The user's `openCommandPalette` binding is `f1`**, not the default. Live
   palette tests must press **F1**.
 * **Test residue in the user's app state**: `defaultShell` left as `"wps"`; a few
-  test terminals/tabs in the saved layout; font size 14.
+  test terminals/tabs in the saved layout (incl. an "Editor 2" tab from the
+  2026-12-19 optimization check, whose buffer was typed into in-app);
+  font size 14.
 * Top bar hidden by default (Ctrl+T shows it); window immovable by design; a
   restored terminal's viewport is blank — by design.
 * Quake shortcut registration failure is fatal (modal + exit(1)). The user's
