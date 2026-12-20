@@ -1,15 +1,23 @@
 # Handoff
 
-Last updated: 2026-12-19. This file is small on purpose — only what the next
+Last updated: 2026-12-20. This file is small on purpose — only what the next
 session needs. All history, evidence and implementation detail lives in
 `PROGRESS.md` (chronological, newest first); consult it when you need the why
 or the proof. The plan, design and decision log live in `PORTING_PLAN.md`.
 
 ## Current state
 
-**Branch `main`**, working tree has **uncommitted changes** (the two focus fixes
-below, the palette Quit entry, the optimizations below, and these doc updates;
-committing is left to the user). The
+**Branch `feat/floating-topbar`** (created from a clean `main`; changes
+**uncommitted**, committing is left to the user). The top bar is now a
+**floating rounded center pill** (absolute, `top: 12px`, centered via
+`translateX(-50%)`, `border-radius: 5px`, shadow) overlaying a
+full-height layout — all items/interactions kept, closing ✕ removed,
+drag-hint removed, focus ring blue (`2px solid var(--accent-color)`,
+same as terminal focus), Escape hides the bar when it is focused
+(same hide + focus-restore as Ctrl+T close; live-verified, including
+the focus-outside negative case). Live-verified geometry/items (details in
+PROGRESS.md); the blue focus ring itself was only statically verified
+(headless focus never activates the window — see rough edges). The
 **native Tauri drag-and-drop rewrite** is **committed** (6e45316) and merged.
 Files dropped from Explorer open **file-backed** (real path → "Open File
 location") **and land where you release them** (drop zones + splits, parity with
@@ -60,7 +68,7 @@ FlexLayout's internal tab drag). Mechanics + evidence in PROGRESS.md:
 
 | Piece | State |
 |---|---|
-| Renderer (`src/`) | M6 + all F/P features + Batch 2 + fixes + file-drop (now native DnD) + close-focus & launch-focus fixes + palette Quit + optimizations #1/#2/#4; vitest **227 tests** |
+| Renderer (`src/`) | M6 + all F/P features + Batch 2 + fixes + file-drop (now native DnD) + close-focus & launch-focus fixes + palette Quit + optimizations #1/#2/#4 + floating top bar (`feat/floating-topbar`, uncommitted); vitest **227 tests** |
 | `src-tauri` | M6 + F1 cwd, clipboard, presets, history, log rotation, F15 reveal, F14 mtime, F16 pwd, F23 shortcuts; native drag-drop enabled; optimizations #3/#5; 79 cargo tests |
 | Vendored PTY | unchanged: `portable-pty` 0.9.0 + P1/P2, `PATCHES.md` |
 | Deps | tauri 2.13.1, monaco 0.58.0; skips documented in PROGRESS.md |
@@ -103,8 +111,13 @@ F13–F23 are **done** (details in PROGRESS.md). Only **F17 — status bar** rem
   test terminals/tabs in the saved layout (incl. an "Editor 2" tab from the
   2026-12-19 optimization check, whose buffer was typed into in-app);
   font size 14.
-* Top bar hidden by default (Ctrl+T shows it); window immovable by design; a
-  restored terminal's viewport is blank — by design.
+* Top bar hidden by default (Ctrl+T shows it) and floats over the tab row;
+  window immovable by design; a restored terminal's viewport is blank — by design.
+* Floating-bar focus ring (blue, mirrors terminal focus) is in the live
+  stylesheet and the production build, but was **not** seen rendered:
+  pilot/`SetForegroundWindow` never gave the WebView `document.hasFocus()`,
+  so `:focus` never matched headlessly. One-glance check under a real
+  focused window next live session.
 * Quake shortcut registration failure is fatal (modal + exit(1)). The user's
   packaged Electron app owns `` Alt+` `` while running — quit it before testing.
 * Dev-loop hygiene: launch only via `npm run dev`; killing the app exits

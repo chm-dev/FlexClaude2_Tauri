@@ -763,14 +763,28 @@ const App = () => {
       // F20: top-bar chords — single unmodified keys while the top bar has
       // focus (Ctrl+T shows *and* focuses it). Checked before the modifier
       // bindings: a chord is a bare key, so it can never collide with them,
-      // and the early return keeps the top bar's own keys (Escape, arrows,
-      // Enter on a focused button) untouched — they are not chords. Stands
-      // down while a text entry inside/around the bar is being typed into.
+      // and the early return keeps the top bar's own keys (arrows, Enter on
+      // a focused button) untouched — they are not chords. Stands down
+      // while a text entry inside/around the bar is being typed into.
       if (
         topBarRef.current &&
         topBarRef.current.contains(document.activeElement) &&
         !isTextEntryTarget(document.activeElement)
       ) {
+        // Escape while the top bar is focused hides it, exactly like a
+        // subsequent Ctrl+T close: hide + restore focus to the component
+        // that was in use before the bar opened (the chord path below
+        // deliberately does NOT restore — its actions place focus).
+        if (
+          event.key === 'Escape' &&
+          !event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          setIsTopBarVisible(false);
+          if (isTopBarVisible) restoreLastFocus();
+          return;
+        }
         const chordAction = matchesChord(event);
         if (chordAction) {
           event.preventDefault();
@@ -1766,7 +1780,7 @@ const App = () => {
   }, [scheduleSave]);
 
   return (
-    <div className={`app ${isTopBarVisible ? 'top-bar-visible' : 'top-bar-hidden'}`}>
+    <div className="app">
       {isTopBarVisible && (
         <Suspense fallback={null}>
           <TopBar

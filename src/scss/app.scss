@@ -40,29 +40,13 @@
   flex-direction: column;
   position      : relative;
 
-  // When top bar is visible, normal flex layout
-  &.top-bar-visible {
-    .layout-container {
-      flex    : 1;
-      overflow: hidden;
-      position: relative;
-      z-index : 1;
-    }
-  }
-
-  // When top bar is hidden, layout takes full height
-  &.top-bar-hidden {
-    .layout-container {
-      flex    : 1;
-      height  : 100vh;
-      overflow: hidden;
-      position: relative;
-      z-index : 1;
-    }
-  }
-
+  // The top bar floats as an overlay (see `.top-bar` below), so the layout
+  // always takes the full window height, whether the bar is shown or not.
   .layout-container {
-    // Common properties for layout container
+    flex     : 1;
+    overflow : hidden;
+    position : relative;
+    z-index  : 1;
 
     // Ensure FlexLayout takes full space
     .flexlayout__layout {
@@ -398,26 +382,51 @@
   }
 }
 
-// Top bar styling
+// Floating rounded center bar: an overlay pill centered horizontally at
+// the top of the window, out of the flex flow so the layout stays
+// full-height underneath. All items/interactions are as before; only the
+// closing ✕ was removed. Centered with left:50% + translateX(-50%) so it
+// stays centered regardless of its own (variable) width.
 .top-bar {
-  background        : var(--bg-primary);
-  border-bottom     : 1px solid var(--border-color);
-  padding           : 8px 12px;
+  background        : var(--bg-secondary);
+  border            : 1px solid var(--border-color);
+  border-radius     : 5px;
+  box-shadow        : 0 8px 24px rgba(0, 0, 0, 0.45);
+  padding           : 6px 12px;
   display           : flex;
   align-items       : center;
-  justify-content   : space-between;
+  justify-content   : center;
+  gap               : 16px;
   user-select       : none;
-  height            : 40px;
-  min-height        : 40px;
-  flex-shrink       : 0;
-  position          : relative;
+  position          : absolute;
+  top               : 12px;
+  left              : 50%;
+  transform         : translateX(-50%);
+  max-width         : calc(100vw - 24px);
+  box-sizing        : border-box;
   z-index           : 10;
 
+  // Focus ring: same as the terminal/editor/spreadsheet focus border
+  // (2px solid var(--accent-color), inset). Without this, the root's
+  // programmatic focus on Ctrl+T (and keyboard focus on the buttons)
+  // falls back to the UA default — a light #cccccc outline.
+  &:focus {
+    outline       : 2px solid var(--accent-color);
+    outline-offset: -2px;
+  }
+
+  // Buttons only on :focus-visible so a mouse drag/click on a shell
+  // button does not leave a ring; keyboard focus gets the same blue.
+  button:focus-visible {
+    outline       : 2px solid var(--accent-color);
+    outline-offset: -2px;
+  }
+
   .top-bar-left {
-    display           : flex;
-    align-items       : center;
-    gap               : 16px;
-    -webkit-app-region: no-drag;
+    display        : flex;
+    align-items    : center;
+    gap            : 16px;
+    flex-shrink    : 0;
 
     .component-buttons {
       display: flex;
@@ -462,23 +471,10 @@
     }
   }
 
-  .top-bar-center {
-    flex              : 1;
-    display           : flex;
-    justify-content   : center;
-    -webkit-app-region: no-drag;
-
-    .drag-hint {
-      font-size : 12px;
-      color     : var(--text-secondary);
-      font-style: italic;
-    }
-  }
-
   .top-bar-right {
-    display           : flex;
-    align-items       : center;
-    -webkit-app-region: no-drag;
+    display     : flex;
+    align-items : center;
+    flex-shrink : 0;
 
     .settings-button {
       background     : transparent;
@@ -496,40 +492,9 @@
       display        : flex;
       align-items    : center;
       justify-content: center;
-      margin-right   : 6px;
 
       &:hover {
         background: var(--hover-bg);
-      }
-    }
-
-    .window-controls {
-      display: flex;
-      gap    : 2px;
-
-      .window-control {
-        background     : transparent;
-        border         : none;
-        color          : var(--text-primary);
-        padding        : 6px 12px;
-        font-size      : 12px;
-        cursor         : pointer;
-        transition     : all 0.2s ease;
-        border-radius  : 2px;
-        width          : 36px;
-        height         : 28px;
-        display        : flex;
-        align-items    : center;
-        justify-content: center;
-
-        &:hover {
-          background: var(--hover-bg);
-        }
-
-        &.close:hover {
-          background: #e81123;
-          color     : white;
-        }
       }
     }
   }

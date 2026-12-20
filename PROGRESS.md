@@ -7,6 +7,100 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-20 — Floating rounded center top bar (branch `feat/floating-topbar`)
+
+**Trigger** (user, on branch `main`, clean tree): "Create new branch.
+Replace topbar with floating rounded, center bar. All items and
+interactions should remain. Get rid of closing X only." Two follow-ups
+in the same session: remove the drag info, and replace the white focus
+border with the terminal's blue one.
+
+### Change
+
+- **Floating pill** (`src/scss/app.scss` `.top-bar`): `position: absolute;
+  top: 12px; left: 50%; transform: translateX(-50%)` (minifier rewrites
+  to `translate(-50%)`), `border-radius: 5px` (changed from the initial
+  `999px` pill on user request, 2026-12-20), `var(--bg-secondary)`
+  background, 1px `--border-color` border, `0 8px 24px rgba(0,0,0,.45)`
+  shadow, `max-width: calc(100vw - 24px)`. Out of the flex flow, so the
+  layout is full-height underneath in both states: the
+  `.top-bar-visible` / `.top-bar-hidden` conditionals in `App.jsx` and
+  their SCSS wrappers are gone (`.layout-container` is now a plain
+  `flex: 1` child). Centered by geometry, not by the old
+  `space-between` left/center/right split — the three groups remain,
+  with `justify-content: center` + `gap: 16px`.
+- **Items/interactions unchanged**: 3 component buttons + shell buttons
+  (`onComponentMouseDown` / `onShellMouseDown` → `startDeferredDrag`,
+  viewport `clientX/Y` so absolute positioning is safe), settings gear
+  (`onOpenSettings`), `containerRef` programmatic focus + F20 chords,
+  `shells-changed` reload. Removed only: the ✕ (`handleWindowControl`
+  + `.window-controls` / `.window-control` + `.close:hover` red rule in
+  `TopBar.jsx` / `app.scss`). Close via tray Quit / palette "Quit" is
+  untouched. Dead Electron-only `-webkit-app-region: no-drag` lines on
+  the three groups went with the rework; settings button's now-redundant
+  `margin-right: 6px` dropped.
+- **Drag info removed**: the `.top-bar-center` / `.drag-hint` ("💡 Drag
+  components to layout or click to add") block is gone from
+  `TopBar.jsx` and its SCSS. Hover tooltips on the buttons
+  ("Click to add or drag to place …" / "Drag to create split terminal
+  with …") were kept — they describe an interaction, not a displayed
+  info banner.
+- **Focus border blue**: no author rule set the outline, so focus fell
+  back to the UA default (computed `outline-color: rgb(204,204,204)`,
+  3px, on the root and buttons). `.top-bar:focus` now mirrors the
+  terminal/editor/spreadsheet rule exactly — `2px solid
+  var(--accent-color); outline-offset: -2px` — and `.top-bar
+  button:focus-visible` uses the same, `:focus-visible` so a mouse
+  drag/click on a shell button leaves no ring.
+
+### Evidence
+
+- Live (tauri-pilot, `npm run dev`): Ctrl+T synthetic keydown toggles
+  the bar (first dispatch toggled on, second off — React re-render lag
+  explains an initial "no top-bar" query). Geometry after opening:
+  `x=640 y=12 w=1280 h=55, centerDelta=0` (viewport 2560), `position:
+  absolute`, `borderRadius: 999px`, shadow as specified, `hasClose:
+  false`, settings/hint present, 3 component + 5 shell buttons, root
+  focused, `.layout-container` height 648 = full viewport (was 608
+  with the in-flow bar). Screenshot confirmed the pill over the tab
+  row. After the drag-hint removal (HMR): `hasHint: false`,
+  `w=1092`, still centered, all items present.
+- Focus rule: present in the live stylesheet after HMR
+  (`.top-bar:focus { outline: 2px solid var(--accent-color);
+  outline-offset: -2px; }`) and in `build:react` output. Computed-style
+  verification of `:focus` itself was **not** possible headlessly:
+  synthetic input / `SetForegroundWindow` never gave the WebView
+  `document.hasFocus()` (stays `false`, `matches(':focus')` false
+  despite `activeElement` being the element) — a known pilot
+  limitation, same class as the `press`/`type` OS-focus note in
+  AGENTS.md. Under a real focused window the new rule applies by
+  cascade; worth a one-glance check next live session.
+- `npm run test` **227 pass**; `npm run build:react` clean (compiled
+  CSS: pill + focus rules present, `window-control` / `drag-hint`
+  absent). No Rust changes; no TopBar unit coverage exists (as before).
+
+### Follow-ups (same branch, 2026-12-20)
+
+- **Radius 5px**: `.top-bar` `border-radius: 999px` → `5px` (user
+  request). `build:react` clean; compiled CSS confirms `5px`.
+- **Escape hides the bar when it is focused**: in `App.jsx`
+  `handleKeyDown`'s top-bar-focus guard (same `contains(activeElement)`
+  + non-text-entry conditions as the F20 chords), an unmodified
+  `Escape` now does exactly what a subsequent Ctrl+T close does —
+  `setIsTopBarVisible(false)` + `restoreLastFocus()` — with
+  `preventDefault`/`stopPropagation` so it never reaches xterm/layout.
+  Placed before the chord check (Escape is not a chord; `matchesChord`
+  still returns null for it). Live-verified with tauri-pilot:
+  Ctrl+T → bar present, focused, radius `5px`; Escape → bar gone and
+  `document.activeElement` restored to a terminal
+  `.xterm-helper-textarea` (not body). Negative: bar open but focus
+  moved to a terminal textarea, Escape → bar stays. `npm run test`
+  **227 pass**; `build:react` clean. (A stale leftover
+  `flexclaude-terminal` from the previous session's dev server was
+  stopped by PID before the fresh `npm run dev` run.)
+
+---
+
 ## 2026-12-19 — Optimization audit recorded (proposal only, nothing implemented)
 
 **Trigger** (user): "Analyze codebase and propose optimizations if you find

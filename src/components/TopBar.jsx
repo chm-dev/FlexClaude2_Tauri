@@ -67,12 +67,10 @@ const TopBar = ({ onComponentMouseDown, onShellMouseDown, onAddSplitTerminal, on
     }
   ];
 
-  const handleWindowControl = (action) => {
-    if (window.electronAPI) {
-      window.electronAPI.windowControl(action);
-    }
-  };
-
+  // Floating rounded center bar: rendered as an absolutely-positioned
+  // overlay (see `.top-bar` in app.scss) so the layout fills the whole
+  // window underneath it. All items/interactions are unchanged from the
+  // former full-width bar, except the closing ✕, which was removed.
   return (
     <div className="top-bar" ref={containerRef} tabIndex={-1}>
       <div className="top-bar-left">
@@ -104,13 +102,7 @@ const TopBar = ({ onComponentMouseDown, onShellMouseDown, onAddSplitTerminal, on
             ))}
           </div>
       </div>
-      
-      <div className="top-bar-center">
-        <div className="drag-hint">
-          💡 Drag components to layout or click to add
-        </div>
-      </div>
-      
+
       <div className="top-bar-right">
         <button
           className="settings-button"
@@ -120,15 +112,6 @@ const TopBar = ({ onComponentMouseDown, onShellMouseDown, onAddSplitTerminal, on
         >
           ⚙
         </button>
-        <div className="window-controls">
-          <button 
-            className="window-control close"
-            onClick={() => handleWindowControl('close')}
-            title="Close"
-          >
-            ✕
-          </button>
-        </div>
       </div>
     </div>
   );
