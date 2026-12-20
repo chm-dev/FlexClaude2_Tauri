@@ -25,6 +25,20 @@ export const isBufferDirty = (baselineContent, currentContent) => {
   return currentContent !== baselineContent;
 };
 
+// The dirty baseline to seed from `initialContent` at mount, or null when there
+// is nothing to seed from. Only a *file-backed* tab can be dirty — there is a
+// file on disk to compare against. An in-memory editor (created from the top
+// bar, never opened from / saved to a file) auto-persists its content into the
+// layout, so after a restart its content round-trips back through
+// `initialContent` — seeding a baseline from that would make every later edit
+// look like an unsaved change, even though nothing is unsaved. In-memory tabs
+// therefore always seed null. A file-backed tab whose content was pre-read by
+// the open/drop path seeds from it; a restored file-backed tab
+// (`initialContent === undefined`) seeds null and takes its baseline from the
+// mount read instead.
+export const initialDirtyBaseline = (filePath, initialContent) =>
+  filePath && initialContent !== undefined ? initialContent : null;
+
 // Which close-time confirmation a file-backed editor tab needs, given its two
 // independent flags:
 //   `dirty`      — the buffer has unsaved changes (this feature).

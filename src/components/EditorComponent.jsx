@@ -20,7 +20,7 @@ import { useSettings } from '../hooks/useSettings.jsx';
 // F14: external-change detection — pure mtime comparison + poll cadence.
 import { isExternallyModified, MTIME_POLL_INTERVAL_MS } from '../platform/fileChangeDetection.js';
 // Dirty-buffer (unsaved-changes) tracking — pure buffer-vs-baseline comparison.
-import { isBufferDirty } from '../platform/dirtyBuffer.js';
+import { isBufferDirty, initialDirtyBaseline } from '../platform/dirtyBuffer.js';
 // F9: file extension → Monaco language id (shared with the file-drop fallback).
 import { EXT_LANGUAGE_MAP } from '../platform/editorLanguage.js';
 
@@ -108,9 +108,12 @@ const EditorComponent = ({
   // Dirty-buffer (unsaved-changes) tracking. `baselineContentRef` holds the
   // content the buffer was loaded from / last saved to; the tab is dirty when
   // the live buffer differs from it (exact comparison — undoing back to the
-  // original clears the flag). null until the file content is known (pre-read
-  // path seeds it from `initialContent`; the restore read seeds it on resolve).
-  const baselineContentRef = useRef(initialContent !== undefined ? initialContent : null);
+  // original clears the flag). File-backed tabs only: null until the file
+  // content is known (pre-read path seeds it from `initialContent`; the
+  // restore read seeds it on resolve). In-memory editors never seed a
+  // baseline — their content auto-persists to the layout, so there is no
+  // unsaved state to track (see `initialDirtyBaseline`).
+  const baselineContentRef = useRef(initialDirtyBaseline(filePath, initialContent));
   // Last dirty value reported up to App.jsx — `reportDirty` only fires on a
   // transition so a keystroke-per-change stream does not churn the parent.
   const lastDirtyReportedRef = useRef(false);
@@ -151,14 +154,17 @@ const EditorComponent = ({
       // the same commit (the file-drop open binds content + filePath
       // together), and a stale ref there would baseline the wrong content.
       codeRef.current = initialContent;
-      // File-drop open: the tab is created from a placeholder and bound to the
-      // dropped file's content *after* mount, so `initialContent` arrives here
-      // (undefined → content) rather than at mount. Seed the dirty baseline so
-      // the tab tracks unsaved changes against the dropped content. A fresh
-      // top-bar editor never hits this branch — its content is typed, so
-      // `initialContent` tracks `code` and the guard above stays false (its
-      // baseline stays null → `isBufferDirty` never flags → never dirty).
-      baselineContentRef.current = initialContent;
+      // Open/drop pre-read: the tab is created with `filePath` bound and its
+      // content seeded into editorStates just before the tab lands, but the
+      // state update may not have landed by mount, so `initialContent` can
+      // arrive here (undefined → content) rather than at mount. Seed the
+      // dirty baseline from it. File-backed only: a restored in-memory
+      // editor also arrives here with layout-persisted content, and seeding
+      // that would flag every later edit as unsaved (its content is
+      // auto-saved to the layout, not to a file).
+      if (filePath) {
+        baselineContentRef.current = initialContent;
+      }
     }
   }, [initialContent]);
 
@@ -379,12 +385,15 @@ const EditorComponent = ({
     if (onContentChange) {
       onContentChange(editorId, newCode);
     }
-    // Dirty tracking: file-backed tabs, and file-drop tabs (in-memory, but
-    // opened from a file — they carry a baseline seeded from the dropped
-    // content, see the initialContent effect). A fresh top-bar editor has a
-    // null baseline, so `isBufferDirty` never flags and nothing is reported —
-    // its content is auto-saved to the layout, no explicit save exists.
-    if (filePath || baselineContentRef.current !== null) {
+    // Dirty tracking: file-backed tabs only. In-memory editors (top-bar
+    // created, never opened from a file) never report — their content is
+    // auto-saved to the layout on every keystroke, so there is no unsaved
+    // state. Gating on `filePath` (not on a non-null baseline) matters after
+    // a restart: a restored in-memory editor's content round-trips through
+    // `initialContent`, and that must not turn its edits into a dirty flag.
+    // For file-backed tabs a null baseline (pre-read) makes `isBufferDirty`
+    // return false, so nothing is reported until the file content is known.
+    if (filePath) {
       reportDirty(isBufferDirty(baselineContentRef.current, newCode));
     }
   };

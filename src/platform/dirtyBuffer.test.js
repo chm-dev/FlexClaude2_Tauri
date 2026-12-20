@@ -4,7 +4,7 @@
 // unsaved-changes / changed-on-disk (F14) / combined confirmations.
 
 import { describe, it, expect } from 'vitest';
-import { isBufferDirty, resolveEditorClosePrompt } from './dirtyBuffer';
+import { isBufferDirty, initialDirtyBaseline, resolveEditorClosePrompt } from './dirtyBuffer';
 
 describe('isBufferDirty', () => {
   it('is false when the buffer matches the baseline (no unsaved changes)', () => {
@@ -47,6 +47,29 @@ describe('isBufferDirty', () => {
     expect(isBufferDirty('a', 'A')).toBe(true);
     expect(isBufferDirty('a', 'a ')).toBe(true);
     expect(isBufferDirty('a b', 'a  b')).toBe(true);
+  });
+});
+
+describe('initialDirtyBaseline', () => {
+  it('seeds the baseline from pre-read content for file-backed tabs', () => {
+    expect(initialDirtyBaseline('C:/dir/file.txt', 'hello')).toBe('hello');
+    expect(initialDirtyBaseline('C:/dir/file.txt', '')).toBe('');
+  });
+
+  it('returns null for a restored file-backed tab until the mount read resolves', () => {
+    expect(initialDirtyBaseline('C:/dir/file.txt', undefined)).toBeNull();
+  });
+
+  it('never seeds a baseline for in-memory editors, even after a restart', () => {
+    // Regression: a top-bar editor's content auto-persists to the layout, so
+    // after a restart it round-trips back through initialContent. Seeding a
+    // baseline from it flagged every later edit as unsaved (dot in tab).
+    expect(initialDirtyBaseline(undefined, 'restored layout content')).toBeNull();
+    expect(initialDirtyBaseline(null, 'restored layout content')).toBeNull();
+    expect(initialDirtyBaseline('', 'restored layout content')).toBeNull();
+    expect(initialDirtyBaseline(undefined, undefined)).toBeNull();
+    // …and a null baseline never flags, whatever the buffer becomes.
+    expect(isBufferDirty(initialDirtyBaseline(undefined, 'restored'), 'restored + edit')).toBe(false);
   });
 });
 

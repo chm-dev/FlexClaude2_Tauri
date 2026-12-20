@@ -65,10 +65,17 @@ FlexLayout's internal tab drag). Mechanics + evidence in PROGRESS.md:
   path, no annoyance reported). Live-verified #2 (marker survives top-bar
   re-renders; saved layout captures it) and #1 sanity via `ipc
   write_terminal`; mechanics + evidence in PROGRESS.md.
+- **Dirty-dot fix (uncommitted, 2026-12-20)**: in-memory (top-bar) editors
+  showed the unsaved dot after a restart because their auto-persisted layout
+  content round-tripped through `initialContent` and was seeded as a dirty
+  baseline. Dirty baseline/reporting is now file-backed only
+  (`initialDirtyBaseline` in `dirtyBuffer.js` + `filePath` gates in
+  `EditorComponent.jsx`); mechanics + evidence in PROGRESS.md. Unit +
+  build verified; live create-restart-edit check still open.
 
 | Piece | State |
 |---|---|
-| Renderer (`src/`) | M6 + all F/P features + Batch 2 + fixes + file-drop (now native DnD) + close-focus & launch-focus fixes + palette Quit + optimizations #1/#2/#4 + floating top bar (`feat/floating-topbar`, uncommitted); vitest **227 tests** |
+| Renderer (`src/`) | M6 + all F/P features + Batch 2 + fixes + file-drop (now native DnD) + close-focus & launch-focus fixes + palette Quit + optimizations #1/#2/#4 + floating top bar + dirty-dot fix (`feat/floating-topbar`, uncommitted); vitest **230 tests** |
 | `src-tauri` | M6 + F1 cwd, clipboard, presets, history, log rotation, F15 reveal, F14 mtime, F16 pwd, F23 shortcuts; native drag-drop enabled; optimizations #3/#5; 79 cargo tests |
 | Vendored PTY | unchanged: `portable-pty` 0.9.0 + P1/P2, `PATCHES.md` |
 | Deps | tauri 2.13.1, monaco 0.58.0; skips documented in PROGRESS.md |

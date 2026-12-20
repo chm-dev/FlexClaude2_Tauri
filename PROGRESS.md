@@ -7,6 +7,55 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-20 — In-memory editors no longer show the dirty dot after a restart
+
+**Trigger** (user): "Unsaved / unopened files from filesystem should not have
+modified logic (dot in tab). However currently when I create editor component,
+restart the app, modify editor content — unsaved dot appears."
+
+### Root cause
+
+Dirty tracking was keyed on a non-null baseline, not on file binding. A
+fresh top-bar editor has `initialContent === undefined`, so its baseline
+seeded `null` and never flagged — but its content auto-persists into the
+layout (`handleEditorContentChange` → `buildLayoutJson` → `editorContent`).
+On restart `applyLayoutJson` restored that content as `initialContent`, and
+`EditorComponent` seeded the dirty baseline from *any* defined
+`initialContent` (mount `useRef` and the late-arrival effect), then
+`handleEditorChange` reported dirty whenever the baseline was non-null.
+So a restored in-memory editor flagged every edit as unsaved, and the close
+prompt fired too — even though nothing was unsaved (layout auto-save).
+
+### Change
+
+- `src/platform/dirtyBuffer.js`: new pure helper `initialDirtyBaseline(filePath,
+  initialContent)` — seeds from `initialContent` only when the tab is
+  file-backed; in-memory tabs always seed `null`, and a restored
+  file-backed tab (`initialContent === undefined`) seeds `null` until its
+  mount read resolves (unchanged behaviour).
+- `src/components/EditorComponent.jsx`: mount baseline via
+  `initialDirtyBaseline`; the late-arrival `initialContent` effect seeds
+  only when `filePath` is set; `handleEditorChange` reports dirty only
+  when `filePath` is set (defence in depth — a null baseline already
+  returns false from `isBufferDirty`). Stale comments about the old
+  HTML5 file-drop placeholder seeding updated: all file opens (dialog +
+  native drag-drop) are file-backed via `openFilePathInEditor` /
+  `handleFileDragEnter`. No `App.jsx` change: `dirtyRef`/`isDirtyTab`/
+  close prompts only ever see reports from file-backed tabs now.
+  Save As rebind (already `filePath`-gated) still baselines the buffer
+  clean, so dirty tracking starts correctly once an in-memory editor is
+  saved to a file.
+
+### Evidence
+
+- Unit: `dirtyBuffer.test.js` +3 tests (pre-read seed, restored
+  file-backed null, in-memory never seeds — including the restart
+  round-trip, asserting a null baseline never flags). `npm run test`:
+  **230 pass** (16 files). `npm run build:react` builds clean.
+  Not live-verified via tauri-pilot in this session — the gating is
+  three `filePath` checks on already-reviewed paths; a live
+  create → restart → edit check is still worthwhile next session.
+
 ## 2026-12-20 — Floating rounded center top bar (branch `feat/floating-topbar`)
 
 **Trigger** (user, on branch `main`, clean tree): "Create new branch.
