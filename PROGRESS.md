@@ -7,6 +7,37 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-23 — Status bar: editor file path, folder icon, dirty dot
+
+User request (on `main`, after the `feat/status-bar` merge): when a
+file-backed editor tab is focused, the status bar should show the
+file's path (with the folder icon, like a terminal), plus the same
+modified dot the tab title shows. Renderer only, no backend change.
+
+- `src/components/StatusBar.jsx`: focus handling generalised by
+  component. Terminals poll `get_terminal_cwd` as before (in-flight
+  skip + stale-response guard). Editors read `config.filePath`
+  synchronously from the active node (no IPC; in-memory tabs have no
+  `filePath`, so the bar stays empty). The folder icon is shown when
+  the *containing directory* is Explorer-openable (terminals: the cwd
+  itself); clicking re-reads the tab config at click time (Save As
+  rebinds it) and opens the parent directory via
+  `open_path_in_explorer`. The dirty ● (blue `#4fc1ff`, same as the
+  tab's `.editor-tab-dirty-dot`) renders between the folder icon and
+  the path, mirroring the tab's indicator-before-name order.
+- `src/App.jsx`: exposes `dirtyTick` (was `[, setDirtyTick]`) and a
+  stable `isEditorDirty(id)` ref reader, passed to `StatusBar`; the
+  bar's poll effect depends on `dirtyTick` so the dot appears /
+  disappears with the tab instead of up to one poll interval late.
+  Only the dirty dot is mirrored — the F14 external-change ★ is a
+  separate marker and stays tab-only.
+- `src/platform/explorerPath.js`: new pure `parentDirectoryPath`
+  (either separator; root cases `C:\file` → `C:\`, `/file` → `/`;
+  null for bare/drive-relative names), unit-tested.
+- `npm run test`: **243 passed** (240 + 3 new `parentDirectoryPath`
+  tests); `build:react` succeeds. Live check still open (restart the
+  dev instance; see HANDOFF next steps).
+
 ## 2026-12-23 — Status-bar pwd displays Windows paths with backslashes
 
 User request (before committing the branch): the status bar showed the

@@ -1,52 +1,78 @@
 import React, { useEffect, useRef, useState } from 'react';
 import '../scss/status-bar.scss';
-import { isExplorerOpenablePath } from '../platform/explorerPath';
+import { isExplorerOpenablePath, parentDirectoryPath } from '../platform/explorerPath';
 import { formatDisplayPath } from '../platform/displayPath';
 
-// F17 (first slice): a one-line status bar at the bottom of the window.
-// For now it shows only the working directory of the focused terminal —
-// the selected tab of the active tabset, the same definition of "active"
-// the split/cwd-inheritance paths use (App.jsx `getActiveTerminalCwd`).
-// Non-terminal components (editor, spreadsheet, …) leave it empty, as
-// does a terminal that has not reported a cwd yet (cmd under Clink,
-// git-bash/custom shells — see PROGRESS.md F16/pwd-tracing notes).
+// F17: a one-line status bar at the bottom of the window. It shows the
+// path of the currently focused component — the selected tab of the
+// active tabset, the same definition of "active" the split/cwd-inheritance
+// paths use (App.jsx `getActiveTerminalCwd`):
 //
-// The backend has no cwd-changed push channel, so this polls
-// `get_terminal_cwd` on a timer: a `cd` inside the shell shows up within
-// one poll interval, and switching focus is reflected just as promptly.
-// The poll is skipped while a previous request is still in flight, and a
-// response is dropped when the active terminal has changed since the
-// request started.
+//   - terminal: its working directory, polled via `get_terminal_cwd`
+//     (the backend has no cwd-changed push channel, so a `cd` shows up
+//     within one poll interval; the poll is skipped while a previous
+//     request is in flight, and a response is dropped when focus has
+//     moved since the request started).
+//   - editor: its bound file path, read synchronously from the tab's
+//     `config.filePath` (no IPC; in-memory tabs have no filePath and
+//     leave the bar empty). A dirty (unsaved-changes) buffer shows the
+//     same blue ● the tab title does (App.jsx `iconFactory`), refreshed
+//     immediately via `dirtyTick` rather than waiting for the poll.
+//   - anything else (spreadsheet, …): empty.
 //
-// A folder icon precedes the path when it is a Windows-local directory:
-// clicking it re-fetches the focused terminal's cwd (so a `cd` that just
-// landed opens the new directory, not the last polled one) and opens it
+// A folder icon precedes the path when the path's directory is a
+// Windows-local directory Explorer can open: for a terminal, the cwd
+// itself; for an editor, the file's containing directory. Clicking it
+// re-reads the current path at click time (a `cd` / Save As that just
+// landed opens the new location, not the last polled one) and opens it
 // in Explorer. WSL terminals report a Linux path, which Explorer cannot
 // open, so the icon stays hidden for them (platform/explorerPath.js).
 const POLL_INTERVAL_MS = 500;
 
-const StatusBar = ({ model }) => {
-  const [pwd, setPwd] = useState('');
+const StatusBar = ({ model, dirtyTick, isEditorDirty }) => {
+  // Raw path (cwd or filePath) — the display form is derived at render
+  // time (platform/displayPath.js), and the raw form is what the
+  // Explorer gate / click handler consume.
+  const [path, setPath] = useState('');
+  const [kind, setKind] = useState(null); // 'terminal' | 'editor' | null
+  const [isDirty, setIsDirty] = useState(false);
   const inFlightRef = useRef(false);
-  const activeIdRef = useRef(null);
+  // Latest polled focus, read by the click handler. `kind` is 'terminal'
+  // or 'editor'; `id` is the terminal's id for a terminal focus.
+  const activeRef = useRef(null);
 
   useEffect(() => {
     const refresh = async () => {
-      if (inFlightRef.current) return;
       const node = model?.getActiveTabset?.()?.getSelectedNode?.();
-      const id = node?.getComponent?.() === 'terminal' ? node.getId?.() : null;
-      activeIdRef.current = id;
-      if (!id) {
-        setPwd((prev) => (prev === '' ? prev : ''));
+      const component = node?.getComponent?.();
+      if (component === 'editor') {
+        // Synchronous: the tab config is the source of truth.
+        const filePath = node.getConfig?.()?.filePath || '';
+        activeRef.current = { kind: 'editor', id: node.getId?.(), path: filePath };
+        setKind((prev) => (prev === 'editor' ? prev : 'editor'));
+        setPath((prev) => (prev === filePath ? prev : filePath));
+        setIsDirty(isEditorDirty?.(node.getId?.()) ?? false);
         return;
       }
+      if (component !== 'terminal') {
+        activeRef.current = null;
+        setKind((prev) => (prev === null ? prev : null));
+        setPath((prev) => (prev === '' ? prev : ''));
+        setIsDirty(false);
+        return;
+      }
+      const id = node.getId?.();
+      activeRef.current = { kind: 'terminal', id, path: '' };
+      setKind((prev) => (prev === 'terminal' ? prev : 'terminal'));
+      if (!id || inFlightRef.current) return;
       inFlightRef.current = true;
       try {
         const res = await window.electronAPI?.getTerminalCwd(id);
         // Stale response: focus moved (or the tab closed) while in flight.
-        if (activeIdRef.current !== id) return;
+        if (activeRef.current?.id !== id || activeRef.current?.kind !== 'terminal') return;
         const next = res?.success ? (res.cwd ?? '') : '';
-        setPwd((prev) => (prev === next ? prev : next));
+        activeRef.current.path = next;
+        setPath((prev) => (prev === next ? prev : next));
       } catch {
         // Commands never reject (IPC contract); stay silent on any
         // unexpected failure and keep the last known value.
@@ -58,27 +84,14 @@ const StatusBar = ({ model }) => {
     refresh();
     const timer = setInterval(refresh, POLL_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, [model]);
+    // `dirtyTick` re-runs the poll immediately on a dirty transition so
+    // the ● appears/disappears with the tab, not up to one interval late.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [model, dirtyTick]);
 
-  // Open the focused terminal's *current* directory in Explorer, re-read
-  // at click time rather than trusting the last 500 ms poll. Falls back to
-  // the displayed path only when the re-read itself fails; a successful
-  // re-read that reports no openable cwd (WSL path, cwd lost) opens
-  // nothing rather than a stale directory.
-  const handleOpenInExplorer = async () => {
-    const id = activeIdRef.current;
-    if (!id) return;
-    let cwd = null;
+  const openInExplorer = async (target) => {
     try {
-      const res = await window.electronAPI?.getTerminalCwd(id);
-      if (res?.success) cwd = res.cwd;
-      else cwd = pwd;
-    } catch {
-      cwd = pwd;
-    }
-    if (!isExplorerOpenablePath(cwd)) return;
-    try {
-      const res = await window.electronAPI.openPathInExplorer(cwd);
+      const res = await window.electronAPI.openPathInExplorer(target);
       if (res?.success === false) {
         console.warn('Status bar: open in Explorer failed:', res.error);
       }
@@ -87,9 +100,41 @@ const StatusBar = ({ model }) => {
     }
   };
 
+  // Open the focused component's current directory in Explorer, re-read
+  // at click time rather than trusting the last 500 ms poll. A terminal
+  // falls back to the displayed path only when the re-read itself fails;
+  // a successful re-read that reports no openable cwd (WSL path, cwd
+  // lost) opens nothing rather than a stale directory. An editor
+  // re-reads the tab config (Save As rebinds it synchronously).
+  const handleOpenInExplorer = async () => {
+    const active = activeRef.current;
+    if (!active) return;
+    if (active.kind === 'editor') {
+      const node = model?.getActiveTabset?.()?.getSelectedNode?.();
+      const current = node?.getComponent?.() === 'editor' ? node.getConfig?.()?.filePath : undefined;
+      const target = parentDirectoryPath(current ?? active.path);
+      if (isExplorerOpenablePath(target)) await openInExplorer(target);
+      return;
+    }
+    if (!active.id) return;
+    let cwd = null;
+    try {
+      const res = await window.electronAPI?.getTerminalCwd(active.id);
+      if (res?.success) cwd = res.cwd;
+      else cwd = active.path;
+    } catch {
+      cwd = active.path;
+    }
+    if (isExplorerOpenablePath(cwd)) await openInExplorer(cwd);
+  };
+
+  const showFolderIcon = isExplorerOpenablePath(
+    kind === 'editor' ? parentDirectoryPath(path) : path
+  );
+
   return (
     <footer className="status-bar" aria-label="Status bar">
-      {isExplorerOpenablePath(pwd) && (
+      {showFolderIcon && (
         <button
           type="button"
           className="status-bar__open"
@@ -105,10 +150,15 @@ const StatusBar = ({ model }) => {
           </svg>
         </button>
       )}
+      {isDirty && (
+        <span className="status-bar__dirty" title="Unsaved changes" aria-label="Unsaved changes">
+          ●
+        </span>
+      )}
       {/* Display only: Windows-local paths render with backslashes,
           POSIX/WSL paths keep forward slashes (platform/displayPath.js).
-          The raw `pwd` above still drives the Explorer gate and click. */}
-      <span className="status-bar__pwd">{formatDisplayPath(pwd)}</span>
+          The raw `path` above still drives the Explorer gate and click. */}
+      <span className="status-bar__pwd">{formatDisplayPath(path)}</span>
     </footer>
   );
 };

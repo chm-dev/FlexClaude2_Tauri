@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isExplorerOpenablePath } from './explorerPath.js';
+import { isExplorerOpenablePath, parentDirectoryPath } from './explorerPath.js';
 
 describe('isExplorerOpenablePath', () => {
   it('accepts drive-letter paths with either separator', () => {
@@ -34,5 +34,31 @@ describe('isExplorerOpenablePath', () => {
     expect(isExplorerOpenablePath(null)).toBe(false);
     expect(isExplorerOpenablePath(undefined)).toBe(false);
     expect(isExplorerOpenablePath(42)).toBe(false);
+  });
+});
+
+describe('parentDirectoryPath', () => {
+  it('returns the containing directory with either separator', () => {
+    expect(parentDirectoryPath('C:\\dir\\file.txt')).toBe('C:\\dir');
+    expect(parentDirectoryPath('C:/dir/file.txt')).toBe('C:/dir');
+    expect(parentDirectoryPath('C:/Users/chm2/file.txt')).toBe('C:/Users/chm2');
+    expect(parentDirectoryPath('/home/user/file.txt')).toBe('/home/user');
+    expect(parentDirectoryPath('\\\\server\\share\\file.txt')).toBe('\\\\server\\share');
+    expect(parentDirectoryPath('//server/share/file.txt')).toBe('//server/share');
+    expect(parentDirectoryPath('dir/file.txt')).toBe('dir');
+  });
+
+  it('returns the root for a file directly under it', () => {
+    expect(parentDirectoryPath('C:\\file.txt')).toBe('C:\\');
+    expect(parentDirectoryPath('C:/file.txt')).toBe('C:\\');
+    expect(parentDirectoryPath('/file.txt')).toBe('/');
+  });
+
+  it('returns null when there is no parent', () => {
+    expect(parentDirectoryPath('file.txt')).toBeNull();
+    expect(parentDirectoryPath('C:file.txt')).toBeNull();
+    expect(parentDirectoryPath('')).toBeNull();
+    expect(parentDirectoryPath(null)).toBeNull();
+    expect(parentDirectoryPath(undefined)).toBeNull();
   });
 });

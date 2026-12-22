@@ -7,21 +7,26 @@ or the proof. The plan, design and decision log live in `PORTING_PLAN.md`.
 
 ## Current state
 
-**Branch `feat/status-bar`** — committed and merged to `main`
-2026-12-23 (see `git log`); working tree clean except the notes below.
-Latest work: **Open current path in Explorer** — terminal context-menu
-item (between Split and Copy, cwd-gated via `get_terminal_cwd` +
-`src/platform/explorerPath.js`; re-fetches on click) and a clickable
-folder icon before the status-bar pwd, both opening the focused
-terminal's cwd through the new Rust `open_path_in_explorer` command
-(`commands/files.rs`, `ShellExecuteW` like F15 reveal; folder-only
-guard). Only Windows-local paths are openable: WSL Linux cwds get a
-disabled menu item / no icon. The status bar renders Windows-local
-paths with backslashes (`src/platform/displayPath.js`, shape-based so
-POSIX paths stay untouched for a future Linux port). Verified: vitest
-240, cargo 84, `build:react`; first live test caught a forward-slash
-Explorer-parsing bug (opened Documents) — fixed, restart needed to
-re-verify (see Next steps). Before that: **F17 first slice — a
+On `main` (the `feat/status-bar` work was committed and merged
+2026-12-23). Latest, **uncommitted**: status bar now also shows a
+focused **file-backed editor tab's file path** (read synchronously from
+`config.filePath`), the folder icon opening its containing directory
+on click (re-reads the config at click time), and the same blue dirty
+● the tab title shows (via `dirtyTick` + `isEditorDirty` from App).
+Latest merged work: **Open current path in Explorer** — terminal
+context-menu item (between Split and Copy, cwd-gated via
+`get_terminal_cwd` + `src/platform/explorerPath.js`; re-fetches on
+click) and a clickable folder icon before the status-bar pwd, both
+opening the focused terminal's cwd through the new Rust
+`open_path_in_explorer` command (`commands/files.rs`, `ShellExecuteW`
+like F15 reveal; folder-only guard). Only Windows-local paths are
+openable: WSL Linux cwds get a disabled menu item / no icon. The
+status bar renders Windows-local paths with backslashes
+(`src/platform/displayPath.js`, shape-based so POSIX paths stay
+untouched for a future Linux port). Verified: vitest 243, cargo 84,
+`build:react`; first live test caught a forward-slash Explorer-parsing
+bug (opened Documents) — fixed, restart needed to re-verify (see Next
+steps). Before that: **F17 first slice — a
 one-line status bar** showing only the focused terminal's pwd (500 ms
 poll of `get_terminal_cwd`), plus the **PEB cwd fallback** for `cmd`
 and `bash.exe` custom shells (`pty/peb_cwd.rs`): live-verified — cmd
@@ -100,7 +105,7 @@ FlexLayout's internal tab drag). Mechanics + evidence in PROGRESS.md:
 
 | Piece | State |
 |---|---|
-| Renderer (`src/`) | M6 + all F/P features + Batch 2 + fixes + file-drop (now native DnD) + close-focus & launch-focus fixes + palette Quit + optimizations #1/#2/#4 + floating top bar + dirty-dot fix + open-in-Explorer (context menu + status-bar folder icon); vitest **240 tests** |
+| Renderer (`src/`) | M6 + all F/P features + Batch 2 + fixes + file-drop (now native DnD) + close-focus & launch-focus fixes + palette Quit + optimizations #1/#2/#4 + floating top bar + dirty-dot fix + open-in-Explorer (context menu + status-bar folder icon); vitest **243 tests** |
 | `src-tauri` | M6 + F1 cwd, clipboard, presets, history, log rotation, F15 reveal, F14 mtime, F16 pwd, F23 shortcuts, `open_path_in_explorer`; native drag-drop enabled; optimizations #3/#5; 84 cargo tests |
 | Vendored PTY | unchanged: `portable-pty` 0.9.0 + P1/P2, `PATCHES.md` |
 | Deps | tauri 2.13.1, monaco 0.58.0; skips documented in PROGRESS.md |

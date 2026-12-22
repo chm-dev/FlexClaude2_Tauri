@@ -175,7 +175,7 @@ const App = () => {
   // so the tab star re-renders without churning on every keystroke. Mirrors the
   // F14 `externalChangeRef`/`externalChangeTick` pattern above.
   const dirtyRef = useRef({});
-  const [, setDirtyTick] = useState(0);
+  const [dirtyTick, setDirtyTick] = useState(0);
   const handleDirtyChange = useCallback((editorId, dirty) => {
     const was = !!dirtyRef.current[editorId];
     if (dirty && !was) {
@@ -187,6 +187,11 @@ const App = () => {
     }
     // No transition → no re-render.
   }, []);
+  // Status bar: whether a given editor tab currently has unsaved changes
+  // (the blue ● in the tab). Reads the ref synchronously, like
+  // `isDirtyTab`; `dirtyTick` (passed alongside) re-renders the bar on
+  // transitions instead of waiting for its poll.
+  const isEditorDirty = useCallback((editorId) => !!dirtyRef.current[editorId], []);
   // Close-focus fix: context captured just before a DELETE_TAB removes a tab
   // from the tree (its parent tabset, whether it was that tabset's selection,
   // and the tabset's siblings + index for the last-tab-close fallback).
@@ -1805,11 +1810,12 @@ const App = () => {
           />
         )}
       </div>
-      {/* F17 (first slice): one-line status bar — focused terminal's pwd,
-          empty for non-terminal focus. Lazy like the top bar so the main
-          chunk stays lean; renders the same empty bar while unloaded. */}
+      {/* F17: one-line status bar — focused terminal's pwd, or a
+          file-backed editor tab's file path (+ dirty dot). Empty for
+          other focus. Lazy like the top bar so the main chunk stays
+          lean; renders the same empty bar while unloaded. */}
       <Suspense fallback={<footer className="status-bar" aria-label="Status bar" />}>
-        <StatusBar model={model} />
+        <StatusBar model={model} dirtyTick={dirtyTick} isEditorDirty={isEditorDirty} />
       </Suspense>
       {settingsOpen && (
         <Suspense fallback={null}>

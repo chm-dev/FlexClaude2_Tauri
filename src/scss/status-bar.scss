@@ -50,6 +50,15 @@
     }
   }
 
+  // Dirty marker for a file-backed editor tab — same blue ● the tab
+  // title shows (app.scss `.editor-tab-dirty-dot`), between the folder
+  // icon and the path, mirroring the tab's indicator-before-name order.
+  &__dirty {
+    flex       : 0 0 auto;
+    color      : #4fc1ff;
+    line-height: 1;
+  }
+
   &__pwd {
     flex       : 1 1 auto;
     min-width  : 0;
