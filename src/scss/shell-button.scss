@@ -1,9 +1,17 @@
 .shell-button {
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0.5rem 0.75rem;
-  margin: 0 0.25rem;
+  gap: 6px;
+  // Align with the top bar's component/settings buttons (see .top-bar in
+  // app.scss): shared fixed height, border-box, horizontal-only padding and
+  // line-height 1, so the box height no longer depends on the label's
+  // line-height. No margin: the .shell-buttons container's `gap` provides
+  // the spacing (the old 0.25rem side margins made the outer gaps wider
+  // than the inner ones).
+  box-sizing: border-box;
+  height: var(--top-bar-button-height, 32px);
+  padding: 0 0.75rem;
+  margin: 0;
   background: linear-gradient(135deg, #2d5016 0%, #1e3a0f 100%);
   color: #a0d468;
   border: 1px solid #4a7c2e;
@@ -11,6 +19,7 @@
   cursor: grab;
   font-size: 0.875rem;
   font-weight: 500;
+  line-height: 1;
   transition: all 0.2s ease;
   white-space: nowrap;
   user-select: none;
@@ -19,17 +28,20 @@
     background: linear-gradient(135deg, #366d1e 0%, #254d14 100%);
     border-color: #5a9c3e;
     box-shadow: 0 2px 8px rgba(160, 212, 104, 0.15);
-    transform: translateY(-1px);
+    // No hover lift: it shifted the button 1px off the row's axis while
+    // the component buttons only moved on :active.
   }
 
   &:active {
     cursor: grabbing;
-    transform: translateY(0);
+    // Same 1px press dip as .component-button:active.
+    transform: translateY(1px);
     box-shadow: 0 1px 4px rgba(160, 212, 104, 0.1);
   }
 
   .shell-button-icon {
     font-size: 1rem;
+    line-height: 1;
     display: inline-block;
     width: 1.2rem;
     text-align: center;
@@ -38,6 +50,7 @@
   .shell-button-label {
     white-space: nowrap;
     font-size: 0.8125rem;
+    line-height: 1;
   }
 }
 
