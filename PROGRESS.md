@@ -7,6 +7,107 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-23 — Status-bar pwd displays Windows paths with backslashes
+
+User request (before committing the branch): the status bar showed the
+backend's forward-slash cwd (`C:/Users/chm2`) — correct data, wrong
+presentation. Display-only fix, platform-neutral by shape rather than by
+host:
+
+- `src/platform/displayPath.js` (new, pure): `formatDisplayPath(cwd)`
+  re-renders only unambiguously Windows-local paths (drive-letter
+  `C:…`, UNC `\\…` / `//…`) with backslash separators; POSIX paths
+  (`/home/…`, `/mnt/c/…`, `/`) and relative paths pass through
+  untouched, so a future Linux port shows native separators unchanged.
+- `StatusBar.jsx` renders `formatDisplayPath(pwd)`; the raw `pwd` still
+  drives the Explorer gate and click handler, and cwd inheritance is
+  untouched (backend normalises for Explorer itself).
+- `npm run test`: **240 passed** (235 + 5 new `displayPath` tests);
+  `build:react` succeeds.
+
+## 2026-12-22 (23:56) — Open-in-Explorer opened Documents: forward-slash paths
+
+User reported the new feature "always opens Documents no matter current
+path". Root cause found live, not in the cwd source:
+
+- `tauri-pilot ipc open_path_in_explorer` with a backslash path
+  (`C:\Users\chm2\explorer-probe-12345`) opened the folder correctly;
+  the same path with forward slashes (`C:/Users/…`) opened a new
+  **Documents** window while returning `{success:true}`.
+- Reproduced in isolation with P/Invoke `ShellExecuteW` (no app code):
+  Explorer's command-line parser ignores a quoted forward-slash
+  parameter and falls back to its default folder, yet still returns a
+  success code — invisible to the caller. Both cwd sources emit forward
+  slashes (PEB normalisation, OSC 7), so every real invocation hit it;
+  F15 reveal was unaffected only because editor `filePath`s are
+  OS-native backslash paths.
+- Fix (`commands/files.rs`): `explorer_param_path` normalises `/` →
+  `\` before building the `/select,"…"` / `"…"` parameter, used by both
+  `reveal_in_explorer` and `open_dir_in_explorer`. Unit-tested
+  (`explorer_param_path_normalises_separators`). No renderer change.
+- Verification: `cargo test` **84 passed** (83 + 1); `cargo build`
+  relinked `target/debug/flexclaude-terminal.exe`. Live re-check still
+  needs the user to restart their running debug instance (PID 1244,
+  started 23:48 — not started by me, so left running; a second instance
+  would exit fatally on the quake shortcut).
+
+## 2026-12-22 — Open current path in Explorer (terminal context menu + status bar)
+
+**Branch `feat/status-bar`**, uncommitted. User request: an
+"Open current path in Explorer" entry on the terminal right-click menu
+"whenever possible", plus a folder icon before the status-bar path that
+opens it in Explorer on click. Built on the F17 pwd slice: the cwd source
+is `get_terminal_cwd` (OSC 7 / PEB), so both entry points share one
+"whenever possible" rule — a WSL terminal's Linux cwd (`/home/…`,
+`/mnt/c/…`) and a shell that has reported nothing yet are not openable
+in Windows Explorer.
+
+### Implementation
+
+- Backend — `src-tauri/src/commands/files.rs`: new `open_path_in_explorer`
+  (registered in `lib.rs` next to `reveal_file_in_explorer`). Guard
+  `validate_explorer_dir_path` (extracted, unit-tested, no spawn): non-empty
+  path that stats as an existing directory. Launch reuses the F15
+  `ShellExecuteW` pattern, refactored into a shared `shell_execute_explorer`
+  helper (`reveal_in_explorer` keeps its `/select,"…"` form verbatim; the
+  folder form passes the quoted path as the sole parameter, so spaces
+  survive). Fire-and-forget, same as F15: explorer's non-zero exit code is
+  never inspected. Renderer: `electronAPICompat.js` gains
+  `openPathInExplorer(path)`.
+- `src/platform/explorerPath.js` (new, pure): `isExplorerOpenablePath(cwd)`
+  accepts only drive-letter (`C:\…` / `C:/…`) and UNC (`\\server\share\…`)
+  paths; rejects POSIX/WSL, relative, drive-relative and non-strings.
+  Both entry points gate on it, so they cannot disagree; the backend's
+  stat check remains the real guard.
+- Terminal context menu (`TerminalComponent.jsx`): new item between Split
+  and Copy (menu clamp sizes bumped to 210×280). `fetchExplorerPath()`
+  reads `get_terminal_cwd` + the gate; on menu open it sets
+  `canOpenInExplorer` (functional `setContextMenu` update, so a closed/
+  replaced menu is untouched), and on click it re-fetches so a `cd` after
+  opening the menu still opens the fresh directory. Failures log only.
+- Status bar (`StatusBar.jsx` / `status-bar.scss`): folder-icon `<button>`
+  (inline SVG, `currentColor`, `aria-label`/`title` "Open current path in
+  Explorer") rendered before the path only when `isExplorerOpenablePath(pwd)`.
+  Click re-fetches the focused terminal's cwd (falls back to the displayed
+  path only if the re-read fails; a successful re-read with no openable
+  cwd opens nothing). Bar is now a flex row (`__pwd` flexes with ellipsis,
+  icon fixed).
+
+### Verification
+
+- `npm run test`: **235 passed** (230 + 5 new `explorerPath` tests).
+- `cargo test`: **83 passed** (82 + `explorer_dir_path_guard`), 5 ignored.
+- `npm run build:react`: succeeds; `.status-bar__open` present in the
+  compiled `StatusBar-*.css`; both entry points + `open_path_in_explorer`
+  in the built chunks.
+- **Live check still open**: a user's release build (PID 4124, started
+  23:02) owns the quake shortcut, and a second Tauri instance exits fatally
+  on registration failure, so no debug instance was launched. Next live
+  session: quit the release build, `npm run dev`, then right-click a
+  Windows terminal (item enabled, Explorer opens the cwd; `cd` first) and
+  click the status-bar folder icon; confirm the item is disabled / the
+  icon hidden on a WSL tab.
+
 ## 2026-12-22 — PEB cwd fallback for cmd and bash.exe (Clink-proof)
 
 **Branch `feat/status-bar`** (same branch as the status-bar slice). User

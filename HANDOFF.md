@@ -7,16 +7,27 @@ or the proof. The plan, design and decision log live in `PORTING_PLAN.md`.
 
 ## Current state
 
-**Branch `feat/status-bar`** (from `main`; changes **uncommitted**,
-committing is left to the user). Latest work: **F17 first slice — a
-one-line status bar** at the bottom showing only the focused terminal's
-pwd (500 ms poll of `get_terminal_cwd`), plus the **PEB cwd fallback**
-for `cmd` and `bash.exe` custom shells (`pty/peb_cwd.rs`): live-verified
-— cmd under Clink tracks `cd`, git-bash tracks `cd /c/…` and
-`cd /home` (`E:/msys64/home`), status bar follows. OSC 7 hooks remain
-the source for pwsh/wps/wsl. See PROGRESS.md. The pre-existing
-uncommitted `TopBar.jsx`/`app.scss`/`shell-button.scss` edits predate
-this session.
+**Branch `feat/status-bar`** — committed and merged to `main`
+2026-12-23 (see `git log`); working tree clean except the notes below.
+Latest work: **Open current path in Explorer** — terminal context-menu
+item (between Split and Copy, cwd-gated via `get_terminal_cwd` +
+`src/platform/explorerPath.js`; re-fetches on click) and a clickable
+folder icon before the status-bar pwd, both opening the focused
+terminal's cwd through the new Rust `open_path_in_explorer` command
+(`commands/files.rs`, `ShellExecuteW` like F15 reveal; folder-only
+guard). Only Windows-local paths are openable: WSL Linux cwds get a
+disabled menu item / no icon. The status bar renders Windows-local
+paths with backslashes (`src/platform/displayPath.js`, shape-based so
+POSIX paths stay untouched for a future Linux port). Verified: vitest
+240, cargo 84, `build:react`; first live test caught a forward-slash
+Explorer-parsing bug (opened Documents) — fixed, restart needed to
+re-verify (see Next steps). Before that: **F17 first slice — a
+one-line status bar** showing only the focused terminal's pwd (500 ms
+poll of `get_terminal_cwd`), plus the **PEB cwd fallback** for `cmd`
+and `bash.exe` custom shells (`pty/peb_cwd.rs`): live-verified — cmd
+under Clink tracks `cd`, git-bash tracks `cd /c/…` and `cd /home`
+(`E:/msys64/home`), status bar follows. OSC 7 hooks remain the source
+for pwsh/wps/wsl. See PROGRESS.md.
 
 The top bar is now a
 **floating rounded center pill** (absolute, `top: 12px`, centered via
@@ -89,8 +100,8 @@ FlexLayout's internal tab drag). Mechanics + evidence in PROGRESS.md:
 
 | Piece | State |
 |---|---|
-| Renderer (`src/`) | M6 + all F/P features + Batch 2 + fixes + file-drop (now native DnD) + close-focus & launch-focus fixes + palette Quit + optimizations #1/#2/#4 + floating top bar + dirty-dot fix (`feat/floating-topbar`, uncommitted); vitest **230 tests** |
-| `src-tauri` | M6 + F1 cwd, clipboard, presets, history, log rotation, F15 reveal, F14 mtime, F16 pwd, F23 shortcuts; native drag-drop enabled; optimizations #3/#5; 79 cargo tests |
+| Renderer (`src/`) | M6 + all F/P features + Batch 2 + fixes + file-drop (now native DnD) + close-focus & launch-focus fixes + palette Quit + optimizations #1/#2/#4 + floating top bar + dirty-dot fix + open-in-Explorer (context menu + status-bar folder icon); vitest **240 tests** |
+| `src-tauri` | M6 + F1 cwd, clipboard, presets, history, log rotation, F15 reveal, F14 mtime, F16 pwd, F23 shortcuts, `open_path_in_explorer`; native drag-drop enabled; optimizations #3/#5; 84 cargo tests |
 | Vendored PTY | unchanged: `portable-pty` 0.9.0 + P1/P2, `PATCHES.md` |
 | Deps | tauri 2.13.1, monaco 0.58.0; skips documented in PROGRESS.md |
 
@@ -102,14 +113,23 @@ still **GATED by the user** — do not expand it unprompted.
 
 ## Next steps
 
-1. **Clean up test tabs** in `%APPDATA%\com.example.flexclaude-terminal\config.json`
+1. **Restart the dev instance to pick up the Open-in-Explorer fix**
+   (2026-12-22 23:56): forward-slash cwds were ignored by Explorer's
+   parameter parser (opened Documents, success code anyway); `files.rs`
+   now normalises `/`→`\` before `ShellExecuteW` (84 cargo tests pass,
+   debug exe rebuilt — but the running instance still has the old code).
+   Quit it, `npm run dev`, then confirm: right-click a Windows terminal →
+   "Open current path in Explorer" enabled and opens the cwd (after a
+   `cd` too); status-bar folder icon opens it; on a WSL tab the item is
+   disabled and the icon hidden.
+2. **Clean up test tabs** in `%APPDATA%\com.example.flexclaude-terminal\config.json`
    (grew during drag testing, plus an "Editor 2" tab from the optimization
    live check) — optional; the user may prefer to close them in-app.
    (The "cmd 2" terminal tab was closed during the close-focus live check;
    a "drv.txt" editor test tab remains.)
-2. **Future run (user-deferred, do not start unprompted)**: flexlayout-react
+3. **Future run (user-deferred, do not start unprompted)**: flexlayout-react
    0.7.15 → 0.11.2 upgrade and @xterm/xterm 5.5 → 6.0 (reasons in PROGRESS.md).
-3. Pre-release gates parked by user decision: M5 packaging/updater, M4 perf
+4. Pre-release gates parked by user decision: M5 packaging/updater, M4 perf
    battery, M3 B1/B2/B6.
 
 ## Known rough edges, expected and not bugs
