@@ -1,9 +1,12 @@
 //! `read_text_file` / `write_text_file` (roadmap F9): plain text I/O for
 //! file-backed editor tabs, plus `reveal_file_in_explorer` (F15: the
 //! editor's "Open File location" menu item reveals the bound file in
-//! Windows Explorer) and `get_file_mtime` (F14: external-change detection —
-//! the renderer polls the bound file's last-modified time to flag a tab
-//! whose file changed on disk after it was opened).
+//! Windows Explorer), `open_path_in_explorer` (terminal cwd: the context
+//! menu's "Open current path in Explorer" and the status-bar folder icon
+//! open the terminal's working directory in Explorer) and `get_file_mtime`
+//! (F14: external-change detection — the renderer polls the bound file's
+//! last-modified time to flag a tab whose file changed on disk after it
+//! was opened).
 //!
 //! Why not `tauri-plugin-fs`: every command in this crate resolves to the
 //! `{success, ...}` envelope and never rejects (plan §3.1) — plugin-fs
@@ -142,18 +145,66 @@ pub fn reveal_file_in_explorer(path: String) -> Value {
     }
 }
 
-/// Spawns Explorer via `ShellExecuteW` so the parameters reach
+/// Terminal cwd guard: non-empty path that stats as an existing directory.
+/// Mirrors `validate_reveal_path` but for folders — a WSL terminal's Linux
+/// cwd (`/home/…`) fails the `is_dir` stat on Windows, and the renderer
+/// additionally filters non-Windows paths before calling (see
+/// `src/platform/explorerPath.js`). Extracted from `open_path_in_explorer`
+/// so the validation is unit-testable without spawning Explorer.
+fn validate_explorer_dir_path(path: &str) -> Result<std::path::PathBuf, String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err("empty path".to_owned());
+    }
+    let p = std::path::Path::new(trimmed);
+    match std::fs::metadata(p) {
+        Err(e) => Err(format!("cannot stat {trimmed}: {e}")),
+        Ok(m) if !m.is_dir() => Err(format!("{trimmed} is not a directory")),
+        Ok(_) => Ok(p.to_path_buf()),
+    }
+}
+
+/// Open a directory in Windows Explorer (`explorer "<path>"`), backing the
+/// terminal context menu's "Open current path in Explorer" and the
+/// status-bar folder icon. Fire-and-forget like `reveal_file_in_explorer`:
+/// `explorer.exe` exits non-zero even on success, so the exit status is
+/// never inspected; the only real failure is the shell refusing to launch
+/// it (see `shell_execute_explorer`).
+#[tauri::command]
+pub fn open_path_in_explorer(path: String) -> Value {
+    let p = match validate_explorer_dir_path(&path) {
+        Ok(p) => p,
+        Err(e) => return err(e),
+    };
+    match open_dir_in_explorer(&p) {
+        Ok(()) => ok(&[]),
+        Err(e) => err(e),
+    }
+}
+
+/// Explorer's command-line parser only recognises backslash paths: a
+/// quoted forward-slash parameter (`"C:/Users/…"`) is silently ignored and
+/// Explorer falls back to its default folder — verified live 2026-12-22
+/// (the cwd sources both emit forward slashes: PEB normalisation and OSC
+/// 7), and `ShellExecuteW` still returns success, so the fallback is
+/// invisible to the caller. `Path` preserves the caller's separators, so
+/// normalise before handing the path to Explorer.
+fn explorer_param_path(path: &Path) -> String {
+    path.display().to_string().replace('/', "\\")
+}
+
+/// Launches Explorer via `ShellExecuteW` so the parameters reach
 /// CreateProcess verbatim: the classic `explorer /select,"C:\dir\file.txt"`
 /// form with the path quoted (spaces survive). `std::process::Command::arg`
 /// would re-quote the whole argument (`"/select,\"…\""`), which Explorer's
-/// command-line parser does not reliably accept.
+/// command-line parser does not reliably accept. The plain folder form
+/// passes the quoted path as the sole parameter.
 #[cfg(windows)]
-fn reveal_in_explorer(path: &Path) -> Result<(), String> {
+fn shell_execute_explorer(parameters: &str) -> Result<(), String> {
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     use windows::core::PCWSTR;
 
-    let parameters = format!("/select,\"{}\"", path.display());
     let wide: Vec<u16> = parameters.encode_utf16().chain(std::iter::once(0)).collect();
     let verb: Vec<u16> = "open".encode_utf16().chain(std::iter::once(0)).collect();
     let file: Vec<u16> = "explorer.exe".encode_utf16().chain(std::iter::once(0)).collect();
@@ -182,9 +233,24 @@ fn reveal_in_explorer(path: &Path) -> Result<(), String> {
     }
 }
 
+#[cfg(windows)]
+fn reveal_in_explorer(path: &Path) -> Result<(), String> {
+    shell_execute_explorer(&format!("/select,\"{}\"", explorer_param_path(path)))
+}
+
+#[cfg(windows)]
+fn open_dir_in_explorer(path: &Path) -> Result<(), String> {
+    shell_execute_explorer(&format!("\"{}\"", explorer_param_path(path)))
+}
+
 #[cfg(not(windows))]
 fn reveal_in_explorer(_path: &Path) -> Result<(), String> {
     Err("revealing files in Explorer is only supported on Windows".to_owned())
+}
+
+#[cfg(not(windows))]
+fn open_dir_in_explorer(_path: &Path) -> Result<(), String> {
+    Err("opening folders in Explorer is only supported on Windows".to_owned())
 }
 
 #[cfg(test)]
@@ -243,6 +309,56 @@ mod tests {
         assert!(validate_reveal_path(&dir.to_string_lossy()).is_err());
 
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// `open_path_in_explorer`: the directory guard only. The launch itself
+    /// is deliberately not tested — `cargo test` must not open real
+    /// Explorer windows, and explorer.exe exits non-zero even on success,
+    /// so there is no reliable exit status to assert on anyway.
+    #[test]
+    fn explorer_dir_path_guard() {
+        let dir = std::env::temp_dir().join(format!("f17-explorer-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("sample.txt");
+        std::fs::write(&file, "x").unwrap();
+
+        // Existing directory passes.
+        assert!(validate_explorer_dir_path(&dir.to_string_lossy()).is_ok());
+        // Guards: empty/whitespace, missing path, regular file, and a
+        // Linux-style WSL cwd (not a Windows directory).
+        assert!(validate_explorer_dir_path("").is_err());
+        assert!(validate_explorer_dir_path("   ").is_err());
+        let missing = dir.join("nope");
+        assert!(validate_explorer_dir_path(&missing.to_string_lossy()).is_err());
+        assert!(validate_explorer_dir_path(&file.to_string_lossy()).is_err());
+        assert!(validate_explorer_dir_path("/home/user").is_err());
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Explorer parameter form: forward slashes (what the cwd sources
+    /// emit) become backslashes, backslashes pass through untouched, and
+    /// a forward-slash UNC becomes a real UNC. No spawn — the launch
+    /// behaviour itself was verified live against ShellExecuteW.
+    #[test]
+    fn explorer_param_path_normalises_separators() {
+        assert_eq!(
+            explorer_param_path(Path::new("C:/Users/chm2/explorer-probe")),
+            r"C:\Users\chm2\explorer-probe"
+        );
+        assert_eq!(
+            explorer_param_path(Path::new(r"C:\Users\chm2\explorer-probe")),
+            r"C:\Users\chm2\explorer-probe"
+        );
+        assert_eq!(
+            explorer_param_path(Path::new("//server/share/dir")),
+            r"\\server\share\dir"
+        );
+        // Mixed separators, as a hand-joined path might produce.
+        assert_eq!(
+            explorer_param_path(Path::new("C:/Users\\chm2")),
+            r"C:\Users\chm2"
+        );
     }
 
     /// F14: the mtime read + guards. The change *comparison* itself is pure

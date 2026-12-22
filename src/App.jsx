@@ -39,6 +39,7 @@ const TerminalComponent = lazy(() => import('./components/TerminalComponent.jsx'
 const EditorComponent = lazy(() => import('./components/EditorComponent.jsx'));
 const SpreadsheetComponent = lazy(() => import('./components/SpreadsheetComponent.jsx'));
 const TopBar = lazy(() => import('./components/TopBar.jsx'));
+const StatusBar = lazy(() => import('./components/StatusBar.jsx'));
 const SettingsModal = lazy(() => import('./components/SettingsModal.jsx'));
 const CommandPalette = lazy(() => import('./components/CommandPalette.jsx'));
 
@@ -1804,6 +1805,12 @@ const App = () => {
           />
         )}
       </div>
+      {/* F17 (first slice): one-line status bar — focused terminal's pwd,
+          empty for non-terminal focus. Lazy like the top bar so the main
+          chunk stays lean; renders the same empty bar while unloaded. */}
+      <Suspense fallback={<footer className="status-bar" aria-label="Status bar" />}>
+        <StatusBar model={model} />
+      </Suspense>
       {settingsOpen && (
         <Suspense fallback={null}>
           <SettingsModal

@@ -92,7 +92,7 @@ const TopBar = ({ onComponentMouseDown, onShellMouseDown, onAddSplitTerminal, on
                `onAddSplitTerminal` prop is kept for callers/tests. */}
          </div>
 
-<div className="shell-buttons">
+          <div className="shell-buttons">
             {availableShells.map((shell) => (
               <ShellButton
                 key={shell.id}

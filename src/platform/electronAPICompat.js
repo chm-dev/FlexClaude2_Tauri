@@ -102,6 +102,11 @@ window.electronAPI = {
   // item calls this. Usual `{success,...}` envelope — Explorer's own exit
   // code is never surfaced (it is non-zero even on success).
   revealFileInExplorer: (path) => invoke('reveal_file_in_explorer', { path }),
+  // Open a *directory* in Windows Explorer (`explorer "<path>"`) — the
+  // terminal context menu's "Open current path in Explorer" and the
+  // status-bar folder icon. Same envelope / fire-and-forget semantics as
+  // revealFileInExplorer; the backend rejects non-directories.
+  openPathInExplorer: (path) => invoke('open_path_in_explorer', { path }),
   // F14: external-change detection for file-backed editor tabs. Resolves to
   // `{success:true, mtimeMs}` (last-modified time, ms since the Unix epoch)
   // or `{success:false, error}`. The editor records this when a tab opens and

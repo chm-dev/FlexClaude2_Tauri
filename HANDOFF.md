@@ -1,14 +1,35 @@
 # Handoff
 
-Last updated: 2026-12-20. This file is small on purpose — only what the next
+Last updated: 2026-12-22. This file is small on purpose — only what the next
 session needs. All history, evidence and implementation detail lives in
 `PROGRESS.md` (chronological, newest first); consult it when you need the why
 or the proof. The plan, design and decision log live in `PORTING_PLAN.md`.
 
 ## Current state
 
-**Branch `feat/floating-topbar`** (created from a clean `main`; changes
-**uncommitted**, committing is left to the user). The top bar is now a
+**Branch `feat/status-bar`** — committed and merged to `main`
+2026-12-23 (see `git log`); working tree clean except the notes below.
+Latest work: **Open current path in Explorer** — terminal context-menu
+item (between Split and Copy, cwd-gated via `get_terminal_cwd` +
+`src/platform/explorerPath.js`; re-fetches on click) and a clickable
+folder icon before the status-bar pwd, both opening the focused
+terminal's cwd through the new Rust `open_path_in_explorer` command
+(`commands/files.rs`, `ShellExecuteW` like F15 reveal; folder-only
+guard). Only Windows-local paths are openable: WSL Linux cwds get a
+disabled menu item / no icon. The status bar renders Windows-local
+paths with backslashes (`src/platform/displayPath.js`, shape-based so
+POSIX paths stay untouched for a future Linux port). Verified: vitest
+240, cargo 84, `build:react`; first live test caught a forward-slash
+Explorer-parsing bug (opened Documents) — fixed, restart needed to
+re-verify (see Next steps). Before that: **F17 first slice — a
+one-line status bar** showing only the focused terminal's pwd (500 ms
+poll of `get_terminal_cwd`), plus the **PEB cwd fallback** for `cmd`
+and `bash.exe` custom shells (`pty/peb_cwd.rs`): live-verified — cmd
+under Clink tracks `cd`, git-bash tracks `cd /c/…` and `cd /home`
+(`E:/msys64/home`), status bar follows. OSC 7 hooks remain the source
+for pwsh/wps/wsl. See PROGRESS.md.
+
+The top bar is now a
 **floating rounded center pill** (absolute, `top: 12px`, centered via
 `translateX(-50%)`, `border-radius: 5px`, shadow) overlaying a
 full-height layout — all items/interactions kept, closing ✕ removed,
@@ -17,7 +38,11 @@ same as terminal focus), Escape hides the bar when it is focused
 (same hide + focus-restore as Ctrl+T close; live-verified, including
 the focus-outside negative case). Live-verified geometry/items (details in
 PROGRESS.md); the blue focus ring itself was only statically verified
-(headless focus never activates the window — see rough edges). The
+(headless focus never activates the window — see rough edges). All
+buttons (component, shell, settings) now share one 32px height
+(`--top-bar-button-height`, `border-box`, `line-height: 1`) with
+container `gap` spacing — build + compiled-CSS verified 2026-12-22,
+live Ctrl+T glance still open (bar hidden by default). The
 **native Tauri drag-and-drop rewrite** is **committed** (6e45316) and merged.
 Files dropped from Explorer open **file-backed** (real path → "Open File
 location") **and land where you release them** (drop zones + splits, parity with
@@ -75,26 +100,36 @@ FlexLayout's internal tab drag). Mechanics + evidence in PROGRESS.md:
 
 | Piece | State |
 |---|---|
-| Renderer (`src/`) | M6 + all F/P features + Batch 2 + fixes + file-drop (now native DnD) + close-focus & launch-focus fixes + palette Quit + optimizations #1/#2/#4 + floating top bar + dirty-dot fix (`feat/floating-topbar`, uncommitted); vitest **230 tests** |
-| `src-tauri` | M6 + F1 cwd, clipboard, presets, history, log rotation, F15 reveal, F14 mtime, F16 pwd, F23 shortcuts; native drag-drop enabled; optimizations #3/#5; 79 cargo tests |
+| Renderer (`src/`) | M6 + all F/P features + Batch 2 + fixes + file-drop (now native DnD) + close-focus & launch-focus fixes + palette Quit + optimizations #1/#2/#4 + floating top bar + dirty-dot fix + open-in-Explorer (context menu + status-bar folder icon); vitest **240 tests** |
+| `src-tauri` | M6 + F1 cwd, clipboard, presets, history, log rotation, F15 reveal, F14 mtime, F16 pwd, F23 shortcuts, `open_path_in_explorer`; native drag-drop enabled; optimizations #3/#5; 84 cargo tests |
 | Vendored PTY | unchanged: `portable-pty` 0.9.0 + P1/P2, `PATCHES.md` |
 | Deps | tauri 2.13.1, monaco 0.58.0; skips documented in PROGRESS.md |
 
 ## Feature backlog
 
-F13–F23 are **done** (details in PROGRESS.md). Only **F17 — status bar** remains,
-**GATED by the user** (more specifics needed) — do not start it unprompted.
+F13–F23 are **done** (details in PROGRESS.md). **F17 — status bar** has its
+first slice (pwd only, `feat/status-bar`); further status-bar content is
+still **GATED by the user** — do not expand it unprompted.
 
 ## Next steps
 
-1. **Clean up test tabs** in `%APPDATA%\com.example.flexclaude-terminal\config.json`
+1. **Restart the dev instance to pick up the Open-in-Explorer fix**
+   (2026-12-22 23:56): forward-slash cwds were ignored by Explorer's
+   parameter parser (opened Documents, success code anyway); `files.rs`
+   now normalises `/`→`\` before `ShellExecuteW` (84 cargo tests pass,
+   debug exe rebuilt — but the running instance still has the old code).
+   Quit it, `npm run dev`, then confirm: right-click a Windows terminal →
+   "Open current path in Explorer" enabled and opens the cwd (after a
+   `cd` too); status-bar folder icon opens it; on a WSL tab the item is
+   disabled and the icon hidden.
+2. **Clean up test tabs** in `%APPDATA%\com.example.flexclaude-terminal\config.json`
    (grew during drag testing, plus an "Editor 2" tab from the optimization
    live check) — optional; the user may prefer to close them in-app.
    (The "cmd 2" terminal tab was closed during the close-focus live check;
    a "drv.txt" editor test tab remains.)
-2. **Future run (user-deferred, do not start unprompted)**: flexlayout-react
+3. **Future run (user-deferred, do not start unprompted)**: flexlayout-react
    0.7.15 → 0.11.2 upgrade and @xterm/xterm 5.5 → 6.0 (reasons in PROGRESS.md).
-3. Pre-release gates parked by user decision: M5 packaging/updater, M4 perf
+4. Pre-release gates parked by user decision: M5 packaging/updater, M4 perf
    battery, M3 B1/B2/B6.
 
 ## Known rough edges, expected and not bugs
@@ -107,9 +142,12 @@ F13–F23 are **done** (details in PROGRESS.md). Only **F17 — status bar** rem
   assumes the WebView2 child-window client area == page viewport (offset ~0).
 * **The 10 MiB front-end drop gate is gone**; the backend's 20 MiB cap + UTF-8
   gate apply (oversized/binary → toast, no tab).
-* **F16 cwd tracing works only for PowerShell** — user-deferred, do not start
-  fixing unprompted (cmd blocked by Clink autorun; WSL unconfirmed). Recorded at
-  the user's request; the cwd/OSC 7 code in `src-tauri` is off-limits.
+* **F16 cwd tracing**: pwsh/wps/WSL via OSC 7 hooks; cmd and `bash.exe`
+  custom shells via the PEB fallback (`pty/peb_cwd.rs`, implemented
+  2026-12-22 on `feat/status-bar`) — both live-verified. Non-bash custom
+  shells still report no cwd (splits spawn in home). The old manyterm
+  `pid-cwd` approach was found and assessed first (PROGRESS.md): the PEB
+  read was ported, not the polling/helper-exe wrapper.
 * **Pilot `ipc save_settings`/`save_shells` don't update the running app's React
   state** (settings load once on mount) — backend changes need an app restart.
 * **The user's `openCommandPalette` binding is `f1`**, not the default. Live

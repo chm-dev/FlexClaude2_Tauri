@@ -10,6 +10,7 @@ import { useSettings } from '../hooks/useSettings.jsx';
 import { getTheme } from '../settings/themes.js';
 import { matchesBinding } from '../platform/shortcuts';
 import { captureScrollbackLines, parseHistoryEntry } from '../platform/scrollback';
+import { isExplorerOpenablePath } from '../platform/explorerPath';
 import '@xterm/xterm/css/xterm.css';
 
 // Highlight colours for the search decorations. These mirror the editor's
@@ -214,19 +215,56 @@ const TerminalComponent = ({ terminalId, shellId, initialCwd, onResize, onProces
   const [contextMenu, setContextMenu] = useState(null);
   const contextMenuRef = useRef(null);
 
+  // "Open current path in Explorer": fetch this terminal's cwd (OSC 7 /
+  // PEB, same source as the status bar) and open it in Explorer when it is
+  // a Windows-local directory. A WSL terminal's Linux cwd or a shell that
+  // has reported nothing yet yields no openable path — the caller then
+  // shows the item disabled / skips silently. The fetch runs on menu open
+  // (to gate the item) and again on click (the path may have moved in
+  // between); only the click result opens anything.
+  const fetchExplorerPath = async () => {
+    try {
+      const res = await window.electronAPI?.getTerminalCwd(terminalId);
+      const cwd = res?.success ? res.cwd : null;
+      return isExplorerOpenablePath(cwd) ? cwd : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const openCurrentPathInExplorer = async () => {
+    const cwd = await fetchExplorerPath();
+    if (!cwd) return;
+    try {
+      const res = await window.electronAPI.openPathInExplorer(cwd);
+      if (res?.success === false) {
+        console.warn('Terminal context menu: open in Explorer failed:', res.error);
+      }
+    } catch (err) {
+      console.warn('Terminal context menu: open in Explorer failed:', err);
+    }
+  };
+
   const handleContextMenu = (event) => {
     event.preventDefault();
     event.stopPropagation();
     // Flip near the screen edges: clamp so the menu stays fully visible.
-    // Sizes approximate the rendered menu (6 items + separators).
-    const menuWidth = 200;
-    const menuHeight = 250;
+    // Sizes approximate the rendered menu (7 items + separators).
+    const menuWidth = 210;
+    const menuHeight = 280;
     const x = Math.max(4, Math.min(event.clientX, window.innerWidth - menuWidth - 4));
     const y = Math.max(4, Math.min(event.clientY, window.innerHeight - menuHeight - 4));
     setContextMenu({
       x,
       y,
       hasSelection: Boolean(xtermRef.current?.getSelection()),
+      canOpenInExplorer: false,
+    });
+    // Gate "Open current path in Explorer" on this terminal's current cwd.
+    // Functional update so a menu closed (or replaced) before the fetch
+    // resolves is left alone.
+    fetchExplorerPath().then((cwd) => {
+      setContextMenu((prev) => (prev ? { ...prev, canOpenInExplorer: Boolean(cwd) } : prev));
     });
   };
 
@@ -1034,6 +1072,13 @@ const TerminalComponent = ({ terminalId, shellId, initialCwd, onResize, onProces
           <button type="button" role="menuitem" className="terminal-context-menu-item"
             onClick={() => { closeContextMenu(); onSplitTerminal?.(); }}>
             Split
+          </button>
+          <div className="terminal-context-menu-separator" />
+          <button type="button" role="menuitem" className="terminal-context-menu-item"
+            disabled={!contextMenu.canOpenInExplorer}
+            title={contextMenu.canOpenInExplorer ? undefined : 'Current path is not available in Windows Explorer'}
+            onClick={() => { closeContextMenu(); openCurrentPathInExplorer(); }}>
+            Open current path in Explorer
           </button>
           <div className="terminal-context-menu-separator" />
           <button type="button" role="menuitem" className="terminal-context-menu-item"

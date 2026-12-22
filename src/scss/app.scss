@@ -388,6 +388,13 @@
 // closing ✕ was removed. Centered with left:50% + translateX(-50%) so it
 // stays centered regardless of its own (variable) width.
 .top-bar {
+  // Shared height for every button in the bar (component, shell and
+  // settings): each button sets `height: var(--top-bar-button-height)` with
+  // `box-sizing: border-box` and `line-height: 1`, so all boxes — and the
+  // icon/label inside them — sit on the same vertical axis. Shell buttons
+  // (shell-button.scss) fall back to 32px when used outside the bar.
+  --top-bar-button-height: 32px;
+
   background        : var(--bg-secondary);
   border            : 1px solid var(--border-color);
   border-radius     : 5px;
@@ -429,16 +436,22 @@
     flex-shrink    : 0;
 
     .component-buttons {
-      display: flex;
-      gap    : 8px;
+      display    : flex;
+      align-items: center;
+      gap        : 8px;
 
       .component-button {
         background   : var(--bg-primary);
         border       : 1px solid var(--border-color);
         color        : var(--text-primary);
-        padding      : 6px 12px;
+        // Fixed shared height + border-box: padding is horizontal only,
+        // so the box height no longer depends on each label's line-height.
+        box-sizing   : border-box;
+        height       : var(--top-bar-button-height);
+        padding      : 0 12px;
         border-radius: 4px;
         font-size    : 12px;
+        line-height  : 1;
         cursor       : pointer;
         transition   : all 0.2s ease;
         display      : flex;
@@ -461,13 +474,24 @@
         }
 
         .component-icon {
-          font-size: 14px;
+          font-size  : 14px;
+          line-height: 1;
         }
 
         .component-name {
           font-weight: 500;
+          line-height: 1;
         }
       }
+    }
+
+    // Same flex metrics as .component-buttons (centered, 8px gap) so shell
+    // buttons line up with the component buttons; spacing comes from the
+    // container gap, not per-button margins (see shell-button.scss).
+    .shell-buttons {
+      display    : flex;
+      align-items: center;
+      gap        : 8px;
     }
   }
 
@@ -481,14 +505,17 @@
       border         : none;
       color          : var(--text-primary);
       // 2x glyph per user request (2026-12-14); line-height 1 keeps the
-      // larger cog optically centered in the unchanged button box.
+      // larger cog optically centered in the button box. Height is the
+      // shared --top-bar-button-height (not 28px) so the box aligns with
+      // the component/shell buttons; the 30px glyph still fits inside it.
       font-size      : 30px;
       line-height    : 1;
       cursor         : pointer;
       transition     : all 0.2s ease;
       border-radius  : 2px;
+      box-sizing     : border-box;
       width          : 36px;
-      height         : 28px;
+      height         : var(--top-bar-button-height);
       display        : flex;
       align-items    : center;
       justify-content: center;

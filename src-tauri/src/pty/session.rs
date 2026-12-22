@@ -309,6 +309,11 @@ pub struct Terminal {
     /// shell reports one — split/new-tab then inherits nothing and spawns
     /// in home, the pre-F1 behaviour.
     cwd: Arc<Mutex<Option<String>>>,
+    /// PEB fallback (see [`super::peb_cwd`]): for `cmd` and `bash.exe`
+    /// custom shells the cwd comes from the child process's PEB on demand
+    /// instead of the OSC 7 tracker, which Clink / an unhooked bash never
+    /// feeds. Computed once at spawn from the shell id / executable.
+    peb_eligible: bool,
 }
 
 impl Terminal {
@@ -362,9 +367,20 @@ impl Terminal {
         let _ = self.killer.lock().unwrap().kill();
     }
 
-    /// F1: the shell's current working directory, if it has reported one
-    /// (OSC 7). Read by `get_terminal_cwd` so a split can inherit it.
+    /// F1: the shell's current working directory. Read by
+    /// `get_terminal_cwd` so a split can inherit it.
+    ///
+    /// PEB-eligible shells (`cmd`, `bash.exe` custom shells) are queried
+    /// live from the child process's PEB — `cd` is visible on the next
+    /// call and Clink / rc-file interference cannot hide it. If the PEB
+    /// read fails, fall back to the OSC 7 tracker; all other shells use
+    /// the tracker alone (PowerShell's PEB never tracks `Set-Location`).
     pub fn cwd(&self) -> Option<String> {
+        if self.peb_eligible {
+            if let Some(cwd) = super::peb_cwd::query_process_cwd(self.pid) {
+                return Some(cwd);
+            }
+        }
         self.cwd.lock().unwrap().clone()
     }
 }
@@ -401,6 +417,9 @@ pub fn spawn(
     // `CommandBuilder` starts from the process environment, so this only adds
     // or overrides. `TERM` is set by hand because, unlike node-pty, there is no
     // `name` option to derive it from (plan §2.3, R6).
+    // PEB fallback eligibility (cmd / bash.exe): decided on the un-hooked
+    // shell — `with_cwd_hook` only rewrites args, never id or executable.
+    let peb_eligible = super::peb_cwd::peb_cwd_eligible(&shell.id, &shell.executable);
     // F1/F16: each built-in shell gets an OSC 7 cwd hook so splits can inherit
     // the directory; `inherited_cwd` (a split's source dir) is baked into the
     // WSL hook as a `cd`. Custom shells are used verbatim (no hook, F11).
@@ -632,6 +651,7 @@ pub fn spawn(
         closing,
         replay,
         cwd: cwd_tracker,
+        peb_eligible,
     }))
 }
 
@@ -964,6 +984,7 @@ mod tests {
             closing: Arc::new(AtomicBool::new(false)),
             replay: Arc::new(Mutex::new(ReplayBuf::new())),
             cwd: Arc::new(Mutex::new(None)),
+            peb_eligible: false,
         };
 
         // Three batches at t=100, 200, 300; the renderer's last capture was
