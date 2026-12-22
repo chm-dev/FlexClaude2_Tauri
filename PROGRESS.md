@@ -7,6 +7,254 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-22 — PEB cwd fallback for cmd and bash.exe (Clink-proof)
+
+**Branch `feat/status-bar`** (same branch as the status-bar slice). User
+approved the PEB fallback assessed 2026-12-22. Renderer untouched —
+`get_terminal_cwd` was already the single source; only the backend's
+answer for `cmd` / `bash.exe` shells changed.
+
+### Implementation
+
+- `src-tauri/src/pty/peb_cwd.rs` (new): `query_process_cwd(pid)` reads
+  the target's PEB `CurrentDirectoryPath` via `OpenProcess` +
+  `NtQueryInformationProcess` (ProcessBasicInformation for the PEB,
+  ProcessWow64Information to pick the 32-bit layout) + `ReadProcessMemory`
+  — plain `extern "system"` FFI, no new crate. `peb_cwd_eligible` gates
+  on shell id `cmd` or an executable whose file name is `bash.exe`
+  (case-insensitive); `normalize_peb_path` converts `C:\x\` → `C:/x`
+  and rejects non-drive paths. Pure helpers are unit-tested; two
+  `#[ignore]`d live tests spawn cmd.exe / MSYS2 bash.exe in a known cwd
+  under ConPTY and assert the PEB read.
+- `src-tauri/src/pty/session.rs`: `Terminal` gains `peb_eligible`
+  (computed in `spawn` from the un-hooked shell). `Terminal::cwd()`
+  queries the PEB first for eligible shells (`pid` was already stored)
+  and falls back to the OSC 7 tracker when the read fails; all other
+  shells use the tracker alone. Pull-on-demand: fresh at
+  `get_terminal_cwd` time, no polling thread.
+- `src-tauri/src/commands/terminal.rs`: `get_terminal_cwd` doc updated.
+
+### Verification
+
+- `cargo test --lib`: **82 passed** (79 baseline + 3 peb_cwd unit
+  tests), 5 ignored. `peb_live` ignored tests: **2 passed**.
+- Live in the app (tauri-pilot): cmd tab (Clink autorun) reported
+  `C:/Users/chm2`, then `C:/Windows/System32` after `cd`; git-bash
+  reported `C:/Users/chm2`, `C:/Windows` after `cd /c/Windows`, and
+  `E:/msys64/home` after `cd /home`; the status bar followed the
+  focused git-bash tab. pwsh/WSL OSC 7 paths untouched.
+
+## 2026-12-22 — F17 first slice: one-line status bar with focused terminal's pwd
+
+**Branch `feat/status-bar`** (from `main`; uncommitted, as usual — the
+pre-existing `TopBar.jsx`/`app.scss`/`shell-button.scss` edits predate
+this session and were left untouched). User un-gated F17 for this slice:
+a small one-line status bar at the bottom holding only the pwd of the
+currently focused terminal; empty for non-terminal focus.
+
+### Implementation (renderer only, no backend change)
+
+- `src/components/StatusBar.jsx`: polls `get_terminal_cwd` every 500 ms
+  for the selected tab of the active tabset — the same definition of
+  "active" the split/cwd-inheritance paths use (`App.jsx`
+  `getActiveTerminalCwd`). Non-terminal tabs, no model, or a terminal
+  that has reported no cwd leave the bar empty. Polls skip while one is
+  in flight; a response is dropped when focus changed mid-flight
+  (stale-response guard via an `activeIdRef`); state only changes when
+  the value actually differs.
+- `src/scss/status-bar.scss`: 24 px bar (25 px with border), panel bg,
+  secondary text, ellipsis truncation, imported by the component like
+  `shell-button.scss`; `.layout-container { min-height: 0 }` so the
+  layout shrinks to fit it.
+- `src/App.jsx`: lazy `StatusBar` mounted after `.layout-container`
+  inside `.app` (already a flex column), with an empty-bar Suspense
+  fallback so the geometry never jumps while the chunk loads.
+
+### Verification
+
+- `npm run test`: 230 passed (unchanged — no test for the poll loop;
+  the value logic is a thin wrapper over the already-covered IPC).
+- `npm run build:react`: succeeds; `StatusBar-*.js`/`*.css` chunks
+  emitted, `.status-bar` present in the compiled CSS.
+- Live (tauri-pilot, debug build): focused `powershell 2` tab →
+  `C:/Users/chm2`; `ipc write_terminal` `Set-Location C:\Windows` →
+  bar showed `C:/Windows` within 2 s, and back to `C:/Users/chm2` on
+  returning. Focused `git-bash` tab → bar empty (no OSC 7 hook, per the
+  git-bash assessment). Bar measured 25 px, flush to the viewport
+  bottom. Dev instance stopped afterwards.
+
+## 2026-12-22 — cmd status-bar blank: confirmed Clink under ConPTY (not the bar)
+
+User reported the new status bar shows nothing for cmd and asked whether
+Clink is the cause. Verified end-to-end:
+
+- `get_terminal_cwd` for both live cmd tabs returns `{cwd: null}` even
+  after `cd C:\Windows\System32` (pwsh/WSL controls report correctly), so
+  the failure is backend tracing, not the status bar.
+- A temporary no-`/D` variant of `f16_live_cmd_emits_osc7` (removed
+  after the run) under ConPTY with Clink autorun parses **zero** OSC 7:
+  Clink v1.9.37 injects and renders its own powerline prompt (OSC 0
+  titles, OSC 8 `file:` hyperlink), so the `prompt` template carrying the
+  OSC 7 never executes. In a plain pipe Clink falls back to a plain
+  prompt and the hook *does* emit OSC 7 — the F16 record's "works with
+  `/D`" conclusion was right, but Clink's ConPTY behaviour was only
+  inferred, not tested, until now.
+- Fix remains the PEB-poll fallback for `cmd` (proven to track `cd`
+  under Clink autorun, 2026-12-22 assessment); `/D` is not an option —
+  it would strip the user's AutoRun/Clink.
+
+## 2026-12-22 — git-bash pwd tracing: none today; PEB poll is the viable route
+
+**Trigger** (user): pwsh and cmd pwd tracing work — what about git-bash,
+which is configured and working in the app? Investigation only, no code
+change.
+
+### Current state: no tracing for git-bash
+
+The user's "git-bash" is a custom profile (`custom-1` →
+`E:\msys64\usr\bin\bash.exe`, `args: []` — MSYS2 bash, not Git for
+Windows). `with_cwd_hook` matches only the four built-in ids, so custom
+shells get verbatim args and no hook; `get_terminal_cwd` returns `null`
+and splits spawn in `${HOMEPATH}`. The scanner parses OSC 7 only.
+
+### Dead ends ruled out empirically
+
+- **OSC 9;9**: the user's `~/.bashrc` sources Intelligent Terminal's
+  shell-integration v3, which emits `OSC 9;9;$PWD` per prompt — but only
+  when `INTELLIGENT_TERMINAL=1` is set (guard at script line 12), which
+  our app does not do. Verified: 0 OSC 9;9 and 0 OSC 7 in a bare
+  `bash -i` session. Parsing 9;9 would require depending on a
+  third-party script and setting a foreign env var — rejected.
+- **OSC 7 wrapper hook** (WSL pattern): `exec -i` is invalid syntax
+  (`exec bash -i` needed), `.bashrc` clobbers an env-imported
+  `PROMPT_COMMAND`, and `--rcfile <(...)` under `exec` mis-parses in
+  pipe tests. Most invasive of the three options; unproven under ConPTY.
+
+### Viable: PEB poll (same mechanism as the manyterm assessment above)
+
+Probed live on this machine: MSYS2 `bash.exe`'s PEB
+`CurrentDirectoryPath` tracks `cd` — `cd /c/Windows/System32` →
+`C:\Windows\System32\`, `cd /home` → `E:\msys64\home\` — in Windows form,
+ready for the existing `is_dir()` spawn filter. No spawn-arg changes, no
+dependence on user rc files. Same caveats as the cmd fallback: PEB layout
+is undocumented (WoW64 handling), and the poll must be gated on the
+right shells — custom ids are user-chosen, so detection would need to be
+by executable (`bash.exe`) or an explicit opt-in. Recommendation if
+pursued: one PEB-poll fallback for `cmd` (Clink case) and `bash.exe`
+custom shells, OSC 7 hooks untouched for pwsh/wps/wsl.
+
+## 2026-12-22 — Old pwd-tracing implementation found and assessed (no code change)
+
+**Trigger** (user): current F16 pwd tracing "does not work as it should";
+asked to find the shell-specific pwd tracing implemented years ago in a
+similar project and assess porting viability. Assessment only — no code
+changed; the HANDOFF deferral on the cwd/OSC 7 code still stands.
+
+### Where it lives
+
+`C:\dev\manyterm__\components\xterm\includes\index.js:159-180` (all three
+copies — `manyterm`, `manyterm__`, `manyterm___` — carry the same logic;
+diffs are pty package name / rows / resize guards only; `git log -S pid-cwd`
+shows it was present from the first commit of the file). It is **not**
+shell-specific: one shell-agnostic mechanism for every shell. A full
+`C:\dev\AI` sweep for OSC 7 / `PROMPT_COMMAND` / prompt-hook patterns finds
+no other implementation (the Electron `FlexClaude2` source has none, per
+the F16 record). The current Rust OSC 7 hooks are, ironically, the more
+shell-specific of the two.
+
+### How it worked
+
+On every PTY `data` chunk, a 400 ms debounced `setTimeout` calls
+`pidCwd(thisPTY.pid)` and, on change, `container.extendState({cwd})`.
+`pid-cwd@1.2.0` (`lib/win.js`) does not query directly: it `exec`s a bundled
+native helper `win_pwdx.exe` (psutil-derived C++, BSD) per poll, which
+opens the target process (`PROCESS_QUERY_INFORMATION | PROCESS_VM_READ`),
+reads its PEB via `NtQueryInformationProcess` + `ReadProcessMemory`, and
+prints `RTL_USER_PROCESS_PARAMETERS.CurrentDirectoryPath`. The code itself
+documents the limit: it reports the *main* shell process only — starting
+`zsh` from `bash` leaves cwd at the parent's location.
+
+### Empirical verdict (probed live on this machine, 2026-12-22)
+
+A throwaway ctypes probe re-implemented the PEB read and drove real shells:
+
+- **cmd.exe tracks `cd`** — with and without Clink autorun (the actual
+  broken case for F16): `C:\Windows\System32\`, then `D:\` after
+  `cd /D D:\`. (An earlier `cd D:\` without `/D` looked stale — plain
+  `cd` does not switch drive.)
+- **PowerShell does not track `Set-Location`** — pwsh 7 and Windows
+  PowerShell 5.1 both kept reporting the startup directory. PowerShell
+  keeps its location in memory and never calls `SetCurrentDirectory`.
+- **WSL would report the wrong thing**: the PID is the Windows `wsl.exe`
+  launcher; its PEB cwd is the Windows startup dir, not the Linux `$PWD`.
+
+### Porting assessment
+
+- **Not viable as a replacement** for the OSC 7 hooks: it would fix exactly
+  the one shell that is currently broken (cmd under Clink) while breaking
+  the only shell that currently works (PowerShell) and doing nothing for
+  WSL.
+- **Viable as a cmd-only (optionally custom-shell) fallback layered on top
+  of the existing hooks**: `pty/session.rs:spawn` already captures
+  `child.process_id()`; the PEB read ports in-process (~150 lines,
+  Windows-only, no helper exe, no per-poll process spawn), riding the
+  existing debounced-on-output pattern. It covers native processes that
+  call `SetCurrentDirectory`; it would not help nested shells or
+  PowerShell-style logical locations. Risks: undocumented PEB layout /
+  WoW64 handling (the C++ source branches for 32-bit targets), trailing
+  `\` in the returned path needs normalising like the OSC 7 scanner.
+- No implementation done; decision deferred to the user. If pursued, keep
+  PowerShell/WSL hooks untouched and add the PEB poll only for `cmd`
+  (and only after a live check under the app's real ConPTY spawn path).
+
+## 2026-12-22 — Floating top-bar buttons aligned on one height
+
+**Trigger** (user): "Align all components' buttons on the floating top bar."
+
+### Root cause
+
+The three button kinds had independent, line-height-derived metrics, so
+their boxes (and glyphs) sat on different axes: `.component-button` used
+`6px 12px` padding with the UA default `line-height: normal`; `.shell-button`
+used `0.5rem 0.75rem` padding (taller, ~40px) plus `0 0.25rem` side margins
+— and its `.shell-buttons` container had no CSS at all (a plain block, so
+spacing came from the margins, wider at the ends than between buttons);
+`.settings-button` was a fixed `36×28px` box holding a 30px cog. Hover also
+shifted shell buttons `translateY(-1px)` while component buttons only
+moved on `:active`.
+
+### Change
+
+- `src/scss/app.scss`: `.top-bar` now defines `--top-bar-button-height:
+  32px`. `.component-button` and `.settings-button` take that height with
+  `box-sizing: border-box`, horizontal-only padding (`0 12px` / none) and
+  `line-height: 1` on the button and its icon/label spans; `.component-buttons`
+  gains explicit `align-items: center`, and a new `.shell-buttons` rule
+  matches it (`flex`, `align-items: center`, `gap: 8px`). Settings keeps
+  its 36px width and 30px glyph — it now fits the 32px box instead of
+  overflowing a 28px one.
+- `src/scss/shell-button.scss`: same shared height
+  (`var(--top-bar-button-height, 32px)` — the fallback covers use outside
+  the bar), `box-sizing: border-box`, `padding: 0 0.75rem`, `margin: 0`
+  (container gap now spaces them), `line-height: 1` on button/icon/label,
+  inner gap unified to the component buttons' 6px, hover lift removed and
+  `:active` unified to `translateY(1px)` like `.component-button`.
+- `src/components/TopBar.jsx`: fixed the `.shell-buttons` indentation only.
+
+No behaviour, colours, icons or labels changed; widths still follow each
+label. Bar height is now `32px + 12px` (top-bar padding) rather than the
+tallest shell button's height.
+
+### Evidence
+
+- `npm run build:react` builds clean; the compiled CSS was inspected and
+  shows `--top-bar-button-height: 32px` on `.top-bar`, `height:
+  var(--top-bar-button-height)` on `.component-button`/`.settings-button`,
+  and `height: var(--top-bar-button-height, 32px)` on `.shell-button`.
+- `npm run test`: **230 pass** (16 files) — no CSS tests exist, so this is
+  a build + compiled-CSS check only; a live Ctrl+T glance is still open
+  (the bar is hidden by default).
+
 ## 2026-12-20 — In-memory editors no longer show the dirty dot after a restart
 
 **Trigger** (user): "Unsaved / unopened files from filesystem should not have

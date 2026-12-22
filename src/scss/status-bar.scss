@@ -1,0 +1,30 @@
+// F17 (first slice): one-line status bar under the layout. Kept out of
+// app.scss like shell-button.scss — imported by StatusBar.jsx.
+.app {
+  // The layout must be allowed to shrink below its content height so the
+  // bar takes exactly its fixed height instead of squeezing the window.
+  .layout-container {
+    min-height: 0;
+  }
+}
+
+.status-bar {
+  flex        : 0 0 auto;
+  height      : 24px;
+  line-height : 24px;
+  padding     : 0 8px;
+  overflow    : hidden;
+  white-space : nowrap;
+  text-overflow: ellipsis;
+  background  : var(--panel-bg);
+  color       : var(--text-secondary);
+  border-top  : 1px solid var(--border-color);
+  font-size   : 12px;
+  user-select : none;
+
+  &__pwd {
+    display     : block;
+    overflow    : hidden;
+    text-overflow: ellipsis;
+  }
+}

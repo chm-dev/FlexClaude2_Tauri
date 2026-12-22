@@ -163,13 +163,15 @@ pub fn close_terminal(state: State<'_, AppState>, terminal_id: String) -> Value 
     }
 }
 
-/// F1/F16: the working directory a terminal has reported via OSC 7, for a
-/// split or new tab to inherit. All four built-in shells report one (pwsh/wps
-/// via the prompt wrapper, cmd via its prompt template, wsl via a bash
-/// `PROMPT_COMMAND` hook). `{success:true, cwd:null}` when the shell has not
-/// reported one yet (a custom shell, or before the first prompt) — the
-/// renderer then passes no cwd and the new terminal spawns in home. A WSL
-/// terminal reports a Linux path, which a wsl split inherits via `cd`.
+/// F1/F16: the working directory of a terminal, for a split or new tab to
+/// inherit. pwsh/wps report via the prompt wrapper, wsl via a bash
+/// `PROMPT_COMMAND` hook (OSC 7); cmd and `bash.exe` custom shells are
+/// read live from the child process's PEB instead — cmd's prompt template
+/// is dead under Clink and custom shells get no hook. `{success:true,
+/// cwd:null}` when the shell has reported nothing yet (a non-bash custom
+/// shell, or before the first prompt) — the renderer then passes no cwd
+/// and the new terminal spawns in home. A WSL terminal reports a Linux
+/// path, which a wsl split inherits via `cd`.
 #[tauri::command]
 pub fn get_terminal_cwd(state: State<'_, AppState>, terminal_id: String) -> Value {
     match state.terminals.ready(&terminal_id) {

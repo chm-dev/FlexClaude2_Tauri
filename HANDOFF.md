@@ -1,14 +1,24 @@
 # Handoff
 
-Last updated: 2026-12-20. This file is small on purpose — only what the next
+Last updated: 2026-12-22. This file is small on purpose — only what the next
 session needs. All history, evidence and implementation detail lives in
 `PROGRESS.md` (chronological, newest first); consult it when you need the why
 or the proof. The plan, design and decision log live in `PORTING_PLAN.md`.
 
 ## Current state
 
-**Branch `feat/floating-topbar`** (created from a clean `main`; changes
-**uncommitted**, committing is left to the user). The top bar is now a
+**Branch `feat/status-bar`** (from `main`; changes **uncommitted**,
+committing is left to the user). Latest work: **F17 first slice — a
+one-line status bar** at the bottom showing only the focused terminal's
+pwd (500 ms poll of `get_terminal_cwd`), plus the **PEB cwd fallback**
+for `cmd` and `bash.exe` custom shells (`pty/peb_cwd.rs`): live-verified
+— cmd under Clink tracks `cd`, git-bash tracks `cd /c/…` and
+`cd /home` (`E:/msys64/home`), status bar follows. OSC 7 hooks remain
+the source for pwsh/wps/wsl. See PROGRESS.md. The pre-existing
+uncommitted `TopBar.jsx`/`app.scss`/`shell-button.scss` edits predate
+this session.
+
+The top bar is now a
 **floating rounded center pill** (absolute, `top: 12px`, centered via
 `translateX(-50%)`, `border-radius: 5px`, shadow) overlaying a
 full-height layout — all items/interactions kept, closing ✕ removed,
@@ -17,7 +27,11 @@ same as terminal focus), Escape hides the bar when it is focused
 (same hide + focus-restore as Ctrl+T close; live-verified, including
 the focus-outside negative case). Live-verified geometry/items (details in
 PROGRESS.md); the blue focus ring itself was only statically verified
-(headless focus never activates the window — see rough edges). The
+(headless focus never activates the window — see rough edges). All
+buttons (component, shell, settings) now share one 32px height
+(`--top-bar-button-height`, `border-box`, `line-height: 1`) with
+container `gap` spacing — build + compiled-CSS verified 2026-12-22,
+live Ctrl+T glance still open (bar hidden by default). The
 **native Tauri drag-and-drop rewrite** is **committed** (6e45316) and merged.
 Files dropped from Explorer open **file-backed** (real path → "Open File
 location") **and land where you release them** (drop zones + splits, parity with
@@ -82,8 +96,9 @@ FlexLayout's internal tab drag). Mechanics + evidence in PROGRESS.md:
 
 ## Feature backlog
 
-F13–F23 are **done** (details in PROGRESS.md). Only **F17 — status bar** remains,
-**GATED by the user** (more specifics needed) — do not start it unprompted.
+F13–F23 are **done** (details in PROGRESS.md). **F17 — status bar** has its
+first slice (pwd only, `feat/status-bar`); further status-bar content is
+still **GATED by the user** — do not expand it unprompted.
 
 ## Next steps
 
@@ -107,9 +122,12 @@ F13–F23 are **done** (details in PROGRESS.md). Only **F17 — status bar** rem
   assumes the WebView2 child-window client area == page viewport (offset ~0).
 * **The 10 MiB front-end drop gate is gone**; the backend's 20 MiB cap + UTF-8
   gate apply (oversized/binary → toast, no tab).
-* **F16 cwd tracing works only for PowerShell** — user-deferred, do not start
-  fixing unprompted (cmd blocked by Clink autorun; WSL unconfirmed). Recorded at
-  the user's request; the cwd/OSC 7 code in `src-tauri` is off-limits.
+* **F16 cwd tracing**: pwsh/wps/WSL via OSC 7 hooks; cmd and `bash.exe`
+  custom shells via the PEB fallback (`pty/peb_cwd.rs`, implemented
+  2026-12-22 on `feat/status-bar`) — both live-verified. Non-bash custom
+  shells still report no cwd (splits spawn in home). The old manyterm
+  `pid-cwd` approach was found and assessed first (PROGRESS.md): the PEB
+  read was ported, not the polling/helper-exe wrapper.
 * **Pilot `ipc save_settings`/`save_shells` don't update the running app's React
   state** (settings load once on mount) — backend changes need an app restart.
 * **The user's `openCommandPalette` binding is `f1`**, not the default. Live
