@@ -56,10 +56,11 @@ unprompted. **F24 — cwd retention across restarts** is done and committed
 
 ## Next steps
 
-1. **Next session: bug 6 — maximize/restore loses focus.** Focus should
-   return to the affected component after maximize/restore (see BACKLOG.md).
-   Likely a missing focus funnel on the maximize/restore model change, akin
-   to the MOVE_NODE fix for bug 4.
+1. **Next session: bugs 6 and 7.** Bug 6 — maximize/restore loses focus:
+   focus should return to the affected component after maximize/restore.
+   Bug 7 — disable SPLIT when a terminal is maximized (re-enable on restore).
+   See BACKLOG.md. Bug 6 likely involves a missing focus funnel on the
+   maximize/restore model change, akin to the MOVE_NODE fix for bug 4.
 2. **Optional live follow-up**: start a dev instance, then use tauri-pilot to
    inspect the terminal ring/geometry. Quit any running instance before
    launching another because the `` Alt+` `` quake hotkey is exclusive.

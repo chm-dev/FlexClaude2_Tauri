@@ -48,6 +48,13 @@ current state and next steps.
    Likely related to the focus-after-move / focus-manager work (bugs 1 and 4):
    the maximize/restore model change probably dispatches no focus funnel, so
    the affected component never receives focus again.
+7. **Disable SPLIT when a terminal is maximized.** Splitting a maximized
+   terminal should be disabled — a split inside a maximized tabset does not
+   make sense. Applies to the terminal Split affordance (context menu) and
+   any other split control for a maximized terminal.
+   - **Status (2026-12-23): NOT FIXED — captured for the next session.**
+   Disable the control while the terminal's tabset is maximized; re-enable on
+   restore.
 
 ## Features
 
