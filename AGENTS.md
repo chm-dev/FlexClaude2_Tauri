@@ -15,12 +15,13 @@ Port of the Electron app **flexclaude-terminal** (`C:\dev\AI\FlexClaude2`) to **
 |---|---|
 | `HANDOFF.md` | Small: current state + next steps only. Keep ≤ ~120 lines |
 | `PROGRESS.md` | Full chronological log — evidence, mechanics, findings, decision records. Read on demand |
-| `PORTING_PLAN.md` | **The plan. Follow it.** Design: §2, §3; milestones: §7; risks: §8; layout: §9; decision log: §11 |
+| `BACKLOG.md` | Bugs + feature-request backlog captured from the user. Raw list, not prioritised. |
+| `archive/PORTING_PLAN.md` | Archived porting plan (port complete; app moved beyond the Electron source). Reference only — decision log D1–D26, design rationale, risk register. |
 
 ## Rules
 
 - Treat `C:\dev\AI\FlexClaude2` as **read-only**. Where a document disagrees with its source, the source wins.
-- The user's packaged Electron app (`FlexClaude Terminal.exe`) may be running, with its own `cmd.exe`/`conhost.exe` children. Stop only processes you started, by process id.
+- A `flexclaude-terminal` process is most likely a running instance of **this project** (dev or a built/release exe); the user no longer runs the old Electron app, and the process name is shared by both. Stop only processes you started, by process id.
 - **Commit workflow (changed 2026-12-23):** the AI performs the commit, but only *after* handover and the user's test acceptance of that handover. Never commit before the user has accepted. Before handover, run `npm run build` (the full Tauri build — frontend + Rust release binary + bundle) and confirm it succeeds; a failing build blocks handover.
 
 ## Pitfalls
@@ -164,4 +165,4 @@ release, so renderer-side `invoke` is unreachable from eval.
 - `cmd.exe` autoruns Clink here, so its startup output is noisy.
 - Run PTY test programs with a time limit and redirect output to a file; a hung one piped to `Out-String` shows nothing.
 - The user's existing Electron settings and layout are in `%APPDATA%\flexclaude-terminal\config.json`.
-- The user's packaged Electron app owns the global ``Alt+` `` hotkey while it runs. The Tauri app treats quake-shortcut registration failure as **fatal** (alert + exit 1 before the window is built, deliberate 2026-12-13 decision — a skip-taskbar quake with a dead shortcut is unreachable), so quit `FlexClaude Terminal.exe` before launching the Tauri app, or it exits with code 1.
+- The global ``Alt+` `` quake hotkey is held by whichever instance of **this project** is running (dev or a built/release exe — both are named `flexclaude-terminal`; the user no longer runs the old Electron app). Quake-shortcut registration failure is **fatal** (alert + exit 1 before the window is built, deliberate 2026-12-13 decision — a skip-taskbar quake with a dead shortcut is unreachable), so quit any running instance before launching another, or the new one exits with code 1.

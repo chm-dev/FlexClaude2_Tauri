@@ -3,40 +3,32 @@
 Last updated: 2026-12-23. This file is small on purpose — only what the next
 session needs. All history, evidence and implementation detail lives in
 `PROGRESS.md` (chronological, newest first); consult it when you need the why
-or the proof. The plan, design and decision log live in `PORTING_PLAN.md`.
+or the proof. The original porting plan (design, milestones, decision log
+D1–D26) is archived at `archive/PORTING_PLAN.md` — the port is complete and
+the app has moved beyond the Electron source. Bugs and feature requests are
+tracked separately in `BACKLOG.md`.
 
 ## Current state
 
-On `main`. Latest, **uncommitted**: **F24 — terminal cwd retained across app
-restarts**. A restored terminal tab now reopens in the directory it was in at
-the last app exit, not its creation-time `config.cwd` (or home). Backend-side,
-exit-time capture:
+On `main`. **F24 — terminal cwd retained across app restarts** is committed
+(`3b86c1e`); the app is feature-complete through M6 + the whole F/P line
+(status bar, open-in-Explorer, native DnD, F16 pwd tracing, F23 shortcuts,
+F24 cwd retention). 243 vitest + 85 cargo tests; full `npm run build`
+passing. This session's changes — the plan archive + the doc updates below —
+are **uncommitted, pending the user's acceptance** (commit workflow: commit
+only after handover + acceptance).
 
-- `config.rs`: new `terminalCwds` key (id → cwd map; empty removes it).
-- `pty/manager.rs`: `live_cwds()` snapshots every Ready slot's cwd.
-- `lib.rs`: `capture_terminal_cwds` runs before `close_all()` in all three
-  shutdown paths, guarded by `AppState::cwds_captured` so the multiple exit
-  events of one shutdown capture exactly once (later ones would otherwise see
-  the closed PTYs and wipe the map). The capture *replaces* the map, so closed
-  / exited terminals drop out automatically.
-- `commands/terminal.rs`: `create_terminal` resolves spawn cwd as
-  **stored (if valid) → renderer `cwd` arg (if valid) → home**. The stored
-  entry wins over the renderer arg because for a restored tab that arg is the
-  stale creation-time value; a split/new-tab carries a fresh id with no stored
-  entry, so F1/F16 inheritance is unaffected.
+This session (2026-12-23, second sitting):
 
-Verified: cargo **85** (+1 config test), vitest **243**, `build:react`. Live
-end-to-end via tauri-pilot on the real 8-tab layout: cd'd terminal-30 (cmd, no
-`config.cwd`) to `…\FlexClaude2_RUST\src`, closed → `terminalCwds` captured it,
-restarted → it reopened there; and terminal-26 (layout `config.cwd=C:/Users`)
-cd'd to `C:\dev` reopened in `C:/dev` — the store beats the stale
-creation-time value. Details + evidence in PROGRESS.md.
-
-Everything before this is committed and merged: status bar (pwd + editor file
-path + folder icon + dirty dot), open-in-Explorer (context menu + status-bar
-folder icon, `open_path_in_explorer`), floating top bar, native Tauri
-drag-and-drop, F16 pwd tracing (OSC 7 hooks + PEB fallback for cmd/bash.exe),
-F23 shortcuts, and the earlier milestones. See PROGRESS.md for the record.
+- **Open-in-Explorer live re-check done** (closes the old next-step #2): on
+  the running debug app, a cmd terminal cd'd into a fresh dir reported a
+  forward-slash cwd, and the status-bar "Open current path in Explorer"
+  folder icon opened exactly that folder in Explorer — the 2026-12-22
+  `/`→`\` normalisation fix confirmed end-to-end; a wsl tab shows no folder
+  icon (the gate rejects the no-cwd / Linux path). Evidence in PROGRESS.md.
+- **Porting plan archived**: `PORTING_PLAN.md` → `archive/PORTING_PLAN.md`
+  (`git mv`). The port is complete and the app moved beyond the Electron
+  source; the decision log D1–D26 lives on inside the archived file.
 
 | Piece | State |
 |---|---|
@@ -50,25 +42,19 @@ F23 shortcuts, and the earlier milestones. See PROGRESS.md for the record.
 F13–F23 are **done** (details in PROGRESS.md). **F17 — status bar** has its
 first slice (pwd only) plus the editor-path/folder-icon/dirty-dot slice;
 further status-bar content is still **GATED by the user** — do not expand it
-unprompted. **F24 — cwd retention across restarts** is done (this session).
+unprompted. **F24 — cwd retention across restarts** is done and committed
+(`3b86c1e`).
 
 ## Next steps
 
-1. **Await the user's test acceptance of F24, then commit it** (new workflow:
-   the AI commits only after handover + acceptance). The cwd-retention change
-   spans `config.rs`, `pty/manager.rs`, `lib.rs`, `commands/terminal.rs` + the
-   new config test. Suggested message: `feat: retain terminal cwd across app
-   restarts`. `npm run build` (full Tauri build) was run before this handover —
-   see PROGRESS.md for the result.
-2. **Optional live re-check** of the Open-in-Explorer forward-slash fix
-   (2026-12-22): `files.rs` normalises `/`→`\` before `ShellExecuteW`; the
-   fix is in the code and the debug exe was rebuilt since, but confirm on a
-   real focused window that a Windows terminal's "Open current path in
-   Explorer" opens the cwd (and a WSL tab shows it disabled).
-3. **Future run (user-deferred, do not start unprompted)**: flexlayout-react
+1. **Future run (user-deferred, do not start unprompted)**: flexlayout-react
    0.7.15 → 0.11.2 upgrade and @xterm/xterm 5.5 → 6.0 (reasons in PROGRESS.md).
-4. Pre-release gates parked by user decision: M5 packaging/updater, M4 perf
+2. Pre-release gates parked by user decision: M5 packaging/updater, M4 perf
    battery, M3 B1/B2/B6.
+
+(The old #1 "commit F24 after acceptance" and #2 "Explorer live re-check" are
+both done — F24 is committed, the re-check is verified; see Current state and
+PROGRESS.md.)
 
 ## Known rough edges, expected and not bugs
 
@@ -95,8 +81,10 @@ unprompted. **F24 — cwd retention across restarts** is done (this session).
 * Top bar hidden by default (Ctrl+T shows it) and floats over the tab row;
   window immovable by design; a restored terminal's viewport is blank — by
   design.
-* Quake shortcut registration failure is fatal (modal + exit(1)). The user's
-  packaged Electron app owns `` Alt+` `` while running — quit it before testing.
+* Quake shortcut registration failure is fatal (modal + exit(1)). The
+  `` Alt+` `` hotkey is held by whichever instance of this project is running
+  (dev or built exe, both named `flexclaude-terminal`; the Electron app is
+  retired) — quit any running instance before launching another.
 * Dev-loop hygiene: launch only via `npm run dev`; killing the app exits
   `tauri dev` (expected). Vite transform-cache corruption symptom + fix in
   PROGRESS.md.
@@ -108,6 +96,5 @@ unprompted. **F24 — cwd retention across restarts** is done (this session).
 
 ## Open questions
 
-* The plan has not had a start-to-finish consistency read since D22.
 * F23 rebinds the component-focus cycle to alt+arrowleft/right; worth a live
   check that they don't collide with shell word-movement (details in PROGRESS.md).

@@ -7,6 +7,87 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-23 — Bugs/features backlog created (`BACKLOG.md`)
+
+User asked for a separate markdown list of bugs and feature requests. Created
+`BACKLOG.md` with the bugs and feature requests they listed (terminal/editor
+focus issues, terminal padding, status-bar terminal info, dynamic tab names),
+plus a blank feature slot. Indexed in AGENTS.md's Documents table and
+referenced from HANDOFF.md. Not yet prioritised or scheduled; the list grows as
+the user adds items.
+
+---
+
+## 2026-12-23 — Open-in-Explorer live re-check + porting plan archived
+
+Two housekeeping items closed out this session.
+
+### Open-in-Explorer forward-slash fix — live re-check (HANDOFF next-step #2)
+
+The 2026-12-22 fix (`files.rs::explorer_param_path` normalises `/`→`\`
+before `ShellExecuteW`, because Explorer's command-line parser silently
+ignores a quoted forward-slash parameter and falls back to its default
+folder — and `ShellExecuteW` still returns success, so the fallback is
+invisible to the caller) was code-complete and unit-tested but never
+re-confirmed on a real focused window. Done this session via tauri-pilot on
+the running debug app.
+
+Setup: a `flexclaude-terminal` process (PID 328) was holding the global
+`` Alt+` `` quake hotkey — which would make the Tauri dev app exit fatally on
+a failed registration — and the user authorised killing it. The user no
+longer runs the old Electron app, so that process was a built/dev instance of
+this project; the process name is shared by the old Electron app and the
+Tauri build, so name alone couldn't tell them apart. `npm run dev`; pilot
+connected (plugin + CLI 0.8.2).
+
+The live layout lives in the **Tauri** config
+`%APPDATA%\com.example.flexclaude-terminal\config.json` (not the Electron
+`%APPDATA%\flexclaude-terminal\` one): 6 terminals across 3 tabsets,
+including a `wsl` tab (terminal-27) and a `git-bash` custom shell
+(terminal-25). Live cwds via `ipc get_terminal_cwd`: terminal-22 / -30 /
+-26 report Windows paths **with forward slashes** (`C:/Users/chm2`,
+`C:/Users`) — exactly the case the fix targets; terminal-27 (wsl), -28 and
+-25 report no cwd (`{success:false}`).
+
+Test — Windows terminal (terminal-30, cmd):
+
+- `ipc write_terminal` cd'd it into a fresh distinctive dir
+  `C:\Users\chm2\explorer-probe-20261223-122547`; `get_terminal_cwd` then
+  reported `C:/Users/chm2/explorer-probe-20261223-122547` (forward slashes,
+  PEB normalisation) — the exact input the fix handles.
+- Baseline: **zero** Explorer windows open (enumerated via Shell.Application
+  COM), so any window appearing afterwards is unambiguously from the test.
+- Clicked the status-bar folder icon (`.status-bar__open`, the
+  "Open current path in Explorer" entry point) via `tauri-pilot click`.
+- Result: Explorer opened `file:///C:/Users/chm2/explorer-probe-20261223-
+  122547` — the cwd, not the default fallback. **Fix confirmed
+  end-to-end.**
+
+Test — WSL gating (terminal-27): focusing the wsl tab left the status bar
+empty with **no folder icon** (`.status-bar__open` absent) — the
+`isExplorerOpenablePath` gate rejects the no-cwd / Linux-path case, so the
+action is disabled there. The context-menu entry point shares the identical
+`open_path_in_explorer` command and `fetchExplorerPath` gate (both
+unit-tested); pilot has no right-click, so the status-bar path stands as the
+live confirmation of the shared code path.
+
+Cleanup: terminal-30 cd'd back to `C:/Users/chm2`, the probe dir removed,
+the Explorer window closed. No residue left in the user's app state.
+
+### Porting plan archived
+
+`PORTING_PLAN.md` (967 lines) moved to `archive/PORTING_PLAN.md`
+(`git mv`, history preserved). Rationale: the port is complete (M6 cutover
+done) and the app has moved well beyond the original Electron source, so
+the plan's forward-looking content (milestones §7, roadmap, risk register
+§8) is superseded by PROGRESS.md / HANDOFF.md. Its one uniquely-
+consolidated piece — the decision log D1–D26 (§11) — is preserved inside the
+archived file; PROGRESS.md and code comments already reference those
+decisions by number with their rationale in context. AGENTS.md's Documents
+table now points at the archive.
+
+---
+
 ## 2026-12-23 — Terminal cwd retained across app restarts (F24)
 
 User request: "terminal components to retain cwd/pwd throughout app
