@@ -21,7 +21,7 @@ Port of the Electron app **flexclaude-terminal** (`C:\dev\AI\FlexClaude2`) to **
 
 - Treat `C:\dev\AI\FlexClaude2` as **read-only**. Where a document disagrees with its source, the source wins.
 - The user's packaged Electron app (`FlexClaude Terminal.exe`) may be running, with its own `cmd.exe`/`conhost.exe` children. Stop only processes you started, by process id.
-- Do not commit: committing is left to the user.
+- **Commit workflow (changed 2026-12-23):** the AI performs the commit, but only *after* handover and the user's test acceptance of that handover. Never commit before the user has accepted. Before handover, run `npm run build` (the full Tauri build — frontend + Rust release binary + bundle) and confirm it succeeds; a failing build blocks handover.
 
 ## Pitfalls
 
