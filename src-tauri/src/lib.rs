@@ -83,6 +83,26 @@ fn toggle_main_window(app: &tauri::AppHandle) {
     );
 }
 
+/// Restart retention (F24): snapshot the live terminals' cwds into the config
+/// (`terminalCwds`) so a restored tab reopens where the user left it. Runs
+/// before the PTYs are torn down — the PEB read and the OSC 7 tracker both
+/// need the shell process alive. Guarded so the multiple exit events a
+/// shutdown emits (`WindowEvent::Destroyed` → `ExitRequested` → `Exit`)
+/// capture exactly once; a later event would otherwise see the already-closed
+/// PTYs and overwrite the map with an empty one.
+fn capture_terminal_cwds(state: &AppState) {
+    if state.cwds_captured.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let cwds: Vec<(String, String)> = state
+        .terminals
+        .live_cwds()
+        .into_iter()
+        .filter_map(|(id, cwd)| cwd.map(|c| (id, c)))
+        .collect();
+    state.config.set_terminal_cwds(cwds);
+}
+
 /// System tray (roadmap F6): the settings gear lives in the TopBar, which is
 /// hidden by default, so the tray is the always-reachable entry point. Left
 /// click toggles the window like the quake shortcut; the menu (right click)
@@ -221,6 +241,7 @@ pub fn run() {
                 log_dir: config_dir.clone(),
                 quake: Arc::new(window::quake::QuakeCtl::new()),
                 registered_shortcut: Mutex::new(quake_shortcut.clone()),
+                cwds_captured: AtomicBool::new(false),
             });
 
             // The shortcut is registered BEFORE the window is built, and a
@@ -378,6 +399,10 @@ pub fn run() {
                             // window goes away on Windows; `window_control("close")`
                             // relies on this. The PTYs are torn down on exit.
                             if app.webview_windows().is_empty() {
+                                // F24: capture the cwds before the shells die —
+                                // the PEB read / OSC 7 tracker need the process
+                                // alive.
+                                capture_terminal_cwds(&state);
                                 state.terminals.close_all();
                                 state.config.flush();
                                 app.exit(0);
@@ -390,10 +415,17 @@ pub fn run() {
                     // Parity with `main.js:199-209`: kill the shells, then let
                     // the process go. The PTY threads are not joined — the
                     // process exiting is what closes their handles.
+                    // F24: capture the cwds first (no-op when `Destroyed`
+                    // already did — the guard makes the later events safe).
+                    capture_terminal_cwds(&state);
                     state.terminals.close_all();
                     state.config.flush();
                 }
                 RunEvent::Exit => {
+                    // F24: last-chance capture for an exit path that reached
+                    // here without `Destroyed`/`ExitRequested` (the guard makes
+                    // it a no-op otherwise).
+                    capture_terminal_cwds(&state);
                     state.config.flush();
                 }
                 _ => {}

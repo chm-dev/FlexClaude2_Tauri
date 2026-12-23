@@ -30,4 +30,10 @@ pub struct AppState {
     /// plugin, so `set_quake_shortcut` can unregister it before re-registering
     /// (decision D23). Initialised from `settings.quakeShortcut` at startup.
     pub registered_shortcut: Mutex<String>,
+    /// Restart retention (F24): set once the live terminals' cwds have been
+    /// captured into the config, so the multiple exit events a shutdown emits
+    /// (`WindowEvent::Destroyed` → `ExitRequested` → `Exit`) capture exactly
+    /// once — the later ones would otherwise see the already-closed PTYs and
+    /// overwrite the map with an empty one.
+    pub cwds_captured: AtomicBool,
 }

@@ -199,6 +199,22 @@ impl Manager {
         }
     }
 
+    /// Restart retention (F24): snapshot every live terminal's current cwd,
+    /// for the capture `lib.rs` runs before `close_all` tears the PTYs down.
+    /// `None` cwd = the shell reported nothing yet (no hook, or before its
+    /// first prompt); the caller skips those. `Starting` slots are in-flight
+    /// spawns with no shell to ask, so they are skipped too.
+    pub fn live_cwds(&self) -> Vec<(String, Option<String>)> {
+        let slots = self.inner.slots.lock().unwrap();
+        slots
+            .iter()
+            .filter_map(|(id, slot)| match slot {
+                Slot::Ready { terminal, .. } => Some((id.clone(), terminal.cwd())),
+                Slot::Starting { .. } => None,
+            })
+            .collect()
+    }
+
     /// Number of live or in-flight terminals. Unused so far; kept because the
     /// M1 orphan check and later milestones want it.
     #[allow(dead_code)]

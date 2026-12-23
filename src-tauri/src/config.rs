@@ -45,6 +45,12 @@ const PRESETS_KEY: &str = "presets";
 /// `{id, name, executable, args}` records. A value in the old Electron shape
 /// (`{available: {...}}`) fails to parse and degrades to "no profiles".
 const SHELLS_KEY: &str = "shells";
+/// Restart retention (F24): the working directory each terminal had at the
+/// last app exit, keyed by terminal id. `lib.rs` captures it before the PTYs
+/// are torn down; `create_terminal` reads it back so a restored tab reopens
+/// where the user left it. A map of id → cwd; the key is absent when nothing
+/// is stored (an empty map removes it, same posture as `shells`).
+const TERMINAL_CWDS_KEY: &str = "terminalCwds";
 const MIGRATION_MARKER: &str = "migratedFrom";
 /// The Electron app's own config directory (`%APPDATA%\flexclaude-terminal`).
 const ELECTRON_DIR: &str = "flexclaude-terminal";
@@ -253,6 +259,36 @@ impl Config {
                 doc.remove(SHELLS_KEY);
             } else if let Ok(value) = serde_json::to_value(shells) {
                 doc.insert(SHELLS_KEY.to_owned(), value);
+            }
+        }
+        self.mark_dirty();
+    }
+
+    /// Restart retention (F24): the cwd a terminal reported at the last app
+    /// exit. `None` when the terminal never reported one (a shell with no cwd
+    /// hook, or before its first prompt) or nothing is stored.
+    pub fn get_terminal_cwd(&self, id: &str) -> Option<String> {
+        let doc = self.inner.doc.lock().unwrap();
+        doc.get(TERMINAL_CWDS_KEY)?
+            .get(id)?
+            .as_str()
+            .map(|s| s.to_owned())
+    }
+
+    /// Restart retention (F24): replace the whole cwd map. An empty list
+    /// removes the key, so a config with no terminals keeps reading as
+    /// `terminalCwds: ABSENT` rather than `terminalCwds: {}`.
+    pub fn set_terminal_cwds(&self, cwds: Vec<(String, String)>) {
+        {
+            let mut doc = self.inner.doc.lock().unwrap();
+            if cwds.is_empty() {
+                doc.remove(TERMINAL_CWDS_KEY);
+            } else {
+                let mut value = Map::new();
+                for (id, cwd) in cwds {
+                    value.insert(id, Value::String(cwd));
+                }
+                doc.insert(TERMINAL_CWDS_KEY.to_owned(), Value::Object(value));
             }
         }
         self.mark_dirty();
@@ -849,6 +885,76 @@ mod tests {
             .lock()
             .unwrap()
             .get(SHELLS_KEY)
+            .is_none());
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Restart retention (F24): the `terminalCwds` map round-trips through the
+    /// atomic writer, an empty map removes the key, and a fresh load (the app
+    /// restart) sees the persisted cwds.
+    #[test]
+    fn terminal_cwds_round_trip_and_empty_removes_the_key() {
+        let dir = std::env::temp_dir().join(format!("fct-cwds-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        // Pre-seed the migration marker so the Electron migration stays out of
+        // the way (same posture as the custom-shells test).
+        fs::write(
+            dir.join(FILE_NAME),
+            serde_json::to_vec_pretty(&serde_json::json!({ MIGRATION_MARKER: ELECTRON_DIR }))
+                .unwrap(),
+        )
+        .unwrap();
+        let config = Config::load(&dir);
+
+        // Nothing stored yet.
+        assert_eq!(config.get_terminal_cwd("terminal-1"), None);
+
+        // Two terminals report cwds (a Windows path and a WSL Linux path);
+        // they round-trip and survive a reload.
+        config.set_terminal_cwds(vec![
+            ("terminal-1".to_owned(), "C:/Users/test".to_owned()),
+            ("terminal-2".to_owned(), "/home/test".to_owned()),
+        ]);
+        assert_eq!(
+            config.get_terminal_cwd("terminal-1").as_deref(),
+            Some("C:/Users/test")
+        );
+        assert_eq!(
+            config.get_terminal_cwd("terminal-2").as_deref(),
+            Some("/home/test")
+        );
+        assert_eq!(config.get_terminal_cwd("terminal-3"), None);
+
+        // Other keys are untouched by a cwd write.
+        config.set_layout(serde_json::json!({ "global": {} }));
+        assert_eq!(
+            config.get_terminal_cwd("terminal-1").as_deref(),
+            Some("C:/Users/test")
+        );
+
+        // The debounced writer plus flush lands it on disk; a fresh load (the
+        // app restart) sees the persisted cwds.
+        config.flush();
+        let bytes = wait_for_file(&dir.join(FILE_NAME));
+        let doc: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(doc[TERMINAL_CWDS_KEY]["terminal-1"], "C:/Users/test");
+        let reopened = Config::load(&dir);
+        assert_eq!(
+            reopened.get_terminal_cwd("terminal-2").as_deref(),
+            Some("/home/test")
+        );
+
+        // An empty list removes the key entirely.
+        config.set_terminal_cwds(vec![]);
+        assert_eq!(config.get_terminal_cwd("terminal-1"), None);
+        assert!(config
+            .inner
+            .doc
+            .lock()
+            .unwrap()
+            .get(TERMINAL_CWDS_KEY)
             .is_none());
 
         fs::remove_dir_all(&dir).ok();

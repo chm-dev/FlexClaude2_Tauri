@@ -7,6 +7,76 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-23 — Terminal cwd retained across app restarts (F24)
+
+User request: "terminal components to retain cwd/pwd throughout app
+restarts." A restored terminal tab used to reopen in its *creation-time*
+cwd (the `config.cwd` the layout carries from a split/new-tab) or, with
+no `config.cwd`, in home — never where the user had actually `cd`ed to.
+
+**Design: backend-side, exit-time capture.** The backend is already the
+authoritative cwd source (OSC 7 tracker + PEB fallback, F16/D25), so the
+capture reads it at shutdown rather than polling the renderer. Chosen over
+a renderer-side "poll every tab and write it into the layout" approach
+because that (a) depends on the pagehide flush completing during window
+teardown and (b) is stale by up to one poll interval when the user `cd`s
+and closes quickly.
+
+- `src-tauri/src/config.rs`: new `terminalCwds` key — a map of terminal id
+  → cwd. `get_terminal_cwd(id)` / `set_terminal_cwds(Vec<(String,String)>)`;
+  an empty list removes the key (same posture as `shells`). Round-trip +
+  empty-removes-key unit test added.
+- `src-tauri/src/pty/manager.rs`: `live_cwds()` snapshots every *Ready*
+  slot's `terminal.cwd()` (Starting slots have no shell to ask; `None`
+  cwd = the shell reported nothing yet).
+- `src-tauri/src/lib.rs`: `capture_terminal_cwds(&state)` runs before
+  `close_all()` in all three shutdown paths (`WindowEvent::Destroyed`,
+  `RunEvent::ExitRequested`, `RunEvent::Exit`) — the PEB read and OSC 7
+  tracker need the shell process alive. Guarded by
+  `AppState::cwds_captured` (AtomicBool, `swap`): a shutdown emits several
+  exit events, and the later ones would otherwise see the already-closed
+  PTYs and overwrite the map with an empty one. The capture *replaces* the
+  whole map, so terminals closed/exited since the last capture drop out
+  automatically (no stale entries, no id-reuse hazard).
+- `src-tauri/src/commands/terminal.rs`: `create_terminal` resolves the
+  spawn cwd as **stored cwd (if valid) → renderer `cwd` arg (if valid) →
+  shell default (home)**. The stored entry wins over the renderer arg
+  because for a restored tab that arg is the stale creation-time value; a
+  split/new-tab carries a fresh id with no stored entry, so its explicit
+  cwd still applies (F1/F16 unaffected). The same validity filter applies
+  to both (Windows path must be a real dir; a leading `/` is only accepted
+  for `wsl` and only when `wsl_cwd_is_safe`). Extracted the filter into
+  `spawn_cwd_is_valid(shell, p)`.
+
+**Verification.** `cargo test` **85 passed** (84 + 1 new config test);
+`npm run test` **243 passed**; `build:react` succeeds. Full `npm run build`
+(`tauri build`, release) also passes — release exe
+(`target/release/flexclaude-terminal.exe`, 14.6 MB) + NSIS bundle
+(`FlexClaude Terminal_1.0.0_x64-setup.exe`, 5.76 MiB) produced, no errors
+(only the benign vite chunk-size warning). Live end-to-end via
+tauri-pilot on the user's real 8-tab layout (only the selected tab of each
+tabset is mounted, so 3 terminals were live):
+
+1. `write_terminal` cd'd **terminal-30** (cmd, layout `config` has *no*
+   `cwd`) to `C:\dev\AI\FlexClaude2_RUST\src`; `get_terminal_cwd` →
+   `C:/dev/AI/FlexClaude2_RUST/src` (PEB).
+2. `window_control("close")` → config.json gained
+   `terminalCwds: {terminal-26: C:/Users, terminal-27: /mnt/c/Users/chm2,
+   terminal-30: C:/dev/AI/FlexClaude2_RUST/src}`.
+3. Restart → terminal-30 (no `config.cwd`) reopened in
+   `C:/dev/AI/FlexClaude2_RUST/src` — the store is the source, not home.
+4. Precedence proof: cd'd **terminal-26** (pwsh, layout `config.cwd =
+   C:/Users`) to `C:\dev`; close → store `terminal-26: C:/dev`; restart →
+   it reopened in `C:/dev`, i.e. the stored cwd beat the stale
+   creation-time `config.cwd`.
+
+**Known edge (accepted).** A hard kill (taskkill /F) never runs the exit
+handlers, so the cwds of that session are not captured — same posture as
+the scrollback "abrupt kill" note. Only the selected tab of each tabset is
+mounted (FlexLayout), so only those tabs' cwds are captured; a non-selected
+tab is created on demand and spawns in home until it has been the selected
+tab once.
+
 ## 2026-12-23 — Status bar: editor file path, folder icon, dirty dot
 
 User request (on `main`, after the `feat/status-bar` merge): when a

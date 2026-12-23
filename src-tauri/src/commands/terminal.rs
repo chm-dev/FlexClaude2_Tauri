@@ -28,6 +28,19 @@ use crate::state::AppState;
 const INITIAL_COLS: u16 = 80;
 const INITIAL_ROWS: u16 = 30;
 
+/// F1/F16/F24: is `p` a directory this shell can actually start in? A
+/// Windows-local path must exist on disk; a leading `/` is a Linux path, which
+/// only a `wsl` shell accepts (and only when it is safe to embed in the spawn
+/// hook). Used to validate both the renderer's inherited `cwd` and the cwd
+/// persisted at the last app exit.
+fn spawn_cwd_is_valid(shell: &shells::ShellDef, p: &str) -> bool {
+    if p.starts_with('/') {
+        shell.id == "wsl" && shells::wsl_cwd_is_safe(p)
+    } else {
+        std::path::Path::new(p).is_dir()
+    }
+}
+
 #[tauri::command]
 pub fn create_terminal(
     state: State<'_, AppState>,
@@ -43,6 +56,9 @@ pub fn create_terminal(
     // F1/F16: spawn directory inherited from another terminal (split / new
     // tab). `None` or a path that is not a directory → the shell default
     // (home). A WSL terminal reports a Linux path, inherited by a wsl split.
+    // F24: for a tab restored from the saved layout this is the stale
+    // creation-time value; the cwd persisted at the last app exit wins when
+    // the backend has one for this id (see the spawn_cwd resolution below).
     cwd: Option<String>,
 ) -> Value {
     // The Channels live in a shared holder from the start, so a recreate that
@@ -94,13 +110,19 @@ pub fn create_terminal(
     // reports a Linux cwd, which is not a Windows directory; for a wsl shell
     // it is passed through (and baked into the spawn hook as a `cd`) when it
     // is a safe absolute Linux path.
-    let spawn_cwd = cwd.filter(|p| {
-        if p.starts_with('/') {
-            shell.id == "wsl" && shells::wsl_cwd_is_safe(p)
-        } else {
-            std::path::Path::new(p).is_dir()
-        }
-    });
+    //
+    // F24 (restart retention): the cwd this terminal had at the last app exit
+    // wins over the renderer's `cwd` argument. For a tab restored from the
+    // saved layout that argument is the *creation-time* value (stale — the
+    // user may have `cd`ed since), while the persisted entry is the live one
+    // captured at exit. A split/new-tab carries a fresh id with no stored
+    // entry, so its explicit `cwd` still applies; a stored path that no longer
+    // exists falls through to the explicit one, then to the shell default.
+    let spawn_cwd = state
+        .config
+        .get_terminal_cwd(&terminal_id)
+        .filter(|p| spawn_cwd_is_valid(&shell, p))
+        .or_else(|| cwd.filter(|p| spawn_cwd_is_valid(&shell, p)));
 
     match session::spawn(
         terminal_id.clone(),
