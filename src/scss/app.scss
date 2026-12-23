@@ -17,9 +17,30 @@
   // Shared panel chrome background (tab bar outer, selected/maximized tab,
   // terminal container) — 2026-12-14, user request; was the literal #282528.
   --panel-bg      : #282528;
-  // Terminal chrome inset: .terminal-wrapper padding and the .xterm height
-  // share this value so they stay in sync (2026-12-14, user request).
-  --terminal-inset: 3px;
+  // Terminal chrome inset: the padded .terminal-wrapper ring. The inner
+  // .terminal-xterm-host stays unpadded so FitAddon measures the content box.
+  // 4px (BACKLOG bug 2, was 3px) — the padding ring around the terminal.
+  --terminal-inset: 4px;
+
+  // Focus and terminal-scrollbar geometry. Negative viewport offsets extend
+  // into the wrapper inset; top/right/bottom reserve the active-focus outline
+  // (the outline is drawn inside the container, so the viewport must stop
+  // one outline-width short of the wrapper edge on those sides).
+  --focus-outline-width: 2px;
+  --focus-outline-offset: calc(0px - var(--focus-outline-width));
+  --focus-outline-color: var(--accent-color);
+  --terminal-scrollbar-top-offset: calc(0px - var(--terminal-inset) + var(--focus-outline-width));
+  --terminal-scrollbar-right-offset: calc(0px - var(--terminal-inset) + var(--focus-outline-width));
+  --terminal-scrollbar-bottom-offset: calc(0px - var(--terminal-inset) + var(--focus-outline-width));
+  --terminal-scrollbar-left-offset: 0px;
+
+  // Scrollbar appearance (shared by app and terminal viewports).
+  --scrollbar-width: 8px;
+  --scrollbar-height: 8px;
+  --scrollbar-track-bg: var(--bg-secondary);
+  --scrollbar-thumb-bg: var(--border-color);
+  --scrollbar-thumb-hover-bg: var(--text-secondary);
+  --scrollbar-thumb-radius: 4px;
 
 
   // Layout colors
@@ -59,20 +80,20 @@
 
   // Custom scrollbar styling
   ::-webkit-scrollbar {
-    width : 8px;
-    height: 8px;
+    width : var(--scrollbar-width);
+    height: var(--scrollbar-height);
   }
 
   ::-webkit-scrollbar-track {
-    background: var(--bg-secondary);
+    background: var(--scrollbar-track-bg);
   }
 
   ::-webkit-scrollbar-thumb {
-    background   : var(--border-color);
-    border-radius: 4px;
+    background   : var(--scrollbar-thumb-bg);
+    border-radius: var(--scrollbar-thumb-radius);
 
     &:hover {
-      background: var(--text-secondary);
+      background: var(--scrollbar-thumb-hover-bg);
     }
   }
 }
@@ -87,15 +108,51 @@
   .terminal-wrapper {
     width     : 100%;
     height    : 100%;
-    // 3px inset (2026-12-14, user request), shared with the .xterm height
-    // below via --terminal-inset.
+    // 4px inset (BACKLOG bug 2, was 3px) — the theme-coloured ring.
     padding   : var(--terminal-inset);
     box-sizing: border-box;
+    // BACKLOG bug 2: the padding ring must show the *terminal theme's*
+    // background, not the window chrome (--panel-bg). --terminal-bg is set
+    // per-instance from the active theme by TerminalComponent (inline style
+    // on .terminal-container); it also feeds .terminal-spawn-error below,
+    // which previously referenced an undefined variable.
+    background: var(--terminal-bg);
     overflow: hidden;
   }
 
+  // xterm's parent must be unpadded: FitAddon 0.10 subtracts padding from
+  // terminal.element, not from terminal.element.parentElement. The inner host
+  // therefore receives the wrapper's content box and FitAddon fits that box.
+  .terminal-xterm-host {
+    width : 100%;
+    height: 100%;
+  }
+
   .xterm {
-    height: calc(100% - var(--terminal-inset));
+    width : 100%;
+    height: 100%;
+  }
+
+  // Extend the native viewport into the wrapper insets so its scrollbar spans
+  // the available height. Top/right/bottom stop short for the active-focus
+  // outline; the xterm screen and its DOM/WebGL canvas keep their original
+  // geometry.
+  .xterm .xterm-viewport {
+    top   : var(--terminal-scrollbar-top-offset);
+    right : var(--terminal-scrollbar-right-offset);
+    bottom: var(--terminal-scrollbar-bottom-offset);
+    left  : var(--terminal-scrollbar-left-offset);
+  }
+
+  // Show the native scrollbar only while this terminal is focused/active
+  // (:focus-within, the same state that draws the focus outline). Scrolling
+  // itself is unchanged — only the scrollbar gutter is hidden.
+  &:not(:focus-within) .xterm .xterm-viewport {
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
   }
 }
 
@@ -576,8 +633,8 @@
 .terminal-container:focus-within,
 .editor-container:focus-within,
 .spreadsheet-container:focus-within {
-  outline       : 2px solid var(--accent-color);
-  outline-offset: -2px;
+  outline       : var(--focus-outline-width) solid var(--focus-outline-color);
+  outline-offset: var(--focus-outline-offset);
 }
 
 // Custom FlexLayout overrides for better dark theme integration
@@ -849,20 +906,20 @@
 
   // Customize scrollbars to match our theme
   ::-webkit-scrollbar {
-    width : 8px;
-    height: 8px;
+    width : var(--scrollbar-width);
+    height: var(--scrollbar-height);
   }
 
   ::-webkit-scrollbar-track {
-    background: var(--bg-secondary);
+    background: var(--scrollbar-track-bg);
   }
 
   ::-webkit-scrollbar-thumb {
-    background   : var(--border-color);
-    border-radius: 4px;
+    background   : var(--scrollbar-thumb-bg);
+    border-radius: var(--scrollbar-thumb-radius);
 
     &:hover {
-      background: var(--text-secondary);
+      background: var(--scrollbar-thumb-hover-bg);
     }
   }
 }

@@ -7,6 +7,169 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-23 — Terminal scrollbar: variable-driven inset, focus-outline clearance, focused-only
+
+Bug 2 was accepted by the user. Follow-up requests on the native xterm
+`.xterm-viewport` scrollbar (DOM renderer in dev, WebGL in release — the
+viewport scrollbar is the same DOM element in both):
+
+- **Inset extension.** The viewport is extended into the wrapper inset via
+  `--terminal-scrollbar-{top,right,bottom,left}-offset` (all CSS variables in
+  `:root`, derived from `--terminal-inset` and `--focus-outline-width`).
+  Initially the top offset was `-var(--terminal-inset)`, which painted over
+  the top focus outline. All three sides now use
+  `calc(0px - var(--terminal-inset) + var(--focus-outline-width))`, i.e. −2 px
+  at current values, leaving 2 px clearance to the wrapper edge — verified live
+  (viewport top/right/bottom deltas all 2 px; focused screenshot shows the top
+  blue outline again).
+- **Single source for focus geometry.** `--focus-outline-offset` is derived
+  from `--focus-outline-width` (`calc(0px - var(--focus-outline-width))`), not
+  a separate literal; the focus rule uses `--focus-outline-width` /
+  `--focus-outline-color` / `--focus-outline-offset`.
+- **Focused-only scrollbar.** `.terminal-container:not(:focus-within)
+  .xterm-viewport` sets `scrollbar-width: none` and
+  `::-webkit-scrollbar { display: none }`. Scrolling is unchanged; only the
+  gutter is hidden. Live: focused viewport gutter 8 px, unfocused gutter
+  0 px (`scrollbar-width: none`); unfocused screenshot shows no scrollbar and
+  no outline, focused screenshot shows both.
+- Scrollbar appearance literals (8 px, colours, radius) are now
+  `--scrollbar-*` variables shared by the app and spreadsheet scrollbar rules.
+
+`npm run build:react`, `npm test` (255 passed) and full `npm run build`
+(release exe + NSIS bundle) all pass; the dev instance was running for live
+checks. The dev job later exited with status 0; no active instance remains.
+Changes are
+**uncommitted** pending user acceptance of the scrollbar behaviour (bug 2
+itself was already accepted).
+
+---
+
+## 2026-12-23 — Bug 2 terminal padding rework: unpadded xterm host
+
+The user killed the release instance and authorized a debug instance. Started
+`npm run dev` and verified it with tauri-pilot. **Root cause:** FitAddon 0.10
+`proposeDimensions()` reads `terminal.element.parentElement` computed
+height/width (the padded `.terminal-wrapper`) and subtracts padding from
+`terminal.element` (`.xterm`, which has zero padding), not from the parent. The
+old `.xterm { height: calc(100% - 4px) }` also subtracted only one inset despite
+4 px padding on every side. Pre-fix live geometry included a 1179×339 wrapper,
+1171×327 xterm and 1163×323 screen; the second terminal's 289 px screen extended
+below its 278 px xterm and 290 px wrapper, and the third's 663 px screen extended
+below its 654 px xterm. At 17 px rows these were 19/17/39 rows; the content-box
+heights 331/282/658 correctly produce 19/16/38 rows.
+
+**Fix:** `TerminalComponent.jsx` now places an unpadded `.terminal-xterm-host`
+inside the padded `.terminal-wrapper`; the existing ref, `terminal.open`, resize
+observer and focus checks target that host. The outer wrapper retains the 4 px
+`--terminal-inset` ring and `background: var(--terminal-bg)`. The host and xterm
+use `width/height: 100%` with no calc, so FitAddon measures the host content box.
+The container remains the positioning context for search/spawn overlays.
+
+**Verified after HMR:** hosts/xterm were 1171×331, 1171×282 and 665×658; screens
+were 1163×323, 1163×272 and 655×646, all inside their hosts. The ring computed
+to `rgb(30, 30, 30)`, matching the active theme. `npm test`: **255 passed**;
+`npm run build:react` and full `npm run build` both passed (release exe + NSIS
+5.76 MiB bundle). `tauri-pilot logs --level error`: no logs captured. The debug
+job later exited with status 0; a subsequent `tauri-pilot ping` found no active
+instance, and the process check found a release executable (PID 17296), which
+was not stopped. All bug-2 changes are **uncommitted**; do not commit before
+user acceptance. The pre-existing TEMP DEBUG block in `EditorComponent.jsx`
+still needs removal before handover/commit.
+
+---
+
+## 2026-12-23 — User re-test: bug 2 (terminal padding) still broken; bugs 1/3/4/5 accepted
+
+The user test-accepted the backlog bug fixes after the verification audit below.
+Result: **bugs 1 (launch Ctrl+Tab), 3 (spreadsheet focus), 4 (focus-after-move)
+and 5 (editor dirty state) are confirmed fixed.** **Bug 2 (terminal padding) is
+NOT fixed.** The working-tree fix is applied (4 px `--terminal-inset` +
+`.terminal-wrapper` theme background), but the user reports the render is still
+wrong: **the terminal content is still partially behind the terminal canvas.**
+The container-padding change did not resolve it, so the root cause is elsewhere
+than the wrapper padding — most likely xterm canvas/viewport geometry or how the
+renderer surface is sized/positioned relative to the padded wrapper.
+
+**User instruction: do not attempt a fix this session** — this is recorded for
+the next session. The next session should reproduce live (tauri-pilot against a
+dev build; quit any running release instance first to free the `` Alt+` `` quake
+hotkey) and inspect the xterm canvas vs. wrapper geometry before changing
+anything. Bugs 1/3/4/5 stay uncommitted (working tree); the batch commit is
+pending bug 2 (or the user's decision to commit the rest separately).
+
+---
+
+## 2026-12-23 — Backlog bug verification (bugs 1–5 vs current code)
+
+User asked to confront the `BACKLOG.md` bug list with the current code state,
+expecting most to be already fixed, and to verify bug 5 (work interrupted on
+it last session). Audit result: **all five are addressed in code**; bugs 1–4
+carry their fixes in the **uncommitted working tree**, bug 5's fix is
+**committed**. No code changes were needed this session — verification only.
+
+Method: code inspection of each fix against the live source, the vitest suite
+(**255 passed**, up from 243 — the +12 are `moveFocus.test.js`), and
+`npm run build:react` (clean; only the benign chunk-size warning). The Rust
+side is untouched by these fixes, so cargo tests / full `tauri build` were not
+re-run (full build still required before handover per the commit workflow).
+
+- **Bug 1 — Ctrl+Tab on launch switches the wrong tabset.** Fixed in
+  `src/hooks/useFocusManager.js`: `focusFirstVisible` now calls
+  `onFocusChangeRef.current?.(visible[0])` after focusing the first visible
+  component. `focusComponent` moves DOM focus but fires none of flexlayout's
+  mouse-driven handlers, so the active tabset restored from the saved layout
+  stayed stale and `cycleTab` (Ctrl+Tab) cycled the wrong tabset. The new call
+  routes through App.jsx's `handleFocusChange` → `Actions.setActiveTabset`,
+  the same funnel the alt+arrow cycle uses (bug-A invariant). Wiring confirmed:
+  `onFocusChange: handleFocusChange` is passed to `useFocusManager`.
+- **Bug 2 — terminal padding.** Fixed in `src/scss/app.scss`
+  (`--terminal-inset` 3px→4px; `.terminal-wrapper` gains
+  `background: var(--terminal-bg)`) and `src/components/TerminalComponent.jsx`
+  (inline `--terminal-bg` from `getTheme(settings.theme).theme.background`, so
+  the padding ring paints the active theme's background, not window chrome).
+  The `.xterm` height calc shares `--terminal-inset`, so they stay in sync.
+  **(Superseded by the 2026-12-23 re-test above: the fix is applied but the
+  render is still broken — terminal content partially behind the canvas. Bug 2
+  is NOT fixed; needs rework next session.)**
+- **Bug 3 — spreadsheet focus broken.** Fixed in
+  `src/components/SpreadsheetComponent.jsx`: the focus function now targets
+  `.fortune-sheet-overlay` (fortune-sheet's `<main tabIndex=-1>` grid surface,
+  confirmed present in `@fortune-sheet/react` dist) with an rAF retry for the
+  async grid mount, then a `.sr-only` fallback, then the container. The old
+  selector targeted luckysheet's `.luckysheet-grid-window` (nonexistent here)
+  and hidden contenteditable fields.
+- **Bug 4 — focus lost after moving a component.** Fixed via a new
+  `src/platform/moveFocus.js` (`resolveMoveFocusTarget`) + an App.jsx
+  `handleModelChange` hook on `Actions.MOVE_NODE`. A drag-move dispatches only
+  MOVE_NODE (selection + active-tabset are plain field mutations inside
+  flexlayout's `drop`), so the SELECT_TAB funnel never ran and the moved
+  component never got focus. The hook focuses the moved tab (tab drag) or the
+  destination tabset's selected tab (whole-tabset drag, which orphans the
+  dragged tabset). 12 new unit tests, including integration checks against the
+  real flexlayout `Model` (MOVE_NODE carries `data.fromNode`, dispatches no
+  nested SELECT_TAB; CENTER drop selects the moved tab; tabset drag orphans).
+- **Bug 5 — editor dirty state not cleared when content returns to the
+  original.** The fix is **committed** (`dirtyBuffer.js` exact-comparison
+  design, 7f25f68 + cde22bf): `isBufferDirty` compares the live buffer against
+  the load/save baseline exactly, so undoing back to the original clears the
+  flag; `handleEditorChange` re-reports on every change (including undo) and
+  `reportDirty` fires only on transitions. Unit-tested
+  (`dirtyBuffer.test.js`: "clears when the buffer is undone back to the
+  baseline"). **Live verification was the interrupted step**: last session added
+  a TEMP DEBUG block to `EditorComponent.jsx` (`window.__debugEditor`, marked
+  "Remove before handover") to drive a tauri-pilot repro. It is still in the
+  working tree. Live re-check was **not** performed this session: the only
+  running `flexclaude-terminal` (PID 344) is a **release** build (pilot is a
+  no-op there) and holds the `` Alt+` `` quake hotkey, so a dev instance cannot
+  start without quitting it — and AGENTS.md says stop only processes we started.
+  Code + unit-test verification stands; a live pilot repro remains optional.
+  Note: the baseline is the raw file content while Monaco normalizes EOL to the
+  model's EOL (majority rule) — identical for pure-LF / pure-CRLF files, but a
+  mixed-EOL file could in principle keep a residual mismatch; not the reported
+  symptom and not investigated further.
+
+---
+
 ## 2026-12-23 — Bugs/features backlog created (`BACKLOG.md`)
 
 User asked for a separate markdown list of bugs and feature requests. Created

@@ -94,12 +94,49 @@ const SpreadsheetComponent = ({
   useEffect(() => {
     if (registerFocusable && containerRef.current) {
       const focusFunction = () => {
-        const focusTarget = containerRef.current.querySelector('textarea, [contenteditable="true"], .luckysheet-grid-window');
-        if (focusTarget) {
-          focusTarget.focus();
-          return;
-        }
-        containerRef.current.focus();
+        const container = containerRef.current;
+        if (!container) return;
+        // fortune-sheet captures keyboard input through a React `onKeyDown` on
+        // its `.fortune-container`. For a keydown to reach that handler, focus
+        // must sit on the container or one of its *descendants* — focusing the
+        // outer `.spreadsheet-container` (an ancestor) leaves keystrokes outside
+        // the fortune-sheet subtree entirely, so nothing is editable. The grid's
+        // focusable surface is the `.fortune-sheet-overlay` (`<main tabIndex=-1>`);
+        // focusing it lets arrows / Enter / typing bubble to fortune-sheet and
+        // act on the selected cell. (The previous selector targeted luckysheet's
+        // `.luckysheet-grid-window`, which does not exist in fortune-sheet, and
+        // hidden `contenteditable` formula-bar / cell-editor fields, which would
+        // swallow keystrokes into an invisible input.)
+        const focusGrid = () => {
+          const grid = container.querySelector('.fortune-sheet-overlay');
+          if (grid) {
+            grid.focus();
+            return true;
+          }
+          return false;
+        };
+        if (focusGrid()) return;
+        // The overlay may not be mounted yet — fortune-sheet initialises its
+        // context/canvas asynchronously, so a freshly created spreadsheet can
+        // register before the grid exists. Retry on the next frames, then fall
+        // back to the screen-reader/keyboard section inside the fortune-sheet
+        // container (also a descendant, so it still bubbles), then the outer
+        // container as a last resort.
+        let attempts = 0;
+        const retry = () => {
+          if (focusGrid()) return;
+          if (++attempts < 10) {
+            requestAnimationFrame(retry);
+            return;
+          }
+          const sr = container.querySelector('.fortune-container .sr-only');
+          if (sr) {
+            sr.focus();
+            return;
+          }
+          container.focus();
+        };
+        requestAnimationFrame(retry);
       };
 
       // 4th arg (tab-click focus fix): the container ref, so focusComponent can

@@ -13,10 +13,19 @@ tracked separately in `BACKLOG.md`.
 On `main`. **F24 — terminal cwd retained across app restarts** is committed
 (`3b86c1e`); the app is feature-complete through M6 + the whole F/P line
 (status bar, open-in-Explorer, native DnD, F16 pwd tracing, F23 shortcuts,
-F24 cwd retention). 243 vitest + 85 cargo tests; full `npm run build`
-passing. This session's changes — the plan archive + the doc updates below —
-are **uncommitted, pending the user's acceptance** (commit workflow: commit
-only after handover + acceptance).
+F24 cwd retention). 255 vitest tests pass; full `npm run build` passes.
+
+**Backlog bugs 1/2/3/4/5 are fixed + user-accepted and committed**
+(2026-12-23; details in PROGRESS.md). Bug 5 was committed earlier
+(`dirtyBuffer.js` exact comparison); the rest of the batch — including the
+terminal scrollbar follow-up — is in the commit made after the release
+re-test. The TEMP DEBUG block has been removed from `EditorComponent.jsx`.
+Bug 2 uses an unpadded `.terminal-xterm-host` inside the 4 px theme-coloured
+wrapper so FitAddon measures the correct content box. The scrollbar work is
+variable-driven viewport offsets that reserve the focus outline on
+top/right/bottom, and the native scrollbar hidden unless the terminal is
+focused. Bug 6 (maximize/restore loses focus) is captured for the next
+session — see Next steps.
 
 This session (2026-12-23, second sitting):
 
@@ -32,7 +41,7 @@ This session (2026-12-23, second sitting):
 
 | Piece | State |
 |---|---|
-| Renderer (`src/`) | M6 + all F/P features + Batch 2 + fixes + native DnD + status bar + open-in-Explorer; vitest **243 tests** |
+| Renderer (`src/`) | M6 + all F/P features + Batch 2 + fixes + native DnD + status bar + open-in-Explorer; vitest **255 tests** |
 | `src-tauri` | M6 + F1 cwd, clipboard, presets, history, log rotation, F15 reveal, F14 mtime, F16 pwd, F23 shortcuts, `open_path_in_explorer`, **F24 cwd retention**; native drag-drop; 85 cargo tests |
 | Vendored PTY | unchanged: `portable-pty` 0.9.0 + P1/P2, `PATCHES.md` |
 | Deps | tauri 2.13.1, monaco 0.58.0; skips documented in PROGRESS.md |
@@ -47,14 +56,17 @@ unprompted. **F24 — cwd retention across restarts** is done and committed
 
 ## Next steps
 
-1. **Future run (user-deferred, do not start unprompted)**: flexlayout-react
+1. **Next session: bug 6 — maximize/restore loses focus.** Focus should
+   return to the affected component after maximize/restore (see BACKLOG.md).
+   Likely a missing focus funnel on the maximize/restore model change, akin
+   to the MOVE_NODE fix for bug 4.
+2. **Optional live follow-up**: start a dev instance, then use tauri-pilot to
+   inspect the terminal ring/geometry. Quit any running instance before
+   launching another because the `` Alt+` `` quake hotkey is exclusive.
+3. **Future run (user-deferred, do not start unprompted)**: flexlayout-react
    0.7.15 → 0.11.2 upgrade and @xterm/xterm 5.5 → 6.0 (reasons in PROGRESS.md).
-2. Pre-release gates parked by user decision: M5 packaging/updater, M4 perf
+4. Pre-release gates parked by user decision: M5 packaging/updater, M4 perf
    battery, M3 B1/B2/B6.
-
-(The old #1 "commit F24 after acceptance" and #2 "Explorer live re-check" are
-both done — F24 is committed, the re-check is verified; see Current state and
-PROGRESS.md.)
 
 ## Known rough edges, expected and not bugs
 

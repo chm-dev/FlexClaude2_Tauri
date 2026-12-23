@@ -1042,11 +1042,24 @@ const TerminalComponent = ({ terminalId, shellId, initialCwd, onResize, onProces
   }, [terminalId, registerFocusable, unregisterFocusable, isReady]);
 
   return (
-    <div className="terminal-container" ref={containerRef} onContextMenu={handleContextMenu}>
-      <div
-        ref={terminalRef}
-        className="terminal-wrapper"
-      />
+    <div
+      className="terminal-container"
+      ref={containerRef}
+      onContextMenu={handleContextMenu}
+      // BACKLOG bug 2: expose the active terminal theme's background as
+      // --terminal-bg so the .terminal-wrapper padding ring (and the
+      // spawn-error overlay) paint with the theme colour instead of the
+      // window chrome. Re-evaluated on theme change (settings.theme).
+      style={{ '--terminal-bg': getTheme(settings.theme).theme.background }}
+    >
+      <div className="terminal-wrapper">
+        {/* FitAddon measures terminal.element.parentElement. Keep this host
+            unpadded: the outer wrapper owns the 4 px theme-coloured ring. */}
+        <div
+          ref={terminalRef}
+          className="terminal-xterm-host"
+        />
+      </div>
       {spawnError && (
         <div className="terminal-spawn-error" role="alert">
           <div className="terminal-spawn-error-text">

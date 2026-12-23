@@ -299,6 +299,13 @@ export const useFocusManager = (model, revision = 0, options = {}) => {
           return; // user already interacted — stand down (no focus stealing)
         }
         focusComponent(visible[0]);
+        // Bug 1 (BACKLOG): keep flexlayout's active tabset in sync with the
+        // launch focus. `focusComponent` moves DOM focus but fires none of
+        // flexlayout's mouse-driven SET_ACTIVE_TABSET/SELECT_TAB handlers, so
+        // the active tabset restored from the saved layout would stay stale and
+        // Ctrl+Tab (cycleTab) would cycle the wrong tabset. Same fix as the
+        // alt+arrow cycle (focusNext/focusPrevious call onFocusChange).
+        onFocusChangeRef.current?.(visible[0]);
         return;
       }
       if (performance.now() - start < BUDGET_MS) {

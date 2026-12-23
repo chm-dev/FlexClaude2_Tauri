@@ -19,6 +19,9 @@ import { captureCloseFocusContext, resolveCloseFocusTarget } from './platform/cl
 // Tab-click focus fix: SELECT_TAB target resolution (pure, unit-tested) — see
 // the module note.
 import { resolveTabFocusTarget } from './platform/tabFocus';
+// Focus-after-move fix (BACKLOG bug 4): MOVE_NODE target resolution (pure,
+// unit-tested) — see the module note.
+import { resolveMoveFocusTarget } from './platform/moveFocus';
 // Dirty-buffer (unsaved-changes) tracking: buffer-vs-baseline comparison +
 // close-prompt decision (pure, unit-tested) — see the module note.
 import { resolveEditorClosePrompt } from './platform/dirtyBuffer';
@@ -1707,6 +1710,23 @@ const App = () => {
       const targetId = resolveTabFocusTarget(newModel, action);
       if (targetId) {
         focusComponent(targetId);
+      }
+    }
+    // Focus-after-move fix (BACKLOG bug 4): a drag-move selects the moved tab
+    // and activates the destination tabset *inside* flexlayout's drop handler
+    // (`TabSetNode.drop` → `_setSelected` / `Model._setActiveTabset` are plain
+    // field mutations), so this hook never sees a SELECT_TAB for it and the
+    // moved component never receives focus — the user lands on the new position
+    // but must click into the component before they can type. MOVE_NODE is the
+    // only action a drag-move dispatches, so focus the moved component here.
+    // `focusComponent` no-ops when it already has focus; `handleFocusChange`
+    // is a no-op when the destination tabset is already active (flexlayout's
+    // drop already set it) and syncs it otherwise (bug-A invariant).
+    if (action?.type === Actions.MOVE_NODE) {
+      const targetId = resolveMoveFocusTarget(newModel, action);
+      if (targetId) {
+        focusComponent(targetId);
+        handleFocusChange(targetId);
       }
     }
     // Structural change: save immediately (see note above).

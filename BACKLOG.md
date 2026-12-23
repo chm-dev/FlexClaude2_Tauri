@@ -12,22 +12,42 @@ current state and next steps.
    focused at app *exit* instead of the one currently focused. Suspected focus
    issue: the focus / active-tabset state restored from the saved layout does
    not match what is actually focused on launch.
+   - **Status (2026-12-23): FIXED** in working tree (`useFocusManager.js`
+     `focusFirstVisible` → `onFocusChange` syncs the active tabset); accepted in
+     user re-test. Uncommitted.
 
 2. **Terminal padding.** Add 4 px padding around terminal content. The padding
    area should use the current terminal theme's background colour, so it blends
    with the terminal rather than showing window chrome.
+   - **Status (2026-12-23): FIXED, accepted; committing.** Added an unpadded `.terminal-xterm-host` inside
+     the 4 px theme-coloured `.terminal-wrapper`, so FitAddon measures the host
+     content box instead of the padded wrapper. Live geometry and overflow checks
+     pass; 255 vitest tests and the full `npm run build` pass.
 
 3. **Spreadsheet focus broken.** When a new spreadsheet instance is created,
    focus is not placed on it.
+   - **Status (2026-12-23): FIXED** in working tree (`SpreadsheetComponent.jsx`
+     focuses `.fortune-sheet-overlay`); accepted in user re-test. Uncommitted.
 
 4. **Focus lost after moving a component.** After a component is moved/dropped
    elsewhere on the layout it loses focus. The moved/dropped component should
    receive focus.
+   - **Status (2026-12-23): FIXED** in working tree (`moveFocus.js` + App.jsx
+     `MOVE_NODE` hook); accepted in user re-test. Uncommitted.
 5. **Editor dirty state not cleared when content returns to the original.** The
    unsaved-changes dot and status stay in the "unsaved" state even after the
    buffer is brought back to its original content (e.g. via Ctrl+Z undo, or
    manual edits). They should revert to clean/saved once the content matches
    the original again.
+   - **Status (2026-12-23): FIXED** and committed (`dirtyBuffer.js` exact
+     comparison); accepted in user re-test.
+6. **Maximizing and restoring a component loses focus.** Maximizing the
+   current component and restoring it leaves the component without focus.
+   Focus should return to the affected component after maximize/restore.
+   - **Status (2026-12-23): NOT FIXED — captured for the next session.**
+   Likely related to the focus-after-move / focus-manager work (bugs 1 and 4):
+   the maximize/restore model change probably dispatches no focus funnel, so
+   the affected component never receives focus again.
 
 ## Features
 
