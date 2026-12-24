@@ -5,6 +5,21 @@ done, key decisions, and outcomes. Consult on demand when you need the why or
 the proof — do **not** read this at session start; read `HANDOFF.md` first.
 
 ---
+## 2026-12-24 (Linux port) — Linux compatibility audit (#23) handed over; sub-issues captured
+
+Completed the **Linux single-codebase audit** for issue **#23** (Backlog → In progress at start, → **In review** on handover). Method: source reading + a critical review by a DeepSeek subagent (`deepseek-v4.1-flash`), its claims verified against code and this machine, over-reaches corrected. Audit posted as a comment on #23 (`#issuecomment-8048509976`); full findings/decisions live there.
+
+**Verdict:** the crate does **not** compile on Linux today; the hard part is the **Unix PTY lifecycle**, not the compile gate. ~10–20 focused working days for X11-first / degraded-Wayland; **#26 is the true unknown**.
+
+**Key findings (verified; detail in the #23 comment):** ungated Windows-only `job.rs`/`state.rs`/`session.rs`/`lib.rs` block compilation; `tauri-plugin-pilot` 0.8.2 needs **Rust ≥ 1.95** (box has 1.93.1) — hard blocker; the PTY reader holds a **dup of the master**, so a background job holding the tty yields **no exit event** (dead tab + leaked reader), and portable-pty's Unix kill is **SIGHUP-to-shell only**; three **POSIX cwd gates** block every Linux path; `config.rs` migration **no-ops on Linux** (needs `%APPDATA%`) though `~/.config/flexclaude-terminal/config.json` holds real data; tray needs Tauri **`linux-ksni`**; `App.jsx` hard-codes `shellId:'cmd'`.
+
+**Decisions (user):** X11-first, **Wayland deferred** (cheap refusal gate; full Wayland post-v1). Keep **`Alt+\``** with **non-fatal + force-show** on registration failure. Cooperative **Unix `SessionReaper`** (session-group SIGKILL, pid-reuse guards, wakeup-pipe reader exit, app-exit sweep); **no systemd wrapper in v1**. cwd = **`/proc/<pid>/cwd`**. **deb primary** packaging; Ubuntu 24.04 CI; **rebrand #16 before packaging**. TERM `xterm-256color`.
+
+**Board work:** created `linux` label (my call, reversible, flagged). Created sub-issues **#25–#30** (compile gate+reachability M · PTY/reaper M · shells//proc-cwd/migration M · X11 UX+tray+Wayland M · clipboard+files S · packaging+CI M) + post-v1 follow-up **#31** (systemd scope, M, unscheduled); all **Backlog + sized**; **#25–#30 linked as sub-issues of #23**. Order #25→#26→#27→(#28,#29)→#30 (#30 also needs #16).
+
+**Outcome:** #23 handed over (In review). Docs updated; **nothing committed** (commit-after-acceptance). Pre-existing uncommitted `package.json` `allowScripts` change left as-is. **Development to run from dedicated clear sessions starting with #25** — not started here.
+
+---
 ## 2026-12-24 (board + docs) — GitHub Projects board migration; docs de-bloated
 
 Migrated the whole backlog to a **GitHub Projects board** ("FlexTerminal
