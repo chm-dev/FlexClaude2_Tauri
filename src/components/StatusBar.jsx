@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import '../scss/status-bar.scss';
 import { isExplorerOpenablePath, parentDirectoryPath } from '../platform/explorerPath';
 import { formatDisplayPath } from '../platform/displayPath';
+// Bug 12: the dirty-dot decision (pure, unit-tested) — see the module note.
+import { statusBarDirtyFor } from '../platform/statusBar';
 
 // F17: a one-line status bar at the bottom of the window. It shows the
 // path of the currently focused component — the selected tab of the
@@ -20,6 +22,13 @@ import { formatDisplayPath } from '../platform/displayPath';
 //     immediately via `dirtyTick` rather than waiting for the poll.
 //   - anything else (spreadsheet, …): empty.
 //
+// Bug 12: the dirty ● reflects the FOCUSED component only — an editor with
+// unsaved changes shows it; a terminal, spreadsheet, or no focus never does.
+// The refresh below computes it once for every branch through
+// platform/statusBar.js (`statusBarDirtyFor`), so no branch can leave a stale
+// dot behind (the old code set `isDirty` only in the editor branch, and the
+// dot persisted after focus moved to a terminal).
+//
 // A folder icon precedes the path when the path's directory is a
 // Windows-local directory Explorer can open: for a terminal, the cwd
 // itself; for an editor, the file's containing directory. Clicking it
@@ -29,7 +38,7 @@ import { formatDisplayPath } from '../platform/displayPath';
 // open, so the icon stays hidden for them (platform/explorerPath.js).
 const POLL_INTERVAL_MS = 500;
 
-const StatusBar = ({ model, dirtyTick, isEditorDirty }) => {
+const StatusBar = ({ model, dirtyTick, isEditorDirty, layoutRevision }) => {
   // Raw path (cwd or filePath) — the display form is derived at render
   // time (platform/displayPath.js), and the raw form is what the
   // Explorer gate / click handler consume.
@@ -45,20 +54,26 @@ const StatusBar = ({ model, dirtyTick, isEditorDirty }) => {
     const refresh = async () => {
       const node = model?.getActiveTabset?.()?.getSelectedNode?.();
       const component = node?.getComponent?.();
+      // Bug 12: the dirty dot is a function of the FOCUSED component only —
+      // an editor with unsaved changes shows it, every other focus (terminal,
+      // spreadsheet, none) never does. Computed once here for every branch
+      // (platform/statusBar.js) so no branch can leave a stale dot behind.
+      // `isEditorDirty` is a pure ref read (App.jsx), so calling it for any
+      // id is side-effect-free; the helper ignores the flag for non-editors.
+      const dirty = statusBarDirtyFor(component, isEditorDirty?.(node?.getId?.()));
+      setIsDirty((prev) => (prev === dirty ? prev : dirty));
       if (component === 'editor') {
         // Synchronous: the tab config is the source of truth.
         const filePath = node.getConfig?.()?.filePath || '';
         activeRef.current = { kind: 'editor', id: node.getId?.(), path: filePath };
         setKind((prev) => (prev === 'editor' ? prev : 'editor'));
         setPath((prev) => (prev === filePath ? prev : filePath));
-        setIsDirty(isEditorDirty?.(node.getId?.()) ?? false);
         return;
       }
       if (component !== 'terminal') {
         activeRef.current = null;
         setKind((prev) => (prev === null ? prev : null));
         setPath((prev) => (prev === '' ? prev : ''));
-        setIsDirty(false);
         return;
       }
       const id = node.getId?.();
@@ -84,10 +99,16 @@ const StatusBar = ({ model, dirtyTick, isEditorDirty }) => {
     refresh();
     const timer = setInterval(refresh, POLL_INTERVAL_MS);
     return () => clearInterval(timer);
-    // `dirtyTick` re-runs the poll immediately on a dirty transition so
-    // the ● appears/disappears with the tab, not up to one interval late.
+    // `dirtyTick` re-runs the poll immediately on a dirty transition so the
+    // ● appears/disappears with the tab, not up to one interval late;
+    // `layoutRevision` (App.jsx bumps it on every structural model change —
+    // tab click/select, tab close, move, maximize) re-runs it immediately on
+    // focus changes too, so editor→terminal clears the dot without waiting
+    // for the poll. (The alt+arrow cycle dispatches only SET_ACTIVE_TABSET,
+    // which App.jsx deliberately does not bump — that path clears within one
+    // poll interval.)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model, dirtyTick]);
+  }, [model, dirtyTick, layoutRevision]);
 
   const openInExplorer = async (target) => {
     try {

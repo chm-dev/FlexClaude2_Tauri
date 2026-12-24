@@ -1921,9 +1921,17 @@ const App = () => {
       {/* F17: one-line status bar — focused terminal's pwd, or a
           file-backed editor tab's file path (+ dirty dot). Empty for
           other focus. Lazy like the top bar so the main chunk stays
-          lean; renders the same empty bar while unloaded. */}
+          lean; renders the same empty bar while unloaded. `layoutRevision`
+          (bug 12) re-runs its refresh on structural model changes — tab
+          click/select, tab close, move, maximize — so the dirty dot clears
+          immediately when focus leaves a dirty editor, not up to 500 ms late. */}
       <Suspense fallback={<footer className="status-bar" aria-label="Status bar" />}>
-        <StatusBar model={model} dirtyTick={dirtyTick} isEditorDirty={isEditorDirty} />
+        <StatusBar
+          model={model}
+          dirtyTick={dirtyTick}
+          isEditorDirty={isEditorDirty}
+          layoutRevision={layoutRevision}
+        />
       </Suspense>
       {settingsOpen && (
         <Suspense fallback={null}>
