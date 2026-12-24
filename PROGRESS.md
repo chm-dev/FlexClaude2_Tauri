@@ -7,14 +7,159 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-24 (docs) — Docs cleanup + new feature backlog (surface research only)
+
+User asked to clean the docs, remove stale items so auto-ingested docs stay
+lean, and capture five new feature requests for later sessions; explicitly
+"surface level research only" and features are to be implemented in subsequent
+sessions.
+
+**Cleanup**
+- `AGENTS.md` (the file DSH auto-ingests; `dsh-agent-instructions` defaults are
+  AGENTS.md/CLAUDE.md + `.local` overlays): 168 → 116 lines / 11.7 → 8.5 KB.
+  Moved the ~60-line tauri-pilot + release-build CDP manual out to a new
+  on-demand `DEBUGGING.md` (listed in the Documents table and linked from a
+  one-line Debugging section). Updated the stale config-path note: the live
+  config is `%APPDATA%\com.example.flexclaude-terminal\config.json`; the
+  Electron `%APPDATA%\flexclaude-terminal\config.json` is only the one-time
+  migration source. Trimmed date/incident provenance, fixed the timezone note
+  (Europe/Warsaw); dropped the decision date from the quake note.
+- `HANDOFF.md`: 120 → 78 lines. Removed accepted-bug history (bugs 1–10 detail,
+  per-item bug 6–10 section), duplicate tauri-pilot/quake notes, stale F-line
+  "done" status and the old F17 gating line. Kept bugs 11–12 awaiting re-test,
+  the state table, next steps (now including the new deliverables) and the
+  live rough edges. Dropped the F23 alt+arrow open question (never followed up;
+  F23 accepted).
+- `BACKLOG.md`: 120 → 92 lines. Removed the ten fixed/accepted bugs (history in
+  PROGRESS; one-line pointer kept so numbering continues) and the placeholder
+  feature #3; kept features 1–2; added features 3–7.
+- No app source touched; bugs 11–12 working tree unchanged. `npm run build` was
+  already green on this tree (docs-only diff); no rebuild needed.
+
+**New backlog features (for subsequent sessions)**
+- #3 hotkey lock state for terminals: while a terminal is focused in the locked
+  state, ignore all other app hotkeys.
+- #4 disable the general Print hotkey (Ctrl+P triggers system print).
+- #5 Monaco hotkey review: list defaults, user decides which to disable and
+  which become configurable app bindings **before implementation**.
+- #6 hardware metrics in the status bar: GPU usage, GPU RAM, CPU, RAM, network
+  in/out bandwidth, storage read/write bandwidth; **research first**; PowerToys
+  is only a starting point — evaluate Rust crates, Windows APIs, or any other
+  more efficient approach.
+- #7 settings overhaul: categories as tabs; consider replacing the floating
+  modal with a layout component; **user tests before final commit**.
+
+**Surface research captured in BACKLOG**
+- PowerToys' relevant implementation is the Command Palette Performance Monitor
+  extension (`src/modules/cmdpal/ext/Microsoft.CmdPal.Ext.PerformanceMonitor` in
+  github.com/microsoft/PowerToys): CPU/memory/network/network-speed/disk/GPU/
+  battery/overview, exposed as Dock bands. Metric helpers were lifted from
+  DevHome `extensions/CoreWidgetProvider` (CPUStats, GPUStats, MemoryStats,
+  NetworkStats, DiskStats); `NativeMethods.txt` lists the Win32/.NET APIs
+  (GlobalMemoryStatusEx, GetPerformanceInfo, NtQuerySystemInformation,
+  GetIfTable2, DXGI, DeviceIoControl, System.Diagnostics.PerformanceCounter).
+  Recorded as a starting point only; no Rust library chosen.
+- Monaco: installed 0.58.0; defaults come from
+  `KeybindingsRegistry.getDefaultKeybindings()` in
+  `esm/vs/platform/keybinding/common/keybindingsRegistry.js`, populated by
+  editor actions (`registerEditorAction` + `kbOpts`) and command registrations.
+  No full list produced yet: a plain Node import failed on DOM access and
+  headless Chrome could not launch in this DSH sandbox (crashpad/mojo "Access
+  denied"), so a browser/Vite harness is needed next session.
+  `editor.getSupportedActions()` gives ids/labels to join; Ctrl+P conflict with
+  #4 noted.
+- `web_search` was unavailable (DeepSeek API 402); GitHub API/raw fetches were
+  used for the surface research.
+
+**Uncommitted / pending** — docs-only changes await user review/acceptance
+(commit workflow: no commit before acceptance). No app or harness processes left
+behind; the temporary `.tmp` harness was removed and its static-server job
+stopped.
+
+---
+
+## 2026-12-24 (follow-up) — Bugs 11 & 12: undo-after-launch clears editor; status-bar dirty dot sticks
+
+User accepted bugs 6–10 ("All tested and fixed"), reported bug 11 during that
+testing, then bug 12 while bug 11 was being fixed. Both fixed via sequential
+qwen4-35b-a3b subagents (`task-6`, `task-7`), lead-reviewed/verified. Bugs 6–10
+were committed first (`46a00d2`); these two are **uncommitted pending user
+re-test/acceptance**. 341 vitest tests pass (was 320); full `npm run build`
+passes (release compile 34.5 s, exe + NSIS 5.76 MiB).
+
+**Bug 11 — Ctrl+Z after launch cleared restored disk-file editors.** Root cause
+confirmed against `@monaco-editor/react` 4.7.0 source: a restored file-backed
+tab mounts `<Editor value="">` immediately while the mount read awaits
+`readTextFile`; the later `setCode(res.content)` changes the `value` prop, and
+the wrapper applies post-mount value changes through
+`executeEdits("", [full-range replace])` + `pushUndoStop()`. That makes the
+initial file load an undoable "empty → file" entry: Ctrl+Z undid the whole
+load, leaving content empty while the dirty baseline still held the file text
+(dirty/prompt broken; a subsequent save could write the emptied buffer).
+
+Fix: new pure `src/platform/editorLoading.js` (`needsInitialFileRead` —
+latched at first render for file-backed tabs without pre-read content;
+`shouldMountEditor` — per-render gate) + 10 tests. `EditorComponent.jsx` adds
+`initialReadDone` state (seeded true unless an initial read is required); the
+mount read flips it on settle (success **or** failure; read wrapped in
+try/catch so a thrown IPC error still mounts an empty editor), and the render
+gate shows a brief "Loading <file>…" inline-styled placeholder instead of
+mounting `<Editor>` empty. The read's `setCode` and the readiness flip batch
+into one render, so `<Editor>`'s first render already carries the disk content
+as `value` — no undoable load entry. Pre-read Open/drag-drop, in-memory tabs,
+Save As rebind (never unmounts a live editor), dirty baseline, language
+seeding and bug 9's gate are unchanged.
+
+*Verification:* Chrome-headless harness (Vite + real Monaco, mocked 400 ms
+`readTextFile`): placeholder shown then editor mounted with content; Ctrl+Z with
+no edits left the buffer at "first line" with **zero** content/dirty events;
+insertText `X` → content 35 chars, dirty true; Ctrl+Z → content 34 chars, dirty
+false. Actual Tauri dev run on the user's restored `qwen4_fast.bat`: Ctrl+Z
+after launch left length 248 / hash 3565189980 unchanged, dirty dots 0; `x`
+edit → dirty dot 1 + status dot; Ctrl+Z → length 248 / hash 3565189980, dirty
+dots 0, status dot false. Temporary harness files removed.
+
+**Bug 12 — status-bar dirty dot persisted after leaving the editor.** Root
+cause: `StatusBar.jsx`'s 500 ms refresh set `isDirty` only in its editor branch;
+the terminal branch set `activeRef`/kind/path but never cleared `isDirty` (only
+the "other component" branch reset it), so once any editor was dirty the ●
+stayed forever when focus moved to a terminal. Fix: new pure
+`src/platform/statusBar.js` (`statusBarDirtyFor(component, isDirty)` → true only
+for `editor` + dirty; every other component/no focus always false) + 11 tests
+(decision table + real flexlayout Model focus/close cases). `StatusBar.jsx`
+computes dirty once per refresh for every branch and sets it functionally;
+`App.jsx` passes `layoutRevision` and the refresh effect depends on it, so
+tab/selection changes clear immediately instead of waiting for the poll.
+Alt+arrow cycle dispatches only `SET_ACTIVE_TABSET` (no revision), so that one
+path clears within ≤500 ms.
+
+*Verification:* Chrome-headless StatusBar harness with a real flexlayout Model:
+dirty editor focused → dot true; select terminal-1 → dot false + `C:\Temp`;
+select editor-1 → dot true; select terminal-2 → dot false. Actual Tauri dev
+run: dirty `qwen4_fast.bat` → status dot true + file path; click `powershell 4`
+tab → status dot false, terminal cwd `C:\Temp\ninfer-nemochonk-3090`; return to
+the dirty editor → status dot true + file path again.
+
+**Hygiene.** User's release instance (PID 1512) was running during
+implementation, so live/repro work initially used a separate Vite + headless
+Chrome harness (no interference; cleaned up). After the user closed it, the
+dev app validated both bugs end-to-end (above), config was backed up/restored
+(hash `F91795BB…F21247` matched), and the full build ran with no app running;
+no app/dev/Chrome processes remain. `BACKLOG.md` bugs 11–12 marked fixed,
+awaiting user re-test; docs updated. Observed while testing: `@monaco-editor/
+react` value-prop changes are the undo-stack hazard, and Monaco's
+`div.native-edit-context` rejects pilot `type` (click + `press` works).
+
+---
+
 ## 2026-12-24 — Backlog bugs 6–10: focus on maximize, split guard, file-backed editor language
 
 Five remaining backlog bugs fixed via one sequential qwen4-35b-a3b subagent per
 shared task (`task-1`…`task-5`), each verified by the lead (diff review, tests,
 live pilot checks). All changes were **user-tested/accepted and committed** on
-2026-12-24 (batch commit). 320 vitest tests pass (was 255); `npm run
-build:react` (18.27 s) and full **`npm run build`** pass (release compile
-53.4 s, exe + NSIS 5.76 MiB bundle).
+2026-12-24 (`46a00d2` on `fix/backlog-bugs`). 320 vitest tests pass (was 255);
+`npm run build:react` (18.27 s) and full **`npm run build`** pass (release
+compile 53.4 s, exe + NSIS 5.76 MiB bundle).
 
 **Bug 6 — maximize/restore loses focus.** `Actions.MAXIMIZE_TOGGLE` is the only
 action a toggle dispatches (`action.data.node` = tabset id); flexlayout mutates
