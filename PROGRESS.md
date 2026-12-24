@@ -5,6 +5,42 @@ done, key decisions, and outcomes. Consult on demand when you need the why or
 the proof — do **not** read this at session start; read `HANDOFF.md` first.
 
 ---
+## 2026-12-24 (backlog addendum 5) — #23 Linux version research captured (Blocked)
+
+Docs only. Captured **#23 "Research: Linux version of the app
+(single-codebase audit)"** (M, **Blocked**, `research`), added to the board.
+Scope: Tauri-on-Linux deps, portable-pty on Unix, platform-specific bits
+(hotkey/tray/config paths/shells), packaging (AppImage/deb/rpm), and the
+single-codebase strategy (cfg boundaries, CI matrix). Output is a written
+audit, no implementation. **Blocked** on user access to a Linux environment —
+user will get to it after booting into Linux. Board now has 23 items.
+
+---
+## 2026-12-24 (backlog addendum 4) — #22 GitHub Pages site captured
+
+Docs only. Captured **#22 "Create a GitHub Pages site about the project"**
+(M, Backlog, `enhancement`), added to the board. Native dependency link:
+**#22 blocked by #18** (README) per user — work starts after the README is
+done; indirectly on #17 (logo). Board now has 22 items.
+
+---
+## 2026-12-24 (rename + board) — Renamed to FlexTerm; board cleanup; dependency links
+
+- **Repo renamed** `chm-dev/FlexClaude2_Tauri` → `chm-dev/FlexTerm` (remote
+  updated); GitHub project #3 renamed to "FlexTerm". References in `AGENTS.md`
+  and `BACKLOG.md` updated; committed `f6545db`, pushed to `main`.
+- **#16 repurposed** to "Rebrand app to FlexTerm" (window title, app name,
+  config dir, code references) — M, Backlog.
+- **New issues:** #20 "Unify app icons" (M, Backlog, `enhancement`) and #21
+  "Editor file-type icons" (S, Backlog, `enhancement`); both added to the board.
+- **Dependency links added** via GraphQL `addBlockedBy` (native issue
+  dependencies): **#21 blocked by #20**, **#18 (README) blocked by #17 (logo
+  research)**. Note: Projects V2 board views don't render dependency arrows —
+  the links show in each issue's sidebar ("Linked issues") and via
+  `issueDependenciesSummary`.
+- #17 (logo research) stays **Blocked** pending a user decision.
+
+---
 ## 2026-12-24 (board + docs) — GitHub Projects board migration; docs de-bloated
 
 Migrated the whole backlog to a **GitHub Projects board** ("FlexTerminal
