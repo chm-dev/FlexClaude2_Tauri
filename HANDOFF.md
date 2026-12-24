@@ -6,7 +6,8 @@ archived at `archive/PORTING_PLAN.md`; open bugs/features are in `BACKLOG.md`.
 
 ## Current state
 
-On `fix/backlog-bugs`. Feature-complete through M6 + the whole F/P line
+On `main` (the `fix/backlog-bugs` work was fast-forwarded into it, 2026-12-24).
+Feature-complete through M6 + the whole F/P line
 (status bar, open-in-Explorer, native DnD, F16 pwd tracing, F23 shortcuts,
 F24 cwd retention). **341 vitest tests pass**; full `npm run build` passes
 (release exe + NSIS bundle 5.76 MiB).

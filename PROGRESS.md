@@ -7,6 +7,16 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-24 (merge) — `fix/backlog-bugs` fast-forwarded into `main`
+
+User asked to merge everything to main. Fetched `origin` (unchanged `dc151ae`),
+checked out `main`, and fast-forwarded it 7 commits to `9473b89` (bugs 1–12 +
+docs cleanup/backlog). Pushed `origin/main`; verified remote `main` is
+`9473b89`. `fix/backlog-bugs` remains at the same commit. Working tree clean,
+now on `main`. `HANDOFF.md` updated from the old branch note to `main`.
+
+---
+
 ## 2026-12-24 (acceptance) — Bugs 11 & 12 accepted and committed
 
 User reviewed the bug 11–12 handover and asked to commit all outstanding
