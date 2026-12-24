@@ -126,3 +126,12 @@ in `PROGRESS.md`.
     - The editor context menu should also list recent paths/files (Recents).
     - Open points: two rows vs tabs, exact recents scope/ordering, and how the
       quick slots are created from other places.
+
+13. **Top-bar auto-hide after inactivity.** Hide the top bar after it has lost
+    focus and there has been no interaction (clicks/dragging) for a timeout.
+    Default **4 seconds**; the timeout can be changed or disabled in settings.
+
+14. **Top-bar keyboard navigation.** When the top bar is focused, **Tab** should
+    move focus through all items starting from the leftmost; arrow keys should
+    also move focus between items; **Enter** should activate the focused item.
+    Currently Tab reaches only the shell items and Enter does nothing.

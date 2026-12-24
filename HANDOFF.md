@@ -28,7 +28,7 @@ focused component.
 ## Next steps
 
 1. **New backlog items (BACKLOG.md): bug #13 (resizing layout loses focus) and
-   features #3–#12 are for subsequent sessions.** Gates: #5 Monaco hotkey list
+   features #3–#14 are for subsequent sessions.** Gates: #5 Monaco hotkey list
    needs the user's decision before implementation; #6 hardware metrics requires
    research first (PowerToys Performance Monitor is only a starting point —
    evaluate Rust libraries/Windows APIs for efficiency); #7 settings tabs/layout

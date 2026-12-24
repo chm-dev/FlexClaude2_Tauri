@@ -7,6 +7,22 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-24 (backlog addendum 3) — Features 13–14: top-bar auto-hide + keyboard navigation
+
+User added two more feature requests for future sessions (no implementation):
+
+- #13 top-bar auto-hide after it loses focus and receives no clicks/dragging
+  for a configurable timeout; default **4 seconds**, changeable/disable-able in
+  settings.
+- #14 top-bar keyboard navigation: Tab cycles all items from the leftmost,
+  arrow keys move between items, Enter activates the focused item. Current
+  issues: Tab reaches only the shell items; Enter does nothing.
+
+Updated `BACKLOG.md` and `HANDOFF.md` next steps (bug #13, features #3–#14);
+docs-only and uncommitted.
+
+---
+
 ## 2026-12-24 (backlog addendum 2) — Feature 12: bookmarks/favorites captured
 
 User added feature #12 for future sessions (no implementation this session):
