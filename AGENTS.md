@@ -5,7 +5,7 @@ Port of the Electron app **flexclaude-terminal** (`C:\dev\AI\FlexClaude2`) to **
 ## Workflow
 
 1. **Read `HANDOFF.md` first.** Small by design (keep it under 100–120 lines): current state, next steps, known edges — only what the next session needs. It is forward-looking, not an archive.
-2. **Log progress in `PROGRESS.md`** — the big chronological record (newest first): evidence, implementation mechanics, verified records, findings. This is the only place history is written. Sessions read it only when they need the why or the proof.
+2. **Log progress in `PROGRESS.md`** — the condensed chronological record (newest first): what was done, key decisions, outcomes. This is the only place history is written. It is a reference to consult on demand when you need the why or the proof — **not** something to read at session start.
 3. **Update both when you finish a step**, before ending a session: write the detail of what was done into `PROGRESS.md`, then rewrite `HANDOFF.md` to reflect the new current state and next steps. Superseded or redundant information is simply removed from HANDOFF — PROGRESS.md already holds the history, so nothing has to be carried over.
 4. Keep this file for information that stays true across sessions. Progress and status do not belong here.
 
@@ -14,8 +14,9 @@ Port of the Electron app **flexclaude-terminal** (`C:\dev\AI\FlexClaude2`) to **
 | File | Use |
 |---|---|
 | `HANDOFF.md` | Small: current state + next steps only. Keep ≤ ~120 lines |
-| `PROGRESS.md` | Full chronological log — evidence, mechanics, findings, decision records. Read on demand |
-| `BACKLOG.md` | Bugs + feature-request backlog captured from the user. Raw list, not prioritised. |
+| `PROGRESS.md` | Condensed chronological reference — what was done, decisions, outcomes. Consult on demand for the why/proof; not read at session start |
+| `BACKLOG.md` | Pointer only — the backlog lives on the GitHub board (see § Board workflow). Holds no item text |
+| `OPTIMIZATIONS.md` | Proposed (not implemented) optimization audit. Reference when planning perf work |
 | `DEBUGGING.md` | On-demand: tauri-pilot CLI, release-build CDP, live-app debugging. Read before driving the app. |
 | `archive/PORTING_PLAN.md` | Archived porting plan (port complete; app moved beyond the Electron source). Reference only — decision log D1–D26, design rationale, risk register. |
 
@@ -24,6 +25,36 @@ Port of the Electron app **flexclaude-terminal** (`C:\dev\AI\FlexClaude2`) to **
 - Treat `C:\dev\AI\FlexClaude2` as **read-only**. Where a document disagrees with its source, the source wins.
 - A `flexclaude-terminal` process is most likely a running instance of **this project** (dev or a built/release exe); the user no longer runs the old Electron app, and the process name is shared by both. Stop only processes you started, by process id.
 - **Commit workflow:** the AI performs the commit, but only *after* handover and the user's test acceptance of that handover. Never commit before the user has accepted. Before handover, run `npm run build` (the full Tauri build — frontend + Rust release binary + bundle) and confirm it succeeds; a failing build blocks handover.
+
+## Board workflow
+
+The backlog and task tracking live on the **GitHub Projects board**
+(https://github.com/users/chm-dev/projects/3), backed by issues in
+`chm-dev/FlexClaude2_Tauri`. `BACKLOG.md` is just a pointer — the board is the
+single source of truth.
+
+- **Status** drives the lifecycle: `Backlog` (captured) → `In progress` (being
+  worked, on a branch) → `In review` (handed over, awaiting user test) → `Done`
+  (merged + accepted). `Blocked` marks gates needing a user decision or research
+  first.
+- **Size** is the complexity grade and sets the execution mode:
+  - **XS** — trivial: commit straight to `main`.
+  - **S** — small: batch candidate; work on a shared `batch/<slug>` branch, hand
+    over in bulk, merge together.
+  - **M** — medium: dedicated branch, one at a time.
+  - **L** — large: dedicated branch, iterative; **can be rejected before merge**
+    (return to `In progress` with a comment).
+- **Lifecycle:** capture as an issue (`Backlog`) → pick up (`In progress` +
+  branch) → hand over (`In review`) → on acceptance commit `fixes #N`, merge,
+  close (`Done`); on rejection return to `In progress` with a comment.
+- Commit only after the user accepts the handover (unchanged — see Rules).
+
+## Deferred & parked
+
+- **Deferred (do not start unprompted):** flexlayout-react 0.7.15 → 0.11.2 and
+  @xterm/xterm 5.5 → 6.0 (reasons in PROGRESS.md).
+- **Parked pre-release gates (user decision):** M5 packaging/updater, M4 perf
+  battery, M3 B1/B2/B6.
 
 ## Pitfalls
 
