@@ -189,6 +189,9 @@ pub fn open_path_in_explorer(path: String) -> Value {
 /// 7), and `ShellExecuteW` still returns success, so the fallback is
 /// invisible to the caller. `Path` preserves the caller's separators, so
 /// normalise before handing the path to Explorer.
+/// Compiled on every platform: only the Windows launch path calls it, but the
+/// pure normalization stays unit-testable everywhere (issue #25).
+#[cfg(any(windows, test))]
 fn explorer_param_path(path: &Path) -> String {
     path.display().to_string().replace('/', "\\")
 }

@@ -27,7 +27,9 @@ pub const WINDOW_LABEL: &str = "main";
 /// Modal alert for a fatal startup problem (user decision 2026-12-13): the
 /// global shortcut could not be registered, so the instance is closed before
 /// the window is ever rendered. Blocks until the user dismisses the dialog;
-/// the log path is shown so the detail is findable afterwards.
+/// the log path is shown so the detail is findable afterwards. Windows-only:
+/// on Linux a registration failure is non-fatal (issue #25 — the window is
+/// force-shown instead, see `setup` below).
 #[cfg(windows)]
 fn show_startup_error(detail: &str, shortcut: &str, log_path: &std::path::Path) {
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -57,14 +59,6 @@ fn show_startup_error(detail: &str, shortcut: &str, log_path: &std::path::Path) 
             MB_OK | MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST,
         );
     }
-}
-
-/// Non-Windows fallback: the alert has nowhere to go, so it lands in the log
-/// only. The project is Windows-only in practice (`main.rs` is
-/// `windows_subsystem = "windows"`); this keeps the crate portable-shaped.
-#[cfg(not(windows))]
-fn show_startup_error(detail: &str, _shortcut: &str, _log_path: &std::path::Path) {
-    eprintln!("FATAL: {detail}");
 }
 
 /// Show/hide the main window through the quake toggle, so the tray behaves
@@ -168,22 +162,36 @@ pub fn run() {
         // (Win+Down), so unminimize + show + focus — the same show path the
         // quake fallback uses. Mid-startup (window not built yet) there is
         // nothing to focus; the second instance still exits, which is fine.
+        //
+        // `--toggle` (issue #25): a second launch carrying exactly `--toggle`
+        // asks for the quake toggle itself — the same path Alt+` and the tray
+        // use (slide animation, debounce, bounds persistence) — instead of the
+        // plain restore above. On Linux `args` includes argv[0]; the exact
+        // match is unaffected by that.
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             let config_dir = app
                 .path()
                 .app_config_dir()
                 .unwrap_or_else(|_| std::env::temp_dir());
+            let toggle = args.iter().any(|a| a == "--toggle");
             log::line(
                 &config_dir,
-                &format!("single-instance: second launch (args={args:?}, cwd={cwd}) -> focusing main window"),
+                &format!(
+                    "single-instance: second launch (args={args:?}, cwd={cwd}) -> {}",
+                    if toggle { "toggling main window" } else { "focusing main window" }
+                ),
             );
 
             let Some(window) = app.get_webview_window(WINDOW_LABEL) else {
                 return;
             };
-            let _ = window.unminimize();
-            let _ = window.show();
-            let _ = window.set_focus();
+            if toggle {
+                toggle_main_window(app);
+            } else {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
         }))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
@@ -207,10 +215,18 @@ pub fn run() {
             // in `pty::session::spawn`, and job membership is inherited, so the
             // OS kills a shell's detached grandchildren when the app process
             // ends — including a hard `taskkill /F`. Creation failure is
-            // non-fatal: log and carry on (back to the old behaviour).
+            // non-fatal: log and carry on (back to the old behaviour). On
+            // Unix the job is an inert stub until #26 (issue #25), so the log
+            // must not claim KILL_ON_JOB_CLOSE there.
             let job = match job::Job::create() {
                 Ok(j) => {
+                    #[cfg(windows)]
                     log::line(&config_dir, "job: created (KILL_ON_JOB_CLOSE)");
+                    #[cfg(not(windows))]
+                    log::line(
+                        &config_dir,
+                        "job: inert Unix stub — process reaping is issue #26; detached grandchildren may outlive the app",
+                    );
                     Some(j)
                 }
                 Err(e) => {
@@ -244,21 +260,39 @@ pub fn run() {
                 cwds_captured: AtomicBool::new(false),
             });
 
-            // The shortcut is registered BEFORE the window is built, and a
-            // failure aborts startup before anything is rendered (user
-            // decision 2026-12-13, overrides plan D14/R4): with
+            // The shortcut is registered BEFORE the window is built. With
             // `skip_taskbar` + the top bar hidden by default, a dead shortcut
-            // makes the app unreachable, so instead of carrying on we alert
-            // the user and exit. Nothing has been spawned at this point.
+            // makes the app unreachable. Windows keeps the fatal response
+            // (user decision 2026-12-13, overrides plan D14/R4): alert and
+            // exit before anything is rendered. Linux (issue #25) must never
+            // leave an unreachable hidden window either, but there is no
+            // modal-alert path there — so instead of exiting we log the
+            // failure and force the window visible below, overriding `--hidden`.
+            // Nothing has been spawned at this point either way.
+            // `mut` is only used on the non-Windows arm below; Windows exits
+            // inside the error branch, so allow the otherwise-unused `mut`.
+            #[allow(unused_mut)]
+            let mut force_visible = false;
             if let Err(e) = window::quake::register(app.handle(), &quake_shortcut) {
                 let detail = format!("could not register {quake_shortcut}: {e}");
-                log::line(&config_dir, &format!("FATAL: {detail}"));
-                show_startup_error(&detail, &quake_shortcut, &config_dir.join("app.log"));
-                // Persist a possible first-run migration before the abrupt
-                // end; no PTYs exist yet, so there is nothing else to tear
-                // down. Exit code 1: startup failed, the user must act.
-                app.state::<AppState>().config.flush();
-                std::process::exit(1);
+                #[cfg(windows)]
+                {
+                    log::line(&config_dir, &format!("FATAL: {detail}"));
+                    show_startup_error(&detail, &quake_shortcut, &config_dir.join("app.log"));
+                    // Persist a possible first-run migration before the abrupt
+                    // end; no PTYs exist yet, so there is nothing else to tear
+                    // down. Exit code 1: startup failed, the user must act.
+                    app.state::<AppState>().config.flush();
+                    std::process::exit(1);
+                }
+                #[cfg(not(windows))]
+                {
+                    log::line(
+                        &config_dir,
+                        &format!("WARN: {detail}; forcing the window visible so the app stays reachable"),
+                    );
+                    force_visible = true;
+                }
             }
 
             // The window is built here rather than declared in
@@ -318,7 +352,11 @@ pub fn run() {
             let _ = window.set_size(PhysicalSize::new(bounds.width, bounds.height));
             let _ = window.set_position(PhysicalPosition::new(bounds.x, bounds.y));
 
-            if !hidden {
+            // `hidden` only survives when the shortcut registered cleanly: a
+            // hidden skip-taskbar window with a dead shortcut is unreachable
+            // (the reason the Windows path is fatal at all), so a failed
+            // registration force-shows even an explicit `--hidden` start.
+            if !hidden || force_visible {
                 let _ = window.show();
                 let _ = window.set_focus();
             }

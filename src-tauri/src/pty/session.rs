@@ -473,21 +473,35 @@ pub fn spawn(
     // survived an app kill) are killed with it. Done immediately after spawn:
     // the shell's startup output takes far longer than this assignment, so
     // nothing can escape the job in practice. Failure is non-fatal — log and
-    // carry on.
+    // carry on. Windows-only: the assignment needs the child's raw process
+    // handle; on Unix the job is an inert stub until the reaper lands (#26,
+    // issue #25), so the call is keyed on the pid and does nothing yet.
     if let Some(job) = job {
-        match child.as_raw_handle() {
-            Some(raw) => {
-                if let Err(e) = job.assign(windows::Win32::Foundation::HANDLE(raw as _)) {
-                    crate::log::line(
-                        log_dir,
-                        &format!("job: assignment failed for {id} (pid {pid}): {e}"),
-                    );
+        #[cfg(windows)]
+        {
+            match child.as_raw_handle() {
+                Some(raw) => {
+                    if let Err(e) = job.assign(windows::Win32::Foundation::HANDLE(raw as _)) {
+                        crate::log::line(
+                            log_dir,
+                            &format!("job: assignment failed for {id} (pid {pid}): {e}"),
+                        );
+                    }
                 }
+                None => crate::log::line(
+                    log_dir,
+                    &format!("job: no raw handle for {id}; grandchildren may outlive the app"),
+                ),
             }
-            None => crate::log::line(
-                log_dir,
-                &format!("job: no raw handle for {id}; grandchildren may outlive the app"),
-            ),
+        }
+        #[cfg(not(windows))]
+        {
+            if let Err(e) = job.assign(pid) {
+                crate::log::line(
+                    log_dir,
+                    &format!("job: assignment failed for {id} (pid {pid}): {e}"),
+                );
+            }
         }
     }
 
@@ -716,9 +730,23 @@ mod tests {
     #[test]
     fn clone_killer_kill_succeeds_and_terminates_the_child() {
         let pair = native_pty_system().openpty(size()).expect("openpty");
-        let mut cmd = CommandBuilder::new("cmd.exe");
-        cmd.arg("/c");
-        cmd.arg("ping -n 60 127.0.0.1 >nul");
+        // Long-lived, silent child: on Windows `ping -n 60` (its output goes to
+        // nul), on Unix `sleep 60` (issue #25 port) — either way the child must
+        // still be running when `kill()` fires, so a no-op killer cannot pass.
+        #[cfg(windows)]
+        let cmd = {
+            let mut cmd = CommandBuilder::new("cmd.exe");
+            cmd.arg("/c");
+            cmd.arg("ping -n 60 127.0.0.1 >nul");
+            cmd
+        };
+        #[cfg(not(windows))]
+        let cmd = {
+            let mut cmd = CommandBuilder::new("bash");
+            cmd.arg("-c");
+            cmd.arg("sleep 60");
+            cmd
+        };
         let mut child = pair.slave.spawn_command(cmd).expect("spawn");
         drop(pair.slave);
 
@@ -743,13 +771,16 @@ mod tests {
     /// The reader must not see EOF while the master is alive — not even after
     /// the shell has exited and printed — and must see it once the master is
     /// dropped. This is the behaviour the whole exit sequence in `spawn` is
-    /// built around (plan §2.6).
+    /// built around (plan §2.6). ConPTY-specific: the Unix reader ends on its
+    /// own once the shell exits (the next test), so this pins the Windows
+    /// contract only (issue #25).
     ///
     /// Mechanism, verified in `vendor/portable-pty/src/win/conpty.rs`: the
     /// output pipe's write end is held by the pseudo console itself, and
     /// `PsuedoCon::drop` calls `ClosePseudoConsole`. That only runs when the
     /// last `Arc<Mutex<Inner>>` goes away, i.e. when both the slave and the
     /// master have been dropped. Hence `drop(pair.slave)` before spawning.
+    #[cfg(windows)]
     #[test]
     fn reader_sees_eof_only_after_the_master_is_dropped() {
         let pair = native_pty_system().openpty(size()).expect("openpty");
@@ -808,6 +839,65 @@ mod tests {
         let _ = child.wait();
     }
 
+    /// Unix counterpart (issue #25): a real PTY behaves opposite to ConPTY —
+    /// when the shell exits and the slave side is gone, the reader drains the
+    /// last output and then ends (EOF, or EIO on Linux) *while the master is
+    /// still alive*. The spawn teardown must not rely on the master being
+    /// dropped first for the reader to finish; this test pins that the output
+    /// is delivered and the reader terminates on its own.
+    #[cfg(not(windows))]
+    #[test]
+    fn reader_ends_after_the_shell_exits_while_the_master_is_alive() {
+        let pair = native_pty_system().openpty(size()).expect("openpty");
+        let mut cmd = CommandBuilder::new("bash");
+        cmd.arg("-c");
+        cmd.arg("echo UNIX_EOF_MARKER");
+        let mut child = pair.slave.spawn_command(cmd).expect("spawn");
+        drop(pair.slave);
+
+        let mut reader = pair.master.try_clone_reader().expect("reader");
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 256];
+            // 0 = EOF, -1 = read error, n>0 = bytes.
+            let mut events: Vec<i32> = Vec::new();
+            let mut all: Vec<u8> = Vec::new();
+            loop {
+                match reader.read(&mut buf) {
+                    Ok(0) => {
+                        events.push(0);
+                        break;
+                    }
+                    Ok(n) => {
+                        events.push(n as i32);
+                        all.extend_from_slice(&buf[..n]);
+                    }
+                    Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                    Err(_) => {
+                        events.push(-1);
+                        break;
+                    }
+                }
+            }
+            let _ = tx.send((events, all));
+        });
+
+        // The shell prints and exits right away; the master is still held here,
+        // so the reader must finish on its own and have delivered the output.
+        let (events, all) = rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("reader never finished after the shell exited");
+        assert!(
+            matches!(events.last(), Some(0) | Some(-1)),
+            "reader ended with {events:?}"
+        );
+        assert!(
+            String::from_utf8_lossy(&all).contains("UNIX_EOF_MARKER"),
+            "output lost before the reader ended: {events:?}"
+        );
+        let _ = child.wait();
+    }
+
     /// Plan §3.3.1 regression: a recreate that lands while a spawn is in
     /// flight must hand the finished terminal the *new* Channels. Before the
     /// shared `SinksHolder` existed, the second `create_terminal` saw a
@@ -843,8 +933,10 @@ mod tests {
             Reserve::Reserved
         ));
 
-        // A shell that stays silent for ~2 s (ping's output suppressed) and
-        // then prints, so the swap below lands long before the first byte.
+        // A shell that stays silent for ~2 s and then prints, so the swap below
+        // lands long before the first byte. cmd/ping on Windows (ping's output
+        // suppressed); bash on Unix (issue #25 port).
+        #[cfg(windows)]
         let shell = ShellDef {
             id: "cmd".to_owned(),
             name: "Command Prompt".to_owned(),
@@ -856,6 +948,16 @@ mod tests {
             cwd: String::new(),
             env: Default::default(),
             icon: "cmd".to_owned(),
+        };
+        #[cfg(not(windows))]
+        let shell = ShellDef {
+            id: "bash".to_owned(),
+            name: "Bash".to_owned(),
+            executable: "bash".to_owned(),
+            args: vec!["-c".to_owned(), "sleep 2; echo RACED".to_owned()],
+            cwd: String::new(),
+            env: Default::default(),
+            icon: "bash".to_owned(),
         };
         let terminal = spawn(
             "race-test".to_owned(),
@@ -1132,10 +1234,14 @@ mod tests {
     }
 
     // ── F16: live shell verification (temporary; machine-dependent) ─────────
+    // Windows-only (issue #25): these drive `shells::get` for `cmd`/`wsl`,
+    // ids that only exist on Windows. Linux shell detection is #27; when it
+    // lands, add a bash equivalent here rather than un-gating these.
 
     /// Spawns `executable args...` under ConPTY, collects output for `settle`,
     /// then tears down (kill child, drop master) and returns the raw bytes.
     /// Also writes them to `out_name` under the temp dir for inspection.
+    #[cfg(windows)]
     fn capture_pty_output(
         executable: &str,
         args: &[String],
@@ -1172,6 +1278,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     #[ignore = "live shell verification (machine-dependent); run with --ignored"]
     fn f16_live_cmd_emits_osc7() {
         let shell = shells::get(Some("cmd"), &[]).expect("cmd available");
@@ -1195,6 +1302,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     #[ignore = "live shell verification (machine-dependent); run with --ignored"]
     fn f16_live_wsl_emits_osc7() {
         let shell = shells::get(Some("wsl"), &[]).expect("wsl available");
@@ -1216,6 +1324,7 @@ mod tests {
     /// F16: a split off a WSL terminal inherits its Linux cwd — the hook's
     /// `cd -- '<path>'` prefix must land the new shell there and report it.
     #[test]
+    #[cfg(windows)]
     #[ignore = "live shell verification (machine-dependent); run with --ignored"]
     fn f16_live_wsl_inherits_cwd() {
         let shell = shells::get(Some("wsl"), &[]).expect("wsl available");

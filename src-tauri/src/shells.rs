@@ -11,6 +11,7 @@ use std::process::Command;
 use std::sync::OnceLock;
 
 /// `CREATE_NO_WINDOW` — `where` must never flash a console.
+#[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Clone, Debug, serde::Serialize)]

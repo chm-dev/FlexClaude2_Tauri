@@ -17,7 +17,8 @@ pub struct AppState {
     /// Process-wide job with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` (`job.rs`):
     /// every shell is assigned to it, so a shell's detached grandchildren die
     /// with the app (decision D22, 2026-12-13). `None` when creation failed —
-    /// behaviour degrades to the pre-job "grandchildren survive" case.
+    /// behaviour degrades to the pre-job "grandchildren survive" case. On
+    /// Unix this is an inert stub (issue #25); the real reaper is #26.
     pub job: Option<Job>,
     /// App config directory — where `app.log` lives (`log.rs`). Kept here so
     /// deep call sites (e.g. `pty::session`) can log without plumbing the

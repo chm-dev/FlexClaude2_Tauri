@@ -51,6 +51,9 @@ pub fn peb_cwd_eligible(shell_id: &str, executable: &str) -> bool {
 
 /// `C:\Users\chm2\` → `C:/Users/chm2`; `D:\` → `D:/`. Rejects anything
 /// that is not an absolute drive-letter path.
+/// Compiled on every platform: the Windows PEB reader is its only caller,
+/// but the pure normalization stays unit-testable everywhere (issue #25).
+#[cfg(any(windows, test))]
 pub fn normalize_peb_path(raw: &str) -> Option<String> {
     let bytes = raw.as_bytes();
     if bytes.len() < 3 || !bytes[0].is_ascii_alphabetic() || bytes[1] != b':' {
@@ -258,15 +261,22 @@ mod tests {
     #[test]
     fn eligibility_is_cmd_or_bash_exe_only() {
         assert!(peb_cwd_eligible("cmd", "cmd.exe"));
-        assert!(peb_cwd_eligible("custom-1", r"E:\msys64\usr\bin\bash.exe"));
         assert!(peb_cwd_eligible("custom-1", "bash.exe"));
-        assert!(peb_cwd_eligible("custom-2", r"C:\Program Files\Git\bin\BASH.EXE"));
+        assert!(peb_cwd_eligible("custom-2", "BASH.EXE"));
         assert!(!peb_cwd_eligible("powershell", "pwsh.exe"));
         assert!(!peb_cwd_eligible("wps", "powershell.exe"));
         assert!(!peb_cwd_eligible("wsl", "wsl.exe"));
         assert!(!peb_cwd_eligible("custom-1", "zsh.exe"));
-        assert!(!peb_cwd_eligible("custom-1", r"E:\bash.exe.bak"));
-        assert!(!peb_cwd_eligible("custom-1", r"E:\bin\"));
+        // Windows absolute paths: `Path::file_name` only splits on `\` under
+        // Windows, so a backslash path is one long filename elsewhere and the
+        // assertions below would test the wrong thing (issue #25).
+        #[cfg(windows)]
+        {
+            assert!(peb_cwd_eligible("custom-1", r"E:\msys64\usr\bin\bash.exe"));
+            assert!(peb_cwd_eligible("custom-2", r"C:\Program Files\Git\bin\BASH.EXE"));
+            assert!(!peb_cwd_eligible("custom-1", r"E:\bash.exe.bak"));
+            assert!(!peb_cwd_eligible("custom-1", r"E:\bin\"));
+        }
     }
 
     /// Live: the PEB read itself, for a process spawned in a known cwd.

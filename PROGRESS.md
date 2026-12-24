@@ -5,6 +5,31 @@ done, key decisions, and outcomes. Consult on demand when you need the why or
 the proof — do **not** read this at session start; read `HANDOFF.md` first.
 
 ---
+## 2026-12-25 (Linux port) — #25 compile gate + shortcut reachability implemented (awaiting acceptance)
+
+**Branch:** `feature/linux-port` — one branch for the whole Linux port at the user's request, so `main` stays free of Linux work (a Windows session on `main` never sees Linux next steps). The #23 audit docs were committed on this branch (`f288d1c`); `main` is unchanged at `f6545db`. At the user's request before a reboot, #25's code, docs and `tauri.linux.conf.json` were committed on the branch too; **#25 stays In review** pending the user's post-reboot test. The pre-existing `package.json` `allowScripts` change was committed separately.
+
+**What changed (implementation by a qwen4 subagent, reviewed + verified here):**
+- `job.rs`: Windows Job Object code kept byte-identical under `cfg(windows)`. Added an inert Unix `Job` stub (`create()` → Ok, `assign(pid)` no-op) until #26; the startup log says "inert Unix stub" instead of claiming KILL_ON_JOB_CLOSE.
+- `pty/session.rs`: spawn's job assignment is cfg-split (Windows raw-handle path unchanged). Tests ported to bash: kill test (`bash -c "sleep 60"`), channel-swap test (`sleep 2; echo RACED`); the ConPTY reader-EOF test is Windows-gated and a Unix counterpart (`reader_ends_after_the_shell_exits_while_the_master_is_alive`) was added; the ignored `f16_live_*` cmd/WSL tests are Windows-gated.
+- `lib.rs`: shortcut registration failure is **non-fatal on Linux** — WARN + `force_visible` (overrides `--hidden`); Windows keeps the fatal alert + exit(1). `--toggle` in the single-instance callback args now routes through `toggle_main_window` → `quake::toggle`; other second launches keep unminimize+show+focus. `#[allow(unused_mut)]` on `force_visible` for the Windows cfg arm.
+- `pty/peb_cwd.rs`, `commands/files.rs`: pure Windows-path helpers compiled under `cfg(any(windows, test))`; the Windows backslash-path assertions moved into a `cfg(windows)` block, platform-neutral assertions kept. `shells.rs`: `CREATE_NO_WINDOW` cfg(windows).
+- New `src-tauri/tauri.linux.conf.json`: `{"bundle":{"targets":["deb"]}}`; `tauri.conf.json` untouched (Windows keeps nsis).
+
+**Verification (this machine, X11/Cinnamon, `DISPLAY=:0`):**
+- `cargo check --all-targets` clean (0 warnings); `cargo test` **84 passed**; `tauri-plugin-pilot` builds on Linux.
+- `npm run build` → release binary + `src-tauri/target/release/bundle/deb/FlexClaude Terminal_1.0.0_amd64.deb` (8.54 MiB).
+- Live smoke: window 2560×720 renders (Monaco editors + flexlayout tabs); terminal pane shows the spawn-failure overlay "No valid shell configuration found" — expected, Linux shells are #27.
+- Alt+`: with the key free, the Tauri X grab receives it and toggles (Map State IsViewable ↔ IsUnMapped, no WM-switcher interception); with another X client holding Alt+`, registration returns `HotKey already registered` and a `--hidden` launch still force-shows the window (WARN logged). Second launch `./flexclaude-terminal --toggle` toggled the window via the single-instance callback (D-Bus; args logged include argv[0]).
+- Windows build **not** run here (no cross-compiler); Windows paths preserved by inspection — run `cargo build`/`cargo test` on Windows before merging.
+
+**Build prerequisite discovered here:** Tauri CLI's Linux bundle step runs `pkg-config` for `ayatana-appindicator3-0.1` and panics "Can't detect any appindicator library" if `libayatana-appindicator3-dev` is missing. It is not installed on this box and sudo needs a password, so the build was verified by extracting the dev package's `.pc` files (plus `libayatana-indicator3-dev`, `libdbusmenu-glib-dev`, `libayatana-ido3-dev`) under `/tmp/flexterm-deps` and running `PKG_CONFIG_PATH=<root>/usr/lib/x86_64-linux-gnu/pkgconfig:<root>/usr/share/pkgconfig npm run build`. Installing `libayatana-appindicator3-dev` (apt pulls the three .pc deps) makes plain `npm run build` work. The other audit deps (`libxdo-dev`, `libssl-dev`, `librsvg2-dev`, `patchelf`) were not needed for cargo check/test/release or the deb bundle.
+
+**#23 record:** first-run Alt+` behaviour — reported on #23: Electron holding the key → registration fails, app stays reachable (WARN + force-show); key free → Tauri grab wins and toggles; no WM-switcher interception observed.
+
+**Outcome:** #25 committed on `feature/linux-port` (not merged to `main`), In review pending the user's post-reboot test. Next is #26.
+
+---
 ## 2026-12-24 (Linux port) — Linux compatibility audit (#23) handed over; sub-issues captured
 
 Completed the **Linux single-codebase audit** for issue **#23** (Backlog → In progress at start, → **In review** on handover). Method: source reading + a critical review by a DeepSeek subagent (`deepseek-v4.1-flash`), its claims verified against code and this machine, over-reaches corrected. Audit posted as a comment on #23 (`#issuecomment-8048509976`); full findings/decisions live there.
