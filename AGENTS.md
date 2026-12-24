@@ -30,7 +30,7 @@ Port of the Electron app **flexclaude-terminal** (`C:\dev\AI\FlexClaude2`) to **
 
 The backlog and task tracking live on the **GitHub Projects board**
 (https://github.com/users/chm-dev/projects/3), backed by issues in
-`chm-dev/FlexClaude2_Tauri`. `BACKLOG.md` is just a pointer — the board is the
+`chm-dev/FlexTerm`. `BACKLOG.md` is just a pointer — the board is the
 single source of truth.
 
 - **Status** drives the lifecycle: `Backlog` (captured) → `In progress` (being
