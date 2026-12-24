@@ -27,11 +27,12 @@ focused component.
 
 ## Next steps
 
-1. **New feature backlog (BACKLOG.md #3–#7) is for subsequent sessions.** Gates:
-   #5 Monaco hotkey list needs the user's decision before implementation; #6
-   hardware metrics requires research first (PowerToys Performance Monitor is
-   only a starting point — evaluate Rust libraries/Windows APIs for efficiency);
-   #7 settings tabs/layout overhaul needs user tests before the final commit.
+1. **New backlog items (BACKLOG.md): bug #13 (resizing layout loses focus) and
+   features #3–#12 are for subsequent sessions.** Gates: #5 Monaco hotkey list
+   needs the user's decision before implementation; #6 hardware metrics requires
+   research first (PowerToys Performance Monitor is only a starting point —
+   evaluate Rust libraries/Windows APIs for efficiency); #7 settings tabs/layout
+   overhaul needs user tests before the final commit.
 2. **Future run (user-deferred, do not start unprompted)**: flexlayout-react
    0.7.15 → 0.11.2 and @xterm/xterm 5.5 → 6.0 (reasons in PROGRESS.md).
 3. Pre-release gates parked by user decision: M5 packaging/updater, M4 perf

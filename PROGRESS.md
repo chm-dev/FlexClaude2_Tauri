@@ -7,6 +7,57 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-24 (backlog addendum 2) — Feature 12: bookmarks/favorites captured
+
+User added feature #12 for future sessions (no implementation this session):
+bookmark terminal paths and editor files, with a shared Bookmarks/Favorites
+component.
+
+- Add via context menu or a status-bar star left of the folder icon; the star
+  reflects bookmark state. The status-bar star's right-click menu offers
+  "Show favorites" and "Edit favorites" (view/edit states).
+- Dedicated component with view/edit states and two rows or tabs of entries
+  (rows-vs-tabs still to be tested/confirmed); first 10 entries use `1:`…`0:`
+  monospace labels and can be quick slots / created via shortcuts in other
+  places.
+- Edit mode: create new entries, in-place path editing + native browse,
+  reorder, delete with in-place red-button two-click confirmation (no native
+  confirm).
+- Shift-variant terminal/editor creation shows a bookmark level (terminal
+  replaces the #9 submenu; editor gets a new submenu), with `1`–`0` quick
+  shortcuts for the first 10 entries.
+- Editor context menu also shows recent paths/files (Recents).
+- Open points recorded: rows vs tabs, recents scope/ordering, how quick slots
+  are created elsewhere.
+
+Updated `BACKLOG.md`, `HANDOFF.md` next steps (bug #13, features #3–#12) and
+this log. Docs only; left uncommitted for user review/acceptance.
+
+---
+
+## 2026-12-24 (backlog addendum) — Bug 13 + features 8–11 captured
+
+User added one bug and four feature requests for future sessions (no
+implementation this session):
+
+- Bug 13: resizing the layout loses focus.
+- #8 "Jump to" moved out of the command palette's per-tab `Jump to: <name>`
+  entries into its own command-palette-like picker; configurable shortcut
+  (default F2); also openable from the command palette.
+- #9 terminal creation: per-shell command-palette actions; top-bar **T**
+  submenu when more than one shell is available — **T** = default terminal,
+  **1–0** = subsequent shells, closes on focus loss or **Esc**.
+- #10 collapsible terminals for running processes/servers: collapse keeps the
+  process alive; a status-bar button lists collapsed terminals; click for an
+  overlay preview or drag back into the layout.
+- #11 experimental Browser component for localhost web UIs (e.g. DSH Web)
+  inside the layout.
+
+Updated `BACKLOG.md` and the `HANDOFF.md` next steps (bug 13, features 3–11);
+no code touched. Docs left uncommitted for user review/acceptance.
+
+---
+
 ## 2026-12-24 (merge) — `fix/backlog-bugs` fast-forwarded into `main`
 
 User asked to merge everything to main. Fetched `origin` (unchanged `dc151ae`),
