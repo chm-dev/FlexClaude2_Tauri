@@ -193,7 +193,7 @@ const restorePlainLines = (terminal, lines, terminalId) => {
 // tooling. Shipped builds (vite build, DEV=false) keep WebGL for performance.
 const ENABLE_WEBGL = !import.meta.env.DEV;
 
-const TerminalComponent = ({ terminalId, shellId, initialCwd, onResize, onProcessExit, onSplitTerminal, onCloseTerminal, registerFocusable, unregisterFocusable }) => {
+const TerminalComponent = ({ terminalId, shellId, initialCwd, splitDisabled, onResize, onProcessExit, onSplitTerminal, onCloseTerminal, registerFocusable, unregisterFocusable }) => {
   const terminalRef = useRef(null);
   const xtermRef = useRef(null);
   const fitAddonRef = useRef(null);
@@ -1082,7 +1082,13 @@ const TerminalComponent = ({ terminalId, shellId, initialCwd, onResize, onProces
           style={{ left: contextMenu.x, top: contextMenu.y }}
           role="menu"
         >
+          {/* Bug 7: a split inside a maximized tabset is a no-op (flexlayout
+              shows only the maximized tabset), so the item is disabled with an
+              explanatory title while this terminal's tabset is maximized, and
+              re-enables after a restore (App passes the live `splitDisabled`). */}
           <button type="button" role="menuitem" className="terminal-context-menu-item"
+            disabled={!!splitDisabled}
+            title={splitDisabled ? 'Split is disabled while this tabset is maximized' : undefined}
             onClick={() => { closeContextMenu(); onSplitTerminal?.(); }}>
             Split
           </button>

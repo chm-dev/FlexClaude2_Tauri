@@ -22,9 +22,27 @@ import { resolveTabFocusTarget } from './platform/tabFocus';
 // Focus-after-move fix (BACKLOG bug 4): MOVE_NODE target resolution (pure,
 // unit-tested) — see the module note.
 import { resolveMoveFocusTarget } from './platform/moveFocus';
+// Maximize/restore focus fix (BACKLOG bug 6): MAXIMIZE_TOGGLE target
+// resolution (pure, unit-tested) — see the module note.
+import { resolveMaximizeFocusTarget } from './platform/maximizeFocus';
+// Split-while-maximized guard (BACKLOG bug 7): is the tabset a split would
+// target the maximized one? (pure, unit-tested) — see the module note.
+import { isTabsetMaximized, isSplitBlocked } from './platform/splitGuard';
 // Dirty-buffer (unsaved-changes) tracking: buffer-vs-baseline comparison +
 // close-prompt decision (pure, unit-tested) — see the module note.
 import { resolveEditorClosePrompt } from './platform/dirtyBuffer';
+// Bug 9: the editorStates ↔ editor-component contract — the language-change
+// merge that never fabricates content for a tab with no entry (pure,
+// unit-tested) — see the module note.
+import { mergeLanguageState } from './platform/initialContentSync';
+// Bug 10: layout persistence for editor tabs — file-backed tabs persist their
+// language (never their content) and restore language-only (pure, unit-tested)
+// — see the module note.
+import { editorConfigForLayout, editorStateForLayout } from './platform/editorLayoutState';
+// Bug 10: the extension → language map, used to seed the effective language
+// when a file is opened (Open dialog / native drag-drop) so the tab mounts
+// with it and `buildLayoutJson` can persist it.
+import { languageForFileName } from './platform/editorLanguage';
 // File-drop (drag a text file from Explorer onto the layout opens it in an
 // editor): the native Tauri drag-drop handler supplies the real path; these
 // helpers classify a read failure and derive the tab name (pure, unit-tested).
@@ -326,12 +344,21 @@ const App = () => {
         }
         if (node.component === 'editor') {
           const editorId = node.id;
-          // Ensure config exists and has the properties before trying to access them
-          if (node.config && (node.config.editorContent !== undefined || node.config.editorLanguage !== undefined)) {
-            newEditorStates[editorId] = {
-              content: node.config.editorContent || '', // Default to empty string if undefined
-              language: node.config.editorLanguage || 'javascript' // Default language
-            };
+          // Bug 10: seed the editorStates entry via the pure restore transform
+          // (platform/editorLayoutState.js). File-backed tabs get a
+          // language-only entry — their content lives in the file, and seeding
+          // `content` here would skip EditorComponent's mount read and blank
+          // the buffer (bug 9); a legacy config's `editorContent` is ignored.
+          // In-memory tabs keep the {editorContent, editorLanguage} seeding.
+          const seededState = editorStateForLayout(node.config);
+          if (seededState) {
+            newEditorStates[editorId] = seededState;
+          }
+          // Bug 10: strip a legacy file-backed config's stale `editorContent`
+          // so the restored model never carries dead file content (the save
+          // path strips it too — see `editorConfigForLayout`).
+          if (node.config?.filePath && node.config.editorContent !== undefined) {
+            delete node.config.editorContent;
           }
           // P5: counter from the tab id (`editor-<n>`), not the name —
           // file-backed editor tabs are named after the file, so parseInt on
@@ -540,6 +567,15 @@ const App = () => {
     const targetNode = targetTerminalId ? model.getNodeById(targetTerminalId) : null;
     const activeTabset = targetNode?.getParent?.() ?? model.getActiveTabset();
     if (!activeTabset) return;
+    // Bug 7: splitting a maximized tabset is a no-op — flexlayout shows only
+    // the maximized tabset, so a split inside it would create a sibling the
+    // user cannot see. Guard before allocating an id, spawning a PTY or
+    // bumping the terminal counter, so no counter is consumed and no terminal
+    // is created. Covers every trigger that reaches here: Ctrl+Shift+D, the
+    // top-bar chord, the palette command and the context-menu callback. The
+    // target tabset is the one being split (the target terminal's parent, or
+    // the active tabset), so this is exactly the maximized check.
+    if (isTabsetMaximized(model, activeTabset.getId())) return;
 
     const cwd = targetNode
       ? await getTerminalCwd(targetNode.getId())
@@ -654,6 +690,10 @@ const App = () => {
       [editorId]: {
         ...(editorStatesRef.current[editorId] || {}),
         content: res.content ?? '',
+        // Bug 10: seed the effective language (extension-derived, plaintext
+        // fallback) so the tab mounts with it instead of the 'javascript'
+        // default and `buildLayoutJson` can persist it as config.editorLanguage.
+        language: languageForFileName(path) || 'plaintext',
       },
     };
     setEditorStates(nextStates);
@@ -938,6 +978,10 @@ const App = () => {
       [editorId]: {
         ...(editorStatesRef.current[editorId] || {}),
         content: res.content ?? '',
+        // Bug 10: seed the effective language (extension-derived, plaintext
+        // fallback) — same as the Open-dialog path, so a dropped file's tab
+        // mounts with its language and `buildLayoutJson` persists it.
+        language: languageForFileName(path) || 'plaintext',
       },
     };
     setEditorStates(nextStates);
@@ -1028,6 +1072,12 @@ const App = () => {
               terminalId={id}
               shellId={config?.shellId}
               initialCwd={config?.cwd}
+              // Bug 7: disable the context-menu Split item while this
+              // terminal's tabset is maximized (a split there is a no-op).
+              // The factory runs on every Layout render (App re-renders on
+              // each model change), so this reads the live maximize state and
+              // re-enables by itself after a restore.
+              splitDisabled={isSplitBlocked(model, id)}
               onResize={(cols, rows) => handleTerminalResize(id, cols, rows)}
               onProcessExit={handleTerminalExitEvent}
               onSplitTerminal={() => addSplitTerminal(undefined, id)}
@@ -1515,6 +1565,14 @@ const App = () => {
     return jumps;
   };
 
+  // Bug 7: the palette's "Split terminal" entry splits the active tabset
+  // (`addSplitTerminal()` with no target). While that tabset is maximized the
+  // split is a no-op (addSplitTerminal guards it), so the entry is omitted —
+  // it reappears on restore. Computed per render (the list is rebuilt each
+  // render, and App re-renders on every model change) so it tracks the live
+  // maximize state with no stale memo.
+  const splitBlocked = isTabsetMaximized(model, model?.getActiveTabset?.()?.getId?.());
+
   const paletteCommands = [
     ...collectTabJumps(),
     {
@@ -1530,7 +1588,11 @@ const App = () => {
     },
     { id: 'open-settings', label: 'Open settings', run: () => setSettingsOpen(true) },
     { id: 'new-terminal', label: 'New terminal', run: () => addNewTerminal() },
-    { id: 'split-terminal', label: 'Split terminal', run: () => addSplitTerminal() },
+    // Bug 7: omitted while the active tabset is maximized (the split would be
+    // a no-op); reappears on restore.
+    ...(splitBlocked ? [] : [
+      { id: 'split-terminal', label: 'Split terminal', run: () => addSplitTerminal() },
+    ]),
     { id: 'close-tab', label: 'Close tab', run: () => closeActiveTab() },
     { id: 'new-editor', label: 'New editor', run: () => addNewEditor() },
     { id: 'open-file', label: 'Open file…', run: () => openFileInEditor() },
@@ -1563,18 +1625,17 @@ const App = () => {
       if (nodeJson.type === 'tab') {
         if (nodeJson.component === 'editor') {
           const editorState = editorStatesRef.current[nodeJson.id];
-          if (nodeJson.config?.filePath) {
-            // F9: file-backed tab — the layout stores only `filePath`
-            // (already in the config). Content lives in the file and the
-            // language is derived from the extension on load, so neither
-            // goes into the layout (R10 write amplification). A dropdown
-            // language override is session-only.
-          } else if (editorState) {
-            nodeJson.config = {
-              ...(nodeJson.config || {}),
-              editorContent: editorState.content,
-              editorLanguage: editorState.language
-            };
+          // Bug 10: the pure persist transform (platform/editorLayoutState.js).
+          // File-backed tabs keep `filePath` and persist the effective language
+          // as `editorLanguage` (chosen dropdown value, else the extension
+          // fallback) while `editorContent` stays out of the layout — content
+          // lives in the file (R10 write amplification), and a stale legacy
+          // `editorContent` is stripped. In-memory tabs keep persisting
+          // {editorContent, editorLanguage}; a tab with no state entry is left
+          // untouched (undefined → no config write).
+          const nextConfig = editorConfigForLayout(nodeJson.config, editorState);
+          if (nextConfig !== undefined) {
+            nodeJson.config = nextConfig;
           }
         } else if (nodeJson.component === 'spreadsheet') {
           const spreadsheetState = spreadsheetStatesRef.current[nodeJson.id];
@@ -1729,6 +1790,26 @@ const App = () => {
         handleFocusChange(targetId);
       }
     }
+    // Maximize/restore focus fix (BACKLOG bug 6): clicking a tabset's maximize
+    // button (or double-clicking its header) dispatches MAXIMIZE_TOGGLE — the
+    // only action a toggle dispatches (flexlayout sets/clears its maximized
+    // tabset as plain field mutations, no nested SELECT_TAB), so the tab-click
+    // funnel never runs and the button click leaves DOM focus on the toolbar
+    // button: after both maximize and restore the affected component is left
+    // without keyboard focus. The focus target is the toggled tabset's selected
+    // tab — the component that is (again) the visible one — in both directions.
+    // `focusComponent` no-ops when it already has focus; `handleFocusChange`
+    // is a no-op when the tabset is already active (flexlayout sets the active
+    // tabset on maximize and leaves it on restore) and syncs it otherwise
+    // (bug-A invariant). Falls through to the save/revision bump below (the
+    // maximized state is part of the serialized layout).
+    if (action?.type === Actions.MAXIMIZE_TOGGLE) {
+      const targetId = resolveMaximizeFocusTarget(newModel, action);
+      if (targetId) {
+        focusComponent(targetId);
+        handleFocusChange(targetId);
+      }
+    }
     // Structural change: save immediately (see note above).
     if (model && window.electronAPI && window.electronAPI.saveLayout) {
       window.electronAPI.saveLayout(buildLayoutJson(newModel));
@@ -1762,12 +1843,19 @@ const App = () => {
     // Base on the ref, not React state: the keystroke path no longer
     // updates `editorStates`, so building from state here would clobber
     // the ref's freshest content with the stale snapshot.
+    // Bug 9: never fabricate `content` for a tab that has no entry. A
+    // restored file-backed tab's entry is language-only (`buildLayoutJson`
+    // stores `filePath` + `editorLanguage`, never content — R10), and the old
+    // `{ content: '' }` default fed an empty `initialContent` into
+    // EditorComponent's sync effect, wiping the live buffer and the dirty
+    // baseline. `mergeLanguageState` preserves an existing entry's content and
+    // creates a language-only entry otherwise (see
+    // platform/initialContentSync.js). Bug 10: the merged language is what
+    // `buildLayoutJson` persists as `config.editorLanguage`, so the dropdown
+    // choice survives restarts.
     const newEditorStates = {
       ...editorStatesRef.current,
-      [editorId]: {
-        ...(editorStatesRef.current[editorId] || { content: '' }), // Default content if new
-        language
-      }
+      [editorId]: mergeLanguageState(editorStatesRef.current[editorId], language),
     };
     setEditorStates(newEditorStates);
     editorStatesRef.current = newEditorStates;

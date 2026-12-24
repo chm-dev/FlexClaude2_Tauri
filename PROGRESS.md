@@ -7,6 +7,104 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-24 — Backlog bugs 6–10: focus on maximize, split guard, file-backed editor language
+
+Five remaining backlog bugs fixed via one sequential qwen4-35b-a3b subagent per
+shared task (`task-1`…`task-5`), each verified by the lead (diff review, tests,
+live pilot checks). All changes were **user-tested/accepted and committed** on
+2026-12-24 (batch commit). 320 vitest tests pass (was 255); `npm run
+build:react` (18.27 s) and full **`npm run build`** pass (release compile
+53.4 s, exe + NSIS 5.76 MiB bundle).
+
+**Bug 6 — maximize/restore loses focus.** `Actions.MAXIMIZE_TOGGLE` is the only
+action a toggle dispatches (`action.data.node` = tabset id); flexlayout mutates
+`_maximizedTabSet` / `_activeTabSet` directly with no nested `SELECT_TAB`, so
+the tab-click focus funnel never ran, while the button click left focus on the
+toolbar button. Added pure `src/platform/maximizeFocus.js`
+(`resolveMaximizeFocusTarget`: toggled tabset's selected tab, same both
+directions) + 12 tests (mocks + real Model: no nested SELECT_TAB, active set,
+selection unchanged) and an `App.jsx` `handleModelChange` branch calling
+`focusComponent(targetId)` + `handleFocusChange(targetId)` (existing rAF
+retry/already-focused funnel).
+*Live:* selected a terminal tab (active `xterm-helper-textarea`), clicked
+Maximize tabset → active still `xterm-helper-textarea`, `.flexlayout__tabset-
+maximized` present; clicked Restore tabset → active still terminal textarea,
+maximized class gone.
+
+**Bug 7 — disable SPLIT while maximized.** Added pure
+`src/platform/splitGuard.js` (`isTabsetMaximized`, `isSplitBlocked`; reads the
+live model so restore re-enables naturally) + 14 tests (mocks + real
+maximize→restore Model). `App.jsx`: `addSplitTerminal` early-returns before
+allocating a counter/spawning when its target tabset is maximized (covers
+Ctrl+Shift+D, top-bar chord, palette, context callback); factory passes
+`splitDisabled={isSplitBlocked(model, id)}`; palette `Split terminal` entry is
+omitted while the active tabset is maximized. `TerminalComponent.jsx`: context
+menu Split item disabled with title "Split is disabled while this tabset is
+maximized"; existing disabled CSS already styled it.
+*Live:* while maximized, synthetic contextmenu → Split `disabled:true` with
+that title; Ctrl+Shift+D synthetic keydown left 6 tabs / 1 terminal (no-op);
+F1 palette had no Split entry. After Restore: Split `disabled:false`, Ctrl+
+Shift+D created a 7th tab / 2nd terminal (closed with Ctrl+W → back to 6/1),
+palette contained "Split terminal" again.
+
+**Bug 8 — restored disk files opened as plaintext.** Root cause: the user's
+two file-backed tabs (`qwen4_fast.bat`, `start-mistral.cmd`) had no entries in
+`EXT_LANGUAGE_MAP`, so the mount read fell back to `plaintext`; the dropdown
+also lacked those Monaco language ids. Added `bat`/`cmd` → `bat` and
+`ps1`/`psm1`/`psd1` → `powershell`, plus `editorLanguageOptions()` (curated
+base list + every map output, deduped) in `editorLanguage.js` (8 new tests);
+`EditorComponent.jsx` dropdown uses it and derives the language in a
+mount-only effect (also covers pre-read Open/drag-drop mounts that previously
+stayed on the `javascript` default).
+*Live:* on launch, clicking the restored tabs showed selector values `bat` and
+`bat` with file content loaded (`EditorComponent` containers visible and
+populated). Post-bug-10 restart, `.bat` remained bat and `.cmd` showed the
+persisted python choice (below).
+
+**Bug 9 — language change after relaunch wiped content/dirty state.** Restored
+file-backed tabs had no snapshot in `editorStates`; `handleEditorLanguageChange`
+seeded `{content:''}`, which flowed back as `initialContent=''` and triggered
+EditorComponent's sync effect (wiping `code`, `codeRef`, `baselineContentRef`).
+Added pure `src/platform/initialContentSync.js`: `shouldSyncInitialContent`
+(file-backed tabs never sync parent content; useState handles pre-reads, mount
+read handles the rest; in-memory tabs still sync) and `mergeLanguageState`
+(preserves existing content, never fabricates content) + 6 tests. Wired into
+`EditorComponent.jsx` (sync effect gate; removed the file-backed baseline-
+overwrite branch — mount read/Save-As/saveFile own the baseline) and App's
+`handleEditorLanguageChange`.
+*Live:* on the restored `start-mistral.cmd`, changing the dropdown kept content
+length 1279 / hash 1697387506 exactly, selector changed, dirty dots 0; a
+subsequent typed edit set the dirty dot (state still tracks unsaved changes).
+After a full restart, changing the restored python tab to rust again kept
+length 1279 / hash 1697387506 and dirty dots 0.
+
+**Bug 10 — disk-file language not persisted.** `buildLayoutJson`'s file-backed
+branch persisted neither language nor content, and restore created no state
+entry. Added pure `src/platform/editorLayoutState.js` (`effectiveFileLanguage`,
+`editorConfigForLayout`, `editorStateForLayout`) + 25 tests (incl. real
+Model round-trips, repeated save/restore, legacy content+filePath).
+File-backed tabs now persist `editorLanguage` (chosen, else extension, else
+plaintext), strip stale `editorContent`, and restore a **language-only**
+`editorStates` entry (never content, so the disk read still runs). Both open
+paths seed extension-derived language; applyLayoutJson deletes a legacy
+file-backed `editorContent`.
+*Live:* selected `start-mistral.cmd` on a restored tab, changed language to
+python; config then showed `editorLanguage:"python"` with no `editorContent`
+(and `qwen4_fast.bat` gained `"bat"`), saved within the debounce. Quit via
+`window_control("close")`, restarted: the tab restored with selector `python`
+and full content; changing it to rust after restart persisted the same way.
+
+**Verification hygiene.** All 5 subagents ran sequentially (one qwen4 model at
+a time) and did not commit; lead reviewed every diff. Baseline `npm test` was
+255. Live checks used `npm run dev` + `tauri-pilot`; config was backed up first
+and restored after quit (SHA-256 matches the pre-session value), and all app
+processes were exited. Note for future pilot runs: `type` rejects Monaco's
+contenteditable `div.native-edit-context`; clicking then `press "x"` works.
+The user tested and accepted the batch on 2026-12-24; bugs 6–10 statuses mark
+it fixed/accepted/committed. `BACKLOG` gained no new items from this batch.
+
+---
+
 ## 2026-12-23 — Terminal scrollbar: variable-driven inset, focus-outline clearance, focused-only
 
 Bug 2 was accepted by the user. Follow-up requests on the native xterm

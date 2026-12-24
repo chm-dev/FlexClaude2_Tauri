@@ -21,8 +21,14 @@ import { useSettings } from '../hooks/useSettings.jsx';
 import { isExternallyModified, MTIME_POLL_INTERVAL_MS } from '../platform/fileChangeDetection.js';
 // Dirty-buffer (unsaved-changes) tracking — pure buffer-vs-baseline comparison.
 import { isBufferDirty, initialDirtyBaseline } from '../platform/dirtyBuffer.js';
-// F9: file extension → Monaco language id (shared with the file-drop fallback).
-import { EXT_LANGUAGE_MAP } from '../platform/editorLanguage.js';
+// Bug 9: the editorStates ↔ editor-component contract — the `initialContent`
+// sync gate that stops a language change from clobbering a restored
+// file-backed tab's buffer (pure, unit-tested) — see the module note.
+import { shouldSyncInitialContent } from '../platform/initialContentSync.js';
+// F9: file extension → Monaco language id (shared with App's file-open paths).
+// Bug 8: `editorLanguageOptions` feeds the dropdown so every id the map can
+// produce is selectable; `languageForFileName` resolves a path's language.
+import { editorLanguageOptions, languageForFileName } from '../platform/editorLanguage.js';
 
 // Provide a no-op blob worker so Monaco can "create" workers without erroring.
 // In Electron + Vite dev mode, the real worker bundles are served as HTML (404),
@@ -38,9 +44,16 @@ self.MonacoEnvironment = {
 loader.config({ monaco });
 
 // F9: file extension → Monaco language id lives in platform/editorLanguage.js
-// (shared with the file-drop fallback). Unknown extensions open as plaintext;
-// the dropdown below can override for the session (file-backed tabs persist
-// nothing but the path — the extension decides the language on every load).
+// (shared with App's file-open paths). Unknown extensions open as plaintext;
+// the dropdown below can override. Bug 10: the override is persisted — App.jsx
+// stores the effective language as `config.editorLanguage` for file-backed
+// tabs (content stays out of the layout) and seeds it back as `initialLanguage`
+// on restore, so the choice survives restarts; with no saved language the
+// extension decides (bug 8's map).
+// Bug 8: the dropdown is built from `editorLanguageOptions()`, which appends
+// every id the extension map can produce to the curated base list, so a
+// restored language (e.g. `bat` for a .bat tab) is always a selectable option.
+const EDITOR_LANGUAGES = editorLanguageOptions();
 
 const WELCOME_CONTENT = '// Welcome to FlexClaude Terminal Editor\n// Start typing your code here...\n\nfunction hello() {\n  console.log("Hello, World!");\n}\n\nhello();';
 
@@ -145,27 +158,24 @@ const EditorComponent = ({
     codeRef.current = code;
   }, [code]);
 
-  // Effect to update code when initialContent changes (e.g. loading from store after component is already mounted)
+  // Effect to update code when initialContent changes (e.g. loading from store after component is already mounted).
+  // Bug 9: file-backed tabs never sync — their content lives in the file,
+  // not in the parent's `editorStates`. The useState initializer consumes a
+  // pre-read at mount, and the mount read below re-reads the file when no
+  // pre-read landed by mount, so a later `initialContent` change must not
+  // overwrite the live buffer or re-baseline the dirty state. Before the
+  // fix, changing the language dropdown on a restored file-backed tab seeded
+  // `editorStates[id] = { content: '' }` (App.jsx), which fed `initialContent
+  // = ''` into this effect and wiped the buffer + baseline. In-memory tabs
+  // keep syncing: `initialContent` is their layout-persisted source of truth.
+  // See platform/initialContentSync.js.
   useEffect(() => {
-    if (initialContent !== undefined && initialContent !== code) {
-      setCode(initialContent);
-      // Keep `codeRef` in sync immediately: the Save-As rebind effect below
-      // baselines the dirty state from `codeRef` when `filePath` changes in
-      // the same commit (the file-drop open binds content + filePath
-      // together), and a stale ref there would baseline the wrong content.
-      codeRef.current = initialContent;
-      // Open/drop pre-read: the tab is created with `filePath` bound and its
-      // content seeded into editorStates just before the tab lands, but the
-      // state update may not have landed by mount, so `initialContent` can
-      // arrive here (undefined → content) rather than at mount. Seed the
-      // dirty baseline from it. File-backed only: a restored in-memory
-      // editor also arrives here with layout-persisted content, and seeding
-      // that would flag every later edit as unsaved (its content is
-      // auto-saved to the layout, not to a file).
-      if (filePath) {
-        baselineContentRef.current = initialContent;
-      }
-    }
+    if (!shouldSyncInitialContent({ filePath, initialContent, currentContent: code })) return;
+    setCode(initialContent);
+    // Keep `codeRef` in sync immediately: effects that baseline the dirty
+    // state from `codeRef` (e.g. the Save-As rebind below) must see the new
+    // content in the same commit, not a stale ref.
+    codeRef.current = initialContent;
   }, [initialContent]);
 
   useEffect(() => {
@@ -176,9 +186,9 @@ const EditorComponent = ({
 
   // F9: file-backed tab load — runs once (mount). `initialContent !==
   // undefined` means App.jsx pre-read the file on the open-file path — skip
-  // the re-read; on app start (restore from layout) it reads here. Language:
-  // extension map, else plaintext. Later `filePath` changes (Save As
-  // binding) must NOT re-read: the in-memory buffer is the source of truth.
+  // the re-read; on app start (restore from layout) it reads here. Later
+  // `filePath` changes (Save As binding) must NOT re-read: the in-memory
+  // buffer is the source of truth.
   const loadedRef = useRef(initialContent !== undefined);
   useEffect(() => {
     if (!filePath || loadedRef.current) return;
@@ -197,8 +207,6 @@ const EditorComponent = ({
           console.error('F9: cannot read', filePath, res?.error);
         }
       }
-      const ext = filePath.split('.').pop()?.toLowerCase() ?? '';
-      setLanguage(initialLanguageRef.current || EXT_LANGUAGE_MAP[ext] || 'plaintext');
     })();
     return () => {
       cancelled = true;
@@ -207,6 +215,25 @@ const EditorComponent = ({
     // the mount-time decision above (the pre-read content must not bounce).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filePath]);
+
+  // Bug 8: the syntax language of a file-backed tab comes from its file
+  // extension (EXT_LANGUAGE_MAP via `languageForFileName`), applied once per
+  // mount — including when the read above is skipped because App.jsx pre-read
+  // the content (Open dialog / native drag-drop), which previously left the
+  // tab on the 'javascript' default. Mount-only on purpose: a Save As rebind
+  // must not re-derive (the tab keeps the language it already shows), matching
+  // the pre-bug-8 behaviour. An explicit `initialLanguage` wins; an unknown
+  // extension falls back to plaintext, the editor's default.
+  // Bug 10: `initialLanguage` now carries the persisted choice — App.jsx seeds
+  // it from `config.editorLanguage` on restore (language-only entry, no
+  // content) or from the extension when the file is opened — so a restored tab
+  // starts with the language the user last chose instead of re-deriving it.
+  useEffect(() => {
+    if (!filePath) return;
+    setLanguage(initialLanguageRef.current || languageForFileName(filePath) || 'plaintext');
+    // `filePath` / `initialLanguageRef` are mount-time inputs only — see above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Dirty: Save As rebinds the tab to a new file (`filePath` changes) after
   // App.jsx has written the current buffer there, so the buffer is clean
@@ -462,12 +489,9 @@ const EditorComponent = ({
     }
   }, [editorId, registerFocusable, unregisterFocusable, isEditorReady]);
 
-  const languages = [
-    'javascript', 'typescript', 'python', 'java', 'csharp', 'cpp', 'c',
-    'html', 'css', 'json', 'xml', 'markdown', 'sql', 'php', 'go', 'rust',
-    // F9: values the extension map can produce, so the dropdown shows them.
-    'plaintext', 'ini', 'yaml', 'shell', 'scss',
-  ];
+  // Bug 8: the option list lives in `EDITOR_LANGUAGES` (module scope, built
+  // from `editorLanguageOptions()`) so it is computed once and always contains
+  // every language id the extension map can produce.
 
   return (
     <div className="editor-container" ref={containerRef}>
@@ -595,7 +619,7 @@ const EditorComponent = ({
           aria-label="Language"
           title="Language"
         >
-          {languages.map(lang => (
+          {EDITOR_LANGUAGES.map(lang => (
             <option key={lang} value={lang}>
               {lang.charAt(0).toUpperCase() + lang.slice(1)}
             </option>
