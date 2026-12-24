@@ -7,30 +7,8 @@ history is in `PROGRESS.md`.
 
 ## Bugs
 
-Bugs 1–10 were fixed, user-accepted and committed (2026-12-23/24); details are
-in `PROGRESS.md`. Only the waiting-on-re-test bug batch remains here.
-
-11. **Undo (Ctrl+Z) after launch clears opened disk-file editors.** After app
-    launch, pressing Ctrl+Z in an editor with a disk file opened clears the
-    whole content and additionally breaks the unsaved-changes logic.
-    - **Status (2026-12-24): FIXED** in working tree
-      (`platform/editorLoading.js` + EditorComponent defers the Monaco mount
-      until a restored file-backed tab's read settles, so the file load is the
-      model's initial value, not an undoable value-prop edit; normal edit/undo
-      and dirty semantics still work). Live-verified on the dev app (Ctrl+Z
-      after launch keeps content; edit then Ctrl+Z restores content and clears
-      dirty). Awaiting user re-test. Uncommitted.
-12. **Status-bar unsaved-changes dot persists after leaving the editor.** Once
-    an editor is dirty, the dot appears on the tab and in the status bar, but
-    the status-bar dot remains even when focus moves to another component
-    (e.g. a terminal). It should show only while the dirty editor is the
-    focused/active component.
-    - **Status (2026-12-24): FIXED** in working tree (`platform/statusBar.js`
-      + StatusBar computes dirty for every focused component; terminal/other
-      always hide it; `layoutRevision` refreshes immediately on selection/tab
-      changes). Live-verified: dirty editor shows the dot; focusing a terminal
-      hides it and shows the terminal cwd; returning to the dirty editor shows
-      it again. Awaiting user re-test. Uncommitted.
+Bugs 1–12 were fixed, user-accepted and committed (2026-12-23/24); details are
+in `PROGRESS.md`. No open bugs remain.
 
 ## Features
 

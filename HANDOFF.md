@@ -11,12 +11,11 @@ On `fix/backlog-bugs`. Feature-complete through M6 + the whole F/P line
 F24 cwd retention). **341 vitest tests pass**; full `npm run build` passes
 (release exe + NSIS bundle 5.76 MiB).
 
-**Bugs 11–12 are fixed in the working tree (2026-12-24), live-verified and
-awaiting user re-test; uncommitted — do not commit before acceptance.** Bug 11:
-restored disk-file editors defer the Monaco mount until the initial file read
-settles (Ctrl+Z after launch no longer wipes them); bug 12: the status-bar
-dirty dot only shows while the dirty editor is the focused component. Full
-`npm run build` already passed on this tree. Bugs 1–10 are accepted/committed.
+**Backlog bugs 1–12 are fixed, user-accepted and committed** (2026-12-23/24).
+Bug 11 (`30316b1`): restored disk-file editors defer the Monaco mount until the
+initial file read settles (Ctrl+Z after launch no longer wipes them). Bug 12
+(`796054f`): the status-bar dirty dot only shows while the dirty editor is the
+focused component.
 
 | Piece | State |
 |---|---|
@@ -27,16 +26,14 @@ dirty dot only shows while the dirty editor is the focused component. Full
 
 ## Next steps
 
-1. **User re-test bugs 11–12**; on acceptance commit the bug 11–12 batch
-   (`46a00d2` holds bugs 6–10).
-2. **New feature backlog (BACKLOG.md #3–#7) is for subsequent sessions.** Gates:
+1. **New feature backlog (BACKLOG.md #3–#7) is for subsequent sessions.** Gates:
    #5 Monaco hotkey list needs the user's decision before implementation; #6
    hardware metrics requires research first (PowerToys Performance Monitor is
    only a starting point — evaluate Rust libraries/Windows APIs for efficiency);
    #7 settings tabs/layout overhaul needs user tests before the final commit.
-3. **Future run (user-deferred, do not start unprompted)**: flexlayout-react
+2. **Future run (user-deferred, do not start unprompted)**: flexlayout-react
    0.7.15 → 0.11.2 and @xterm/xterm 5.5 → 6.0 (reasons in PROGRESS.md).
-4. Pre-release gates parked by user decision: M5 packaging/updater, M4 perf
+3. Pre-release gates parked by user decision: M5 packaging/updater, M4 perf
    battery, M3 B1/B2/B6.
 
 ## Known rough edges, expected and not bugs

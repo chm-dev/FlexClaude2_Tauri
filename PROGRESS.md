@@ -7,6 +7,25 @@ Read HANDOFF first; consult this file when you need the why or the proof.
 
 ---
 
+## 2026-12-24 (acceptance) — Bugs 11 & 12 accepted and committed
+
+User reviewed the bug 11–12 handover and asked to commit all outstanding
+changes. Both fixes were committed separately, keeping their changes disjoint:
+
+- `30316b1` — bug 11: `EditorComponent.jsx` defers the Monaco mount for restored
+  file-backed tabs until the initial read settles, with the pure gating logic
+  and tests in `src/platform/editorLoading.js` / `editorLoading.test.js`.
+- `796054f` — bug 12: `StatusBar.jsx` computes dirty per focused component and
+  `App.jsx` passes `layoutRevision`; pure decision logic and tests in
+  `src/platform/statusBar.js` / `statusBar.test.js`.
+
+Bugs 1–12 are now accepted/committed. `BACKLOG.md` bug section now records only
+that no open bugs remain; `HANDOFF.md` current state/next steps updated to the
+new feature backlog. Full `npm run build` was already green on this tree and
+vitest has 341 passing tests. Changes pushed to `origin/fix/backlog-bugs`.
+
+---
+
 ## 2026-12-24 (docs) — Docs cleanup + new feature backlog (surface research only)
 
 User asked to clean the docs, remove stale items so auto-ingested docs stay
