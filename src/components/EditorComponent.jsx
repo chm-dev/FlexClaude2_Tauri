@@ -25,6 +25,12 @@ import { isBufferDirty, initialDirtyBaseline } from '../platform/dirtyBuffer.js'
 // sync gate that stops a language change from clobbering a restored
 // file-backed tab's buffer (pure, unit-tested) — see the module note.
 import { shouldSyncInitialContent } from '../platform/initialContentSync.js';
+// Bug 11: the editor-mount readiness gate — a restored file-backed tab defers
+// its <Editor> mount until the mount read settles, so the initial file load
+// never lands on Monaco's undo stack (pure, unit-tested) — see the module.
+import { needsInitialFileRead, shouldMountEditor } from '../platform/editorLoading.js';
+// Bug 11: placeholder text — the file name from a path (shared with the drop path).
+import { fileBaseName } from '../platform/fileDrop.js';
 // F9: file extension → Monaco language id (shared with App's file-open paths).
 // Bug 8: `editorLanguageOptions` feeds the dropdown so every id the map can
 // produce is selectable; `languageForFileName` resolves a path's language.
@@ -83,6 +89,18 @@ const EditorComponent = ({
 }) => {
   const [code, setCode] = useState(initialContent !== undefined ? initialContent : (filePath ? '' : WELCOME_CONTENT));
   const [language, setLanguage] = useState(initialLanguage || 'javascript');
+  // Bug 11: has the tab's initial content settled? A restored file-backed tab
+  // (filePath set, no pre-read `initialContent`) starts false and defers its
+  // <Editor> mount until the mount read below resolves: @monaco-editor/react
+  // applies a post-mount `value` change via executeEdits + pushUndoStop (an
+  // undoable edit), so mounting empty first would put the initial file load on
+  // the undo stack — Ctrl+Z after launch cleared the buffer and broke the
+  // dirty state. Seeded true when no initial read is required (in-memory tab,
+  // or pre-read content), which also keeps a later Save As rebind from
+  // unmounting a live editor. See platform/editorLoading.js.
+  const [initialReadDone, setInitialReadDone] = useState(
+    () => !needsInitialFileRead({ filePath, initialContent })
+  );
   // F21: Monaco readiness. `onMount` fires outside React's render cycle (the
   // loader resolves asynchronously), so the focus-manager registration effect
   // below needs this state to re-run once the editor instance exists —
@@ -189,6 +207,10 @@ const EditorComponent = ({
   // the re-read; on app start (restore from layout) it reads here. Later
   // `filePath` changes (Save As binding) must NOT re-read: the in-memory
   // buffer is the source of truth.
+  // Bug 11: when this read owns the buffer (restored tab), it also flips
+  // `initialReadDone` on settle — success or failure — so the deferred
+  // <Editor> mount starts from the disk content instead of being populated by
+  // a later `value` prop change (an undoable edit).
   const loadedRef = useRef(initialContent !== undefined);
   useEffect(() => {
     if (!filePath || loadedRef.current) return;
@@ -196,7 +218,19 @@ const EditorComponent = ({
     (async () => {
       loadedRef.current = true;
       if (initialContent === undefined) {
-        const res = await window.electronAPI.readTextFile(filePath);
+        let res;
+        try {
+          res = await window.electronAPI.readTextFile(filePath);
+        } catch (err) {
+          // A thrown IPC error is a read failure too: log it and still mark
+          // the tab ready so the editor mounts (empty) instead of hanging on
+          // the bug-11 placeholder.
+          if (!cancelled) {
+            console.error('F9: cannot read', filePath, err);
+            setInitialReadDone(true);
+          }
+          return;
+        }
         if (cancelled) return;
         if (res?.success) {
           setCode(res.content ?? '');
@@ -206,6 +240,12 @@ const EditorComponent = ({
         } else {
           console.error('F9: cannot read', filePath, res?.error);
         }
+        // Success or failure: the initial content has settled — mount the
+        // editor now (empty on failure, matching the pre-fix behaviour). The
+        // setCode above and this flip batch into one render, so the
+        // <Editor>'s first render already carries the disk content as
+        // `value` — the model starts from the file, no undoable load entry.
+        setInitialReadDone(true);
       }
     })();
     return () => {
@@ -497,29 +537,49 @@ const EditorComponent = ({
     <div className="editor-container" ref={containerRef}>
      
       <div className="editor-wrapper">
-        <Editor
-          height="100%"
-          language={language}
-          value={code}
-          onChange={handleEditorChange}
-          onMount={handleEditorDidMount}
-          theme="vs-dark-custom"
-          options={{
-            fontSize: 14,
-            fontFamily: 'Consolas, "Courier New", monospace',
-            minimap: { enabled: minimapEnabled },
-            scrollBeyondLastLine: false,
-            automaticLayout: true,
-            wordWrap: 'on',
-            lineNumbers: 'on',
-            folding: true,
-            renderLineHighlight: 'all',
-            selectOnLineNumbers: true,
-            roundedSelection: false,
-            readOnly: false,
-            cursorStyle: 'line'
-          }}
-        />
+        {shouldMountEditor({ filePath, initialContent, initialReadDone }) ? (
+          <Editor
+            height="100%"
+            language={language}
+            value={code}
+            onChange={handleEditorChange}
+            onMount={handleEditorDidMount}
+            theme="vs-dark-custom"
+            options={{
+              fontSize: 14,
+              fontFamily: 'Consolas, "Courier New", monospace',
+              minimap: { enabled: minimapEnabled },
+              scrollBeyondLastLine: false,
+              automaticLayout: true,
+              wordWrap: 'on',
+              lineNumbers: 'on',
+              folding: true,
+              renderLineHighlight: 'all',
+              selectOnLineNumbers: true,
+              roundedSelection: false,
+              readOnly: false,
+              cursorStyle: 'line'
+            }}
+          />
+        ) : (
+          // Bug 11: placeholder while the restored file-backed tab's initial
+          // read is in flight. Mounting <Editor> empty first would let the
+          // read's setCode() change the `value` prop, which @monaco-editor/react
+          // applies via executeEdits + pushUndoStop — an undoable edit that
+          // Ctrl+Z after launch would undo (clearing the buffer and breaking
+          // the dirty state). See platform/editorLoading.js.
+          <div
+            className="editor-loading-placeholder"
+            style={{
+              padding: '12px 16px',
+              color: 'var(--text-secondary, #969696)',
+              fontSize: 13,
+              userSelect: 'none',
+            }}
+          >
+            Loading {fileBaseName(filePath)}…
+          </div>
+        )}
       </div>
       {/* Floating controls pinned bottom-left over the editor: a round
           file-actions button that expands upward (Open / Save / Save As,
