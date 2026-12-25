@@ -17,7 +17,7 @@ to a no-op.
   shell, same as `cargo`.
 - **Use it**: run the app with `npm run dev`, then in a second shell run
   `tauri-pilot <command>`. The CLI auto-discovers the running debug instance via
-  `%LOCALAPPDATA%\tauri-pilot\instances\com.example.flexclaude-terminal.json`; no
+  `%LOCALAPPDATA%\tauri-pilot\instances\com.flexterm.app.json`; no
   flags needed while exactly one debug instance runs.
 - **Inspect / act**: `ping`, `state`, `snapshot -i` (accessibility tree with `@ref`s),
   `click`/`fill`/`press`/`drag`, `eval "<js>"`, `assert`, `logs --level error`,

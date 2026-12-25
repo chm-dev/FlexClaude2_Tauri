@@ -5,6 +5,183 @@ done, key decisions, and outcomes. Consult on demand when you need the why or
 the proof — do **not** read this at session start; read `HANDOFF.md` first.
 
 ---
+## 2026-12-25 — #16 FlexTerm rebrand + #30 Linux packaging/CI (accepted, committed `<hash16>` / `<hash30>`)
+
+Issues #16 + #30. User accepted 2026-12-25 ("Ok commit and push
+everything"); committed and pushed on `feature/linux-port` as `<hash16>`
+(#16) and `<hash30>` (#30); not merged to `main` per the branch rule.
+Issues closed, board Done. Delivered in five delegated implementation
+pieces + handover docs, each verified by the lead.
+
+**User decisions (2026-12-25):** identifier/config dir → `com.flexterm.app`;
+binary/process name → `flexterm`; auto-migrate the previous Tauri config
+(`com.example.flexclaude-terminal`); **full cross-platform rebrand** (Windows
+identity changes too — no "Windows unchanged" claim); condition added to
+umbrella #23 exit criteria: **the Windows build must be performed from
+`feature/linux-port` before merging to `main`**. Old config state is
+disposable ("worthless") — migration is a convenience, not a preservation
+priority.
+
+**#16 P1 — identity (task-1, grade A).** `tauri.conf.json`:
+`productName` FlexTerm, identifier `com.flexterm.app`, targets kept
+`["nsis"]`. `Cargo.toml` name `flexterm`, authors `["FlexTerm"]`;
+`Cargo.lock` root; `main.rs` crate path; `lib.rs` window title, tray
+tooltip, startup-error text+caption and Wayland refusal → FlexTerm, and
+`pre_tauri_config_dir()` → `com.flexterm.app`. `package.json` /
+`package-lock.json` name `flexterm`.
+
+**#16 P2 — config migration (task-3, grade A-).** `src-tauri/src/config.rs`:
+on a genuine first run (no readable new `config.json`/`.bak`; an `app.log`
+alone counts) copies the whole previous-Tauri document (bounds/layout/
+settings/presets/shells/terminalCwds) and `terminal-history/*.json` (only
+if the new history dir is absent/empty, never overwriting), sets
+`migratedFrom: "com.example.flexclaude-terminal"`, and falls back to the
+existing Electron migration (`flexclaude-terminal`, layout/shells only)
+if the previous Tauri config is absent/corrupt. Never overwrites an
+existing new config. Path resolution for Windows `%APPDATA%` and Unix
+XDG/HOME via pure injectable helpers; wakes the writer so migration is
+durable. 9 new tests. Decision (lead): history copy stays **independent**
+of config parse success — a corrupt old config must not strand scrollback.
+Lead correction, re-verified: a duplicate/misleading
+`config: migrated layout/shells from <old Tauri path>` log line was fixed
+by moving the Electron log inside the Electron branch.
+
+**#16 P3 — renderer strings (task-2, grade A).** `index.html` title,
+`EditorComponent.jsx` WELCOME_CONTENT ("Welcome to FlexTerm Editor"),
+`src/scss/app.scss` header comment, `vite.config.js` comment
+(`flexterm.exe`). Internal identifiers deliberately kept (tests
+unchanged): `flexclaude.editor.*` command ids and `flexclaudeFileBacked`
+context key.
+
+Live-verified (#16): window title `FlexTerm`;
+`WM_CLASS(STRING) = "flexterm", "Flexterm"` (instance, class); process
+`flexterm`; D-Bus `com.flexterm.app.SingleInstance`; fresh
+`~/.config/com.flexterm.app` got the old config + 6 history files; old
+dir `~/.config/com.example.flexclaude-terminal` byte-identical
+(md5 `e4c275a9…`); `--toggle` hides/shows a single process.
+
+**#30 P1 — Linux packaging (task-4, grade A-).** New
+`src-tauri/tauri.linux.conf.json`: targets `["deb", "appimage"]`,
+Linux-only `bundle.icon` incl. new `icons/512x512.png` (copy of the 512
+icon), `bundle.linux.deb.desktopTemplate: "linux/flexterm.desktop"`.
+New `src-tauri/linux/flexterm.desktop` (Handlebars: Name/Type/Comment/
+Exec/Icon/Terminal=false, `Categories=System;TerminalEmulator;`,
+`Keywords=terminal;shell;quake;drop-down;console;`,
+`StartupWMClass=flexterm`, `Actions=Toggle;`, `[Desktop Action Toggle]`
+`Exec={{exec}} --toggle`, `Name=Toggle`). New `docs/linux.md` (install/
+uninstall, artifacts, host deps, toggle/keybinding, single-instance/
+Alt+`, tray/GNOME, updater parked, prereqs, rebuild). Main
+`tauri.conf.json` untouched by packaging (only the #16 rename). Verified:
+`.desktop` generated as `FlexTerm.desktop`, `desktop-file-validate` exit
+0; deb control `Package flex-term`, `Depends libayatana-appindicator3-1,
+libwebkit2gtk-4.1-0, libgtk-3-0`; AppImage carries a byte-identical
+desktop entry; console `gtk-launch FlexTerm` (temp XDG_DATA_HOME/PATH
+with the deb's extracted desktop+icons+binary) opened the 2560×720
+window and `flexterm --toggle` hid/showed it; AppImage runs directly.
+Artifacts: `FlexTerm_1.0.0_amd64.deb` ≈9.42 MiB,
+`FlexTerm_1.0.0_amd64.AppImage` ≈91.65 MiB,
+`src-tauri/target/release/flexterm`.
+**Finding correcting #30's assumption:** the AppImage DOES bundle
+WebKitGTK/GTK: `usr/lib/libwebkit2gtk-4.1.so.0`,
+`libjavascriptcoregtk-4.1.so.0`, `libgtk-3.so.0`, `libsoup-3.0.so.0`,
+`libayatana-appindicator3.so.1`, `webkit2gtk-4.1/{WebKitWebProcess,
+WebKitNetworkProcess}`; it still needs host base libs (glibc, X11/XCB,
+GL/EGL/GBM/DRM, fontconfig/freetype/harfbuzz/fribidi/wayland-client,
+…) and FUSE 2 (`libfuse2`/`libfuse2t64`) to mount, or
+`--appimage-extract-and-run`. The worker's first `docs/linux.md` repeated
+the old "does not bundle WebKitGTK / host needs `libwebkit2gtk-4.1-0`"
+claim — the lead caught it against the extracted AppImage; the worker
+rewrote the section and corrected the lead's host-lib list (graphite2 is
+bundled).
+
+**#30 P2 — CI (task-5, grade A-).** New `.github/workflows/ci.yml`:
+triggers push (all branches)/pull_request/workflow_dispatch,
+`permissions: contents: read`, concurrency `cancel-in-progress`, one
+`build-and-test` job, `fail-fast: false`, matrix `windows-latest` +
+`ubuntu-24.04` (explicit pin for the glibc 2.39 baseline); steps:
+`checkout@v7`, `setup-node@v7` (Node 24, npm cache),
+`dtolnay/rust-toolchain@master` + `toolchain: "1.95.0"`,
+`Swatinem/rust-cache@v2` + `workspaces: src-tauri -> target`, version
+prints, Linux apt deps (build-essential pkg-config libwebkit2gtk-4.1-dev
+libxkbcommon-dev libsoup-3.0-dev libayatana-appindicator3-dev libxdo-dev
+libssl-dev librsvg2-dev patchelf; `libfuse2` deliberately omitted —
+only needed to *run* an AppImage), `npm ci`, `npm test`,
+`cargo test --locked`, `cargo check --all-targets --locked`,
+`npm run build`, `upload-artifact@v7` per OS (`flexterm-linux-ubuntu-24.04`
+deb+AppImage, `flexterm-windows-nsis` nsis/*.exe,
+`if-no-files-found: error`). `Cargo.toml` gains `rust-version = "1.95"`
+(Tauri 2.13.1 MSRV is 1.92). New `docs/ci.md` (triggers/matrix/steps/
+artifacts, Rust pin layers, glibc baseline = Ubuntu 24.04+/Mint 22.3+
+(incl. Mint 27/Ubuntu 26.04), not Ubuntu 22.04/Mint 21; how to lower;
+local builds vs CI; truthful status; updater parked). No root
+`rust-toolchain.toml` (would force every local build; CI pins 1.95.0,
+Cargo enforces the floor). Lead corrections, fixed: (a) `rust-cache`
+needed `workspaces: src-tauri -> target` (default `. -> target` would
+cache a nonexistent target and `cargo metadata` at root fails); (b)
+action refs bumped from node20-era v4 to v7 (node24; Node 20 retired
+from Actions runners 2026-09-23). The worker also corrected the lead's
+glibc inference: the local Mint 27 build has `objdump -T` max
+`GLIBC_2.39`, so the floor cannot be inferred from host glibc (docs now
+say verify with `objdump`). **CI had not been executed at acceptance**
+(no commit/push allowed before); with the push, the first run exercises
+the never-before-run Windows tests + NSIS build (still unverified at
+handover) — docs state this. Expected NSIS path is assumed from the main
+config target.
+
+**Evidence totals.** `cargo test` (from `src-tauri`): **141 passed**
+(P1 132 → P2 +9); also **141 passed under Rust 1.95.0** (lead:
+`CARGO_TARGET_DIR=/tmp/lead-rust195 cargo +1.95.0 test --manifest-path
+src-tauri/Cargo.toml --locked`, exit 0; temp dir cleaned). `npm test`:
+**358 passed, 25 files**. `cargo check --all-targets`: clean.
+`npm run build` (lead): exit 0, both bundles. Windows compile audit
+(scratch copy with only `tauri_build::build()` skipped):
+`cargo check --target x86_64-pc-windows-msvc --all-targets` exit 0;
+only warnings are scratch-only unused `tauri-build` and the pre-existing
+Windows `run_with_timeout` never-used. Direct cross-check stops at
+`tauri-winres` `llvm-rc` (expected on a Linux host). Windows was never
+built/linked/tested.
+
+**Environment:** Linux Mint 27 (Ubuntu 26.04), glibc 2.43
+(`ldd --version`); default Rust 1.101.0 + **1.95.0 now installed** in
+rustup for CI parity; Node v27.0.0-alpha locally (CI uses Node 24);
+`xdotool 3.20160805.1` now installed as a dev-only verification tool
+(workers kept lacking it; user arranged the install). Verification
+safety lesson: never select/close windows by title — Nemo and velocitty
+windows on this machine are titled "FlexTerm"; identify the app's window
+by PID (`xdotool search --pid` / `_NET_WM_PID`; main window is the
+2560×720 one). The lead accidentally closed a velocitty window this way
+once.
+
+**Known edges:** CI unrun / Windows unverified (see above). Pre-existing
+(first-run log lines): in `setup()` the `startup:` and `job:`
+`log::line` calls run before `Config::load` creates the config dir, so on
+a genuinely fresh config dir (e.g. first launch under the new
+identifier) those two lines fail and print `app.log unwritable
+(<dir>/app.log): No such file or directory` to stderr; migration/
+everything else still works and the log starts at `config: loaded from
+defaults`. Recorded as a known edge (candidate cleanup), not a
+regression. AppImage host deps/FUSE 2 as above; AppImage build downloads
+its `linuxdeploy`/`AppRun` tools. Updater parked. Internal ids keep the old prefix (above). Old
+config state disposable.
+
+**Next:** watch the first CI run (incl. the first Windows tests + NSIS),
+check the CI-built artifacts, run the Windows build from this branch (user
+condition in #23), finish #43's remaining items; then #42 (native file
+drop) when the user chooses, then #33/#35, #34. Merge to `main` only when
+the user asks.
+
+**Follow-up (2026-12-25, later):** during acceptance testing the user found
+**#42** — native file drag-and-drop from Nemo onto the layout is flaky
+(~1 in 10–15 works; console callback warnings on drag-enter, and
+`TypeError: … this._rootElement.removeEventListener` only on the success
+path). Reproduced on AppImage, `npm run dev` and the static release binary
+(not checked on the .deb); independent of #16/#30. Logs attached to the
+issue; no code research done in the reporting session. The full user
+acceptance checklist is **#43** (assigned chm-dev, board In progress) —
+next session should remind the user of its remaining post-push/CI/Windows
+items and point there. #16/#30 were accepted and committed; #43's
+remaining items still apply.
+
 ## 2026-12-25 — xterm WebGL on Linux: dev gate diagnosed, opt-in added (committed `e42c264`)
 
 User report: "xterm.js is not using webgl in linux builds. Neither dev build

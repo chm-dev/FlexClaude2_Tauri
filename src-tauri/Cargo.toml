@@ -4,6 +4,7 @@ version = "1.0.0"
 description = "Flexible terminal emulator with drag-and-drop layout"
 authors = ["FlexTerm"]
 edition = "2021"
+rust-version = "1.95"
 
 [build-dependencies]
 tauri-build = { version = "2.8.1", features = [] }
