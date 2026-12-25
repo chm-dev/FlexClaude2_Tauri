@@ -5,6 +5,12 @@ done, key decisions, and outcomes. Consult on demand when you need the why or
 the proof — do **not** read this at session start; read `HANDOFF.md` first.
 
 ---
+## 2026-12-25 (later) — #43 clean-machine check: user reports deb + AppImage good
+
+User confirms the `.deb` and AppImage were checked on a clean machine
+(§F) and are good. **#43 remaining: Windows build (§G) only.**
+
+---
 ## 2026-12-25 (later) — fresh-install defaults PASS; default-config change → backlog #53
 
 With all three config dirs absent (old dirs moved aside, migrated
