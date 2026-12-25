@@ -71,3 +71,11 @@ RSS and say so.
 
 - 2026-12-25: branch + thresholds + user memory scripts added; awaiting
   go-ahead for live runs / experimental build before starting the workstreams.
+- 2026-12-25 (user answer): **approved live scope 1** — existing Tauri release
+  build may be launched with an isolated temp config, and a timeboxed
+  unpackaged Electron spike with the current frontend may be built under
+  `experiments/electron-return/`; no installer packaging without asking again.
+  Caveat: if Electron introduces non-trivial breaking changes, do not bend the
+  current app to fit it — use/build the current version as the baseline, record
+  the breakage as migration cost, and treat results as provisional (we may
+  return to measurement).
