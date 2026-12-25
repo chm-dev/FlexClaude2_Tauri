@@ -75,7 +75,9 @@ RSS and say so.
   build may be launched with an isolated temp config, and a timeboxed
   unpackaged Electron spike with the current frontend may be built under
   `experiments/electron-return/`; no installer packaging without asking again.
-  Caveat: if Electron introduces non-trivial breaking changes, do not bend the
-  current app to fit it — use/build the current version as the baseline, record
-  the breakage as migration cost, and treat results as provisional (we may
-  return to measurement).
+  Caveat (clarified by user): they meant upgrading Electron from the working old
+  28.3.3 to the latest stable, for a fair new-Tauri vs new-Electron comparison.
+  Prefer the target latest stable; if that upgrade is non-trivial, do not spend
+  big effort on it — use the working Electron 28.3.3 for the spike, record the
+  upgrade breakage as migration cost, label the version, and treat results as
+  provisional (we may return to measurement).
