@@ -187,13 +187,20 @@ in §6 is a requirement to *keep*, not a fix to *apply*.**
   `terminal-1`–`terminal-4` (`/usr/bin/bash`) at 20:32:52Z and all four
   exited `code=0` at 20:37:15Z; `dnd2-stdout.log` likewise spawned
   `terminal-1`–`terminal-4` at 20:46:19Z, all exiting `code=0` at
-  20:48:11Z. The 8-terminal stressed run and typing echo (`echo …`
-  via `xdotool`, as wired in `scripts/run_cell.sh`) are reported by
-  electron-lab but were **not independently verified here**: the
-  stressed stdout log was not yet on disk when checked, so that part
-  is pending verification and is not counted in the pass above.
-  This retires the Linux-x64 prebuild risk only — it is one
-  unpackaged spike, not a packaged build and not Windows.
+  20:48:11Z. The 8-terminal stressed layout passed in **3 of 3
+  reps**: `logs/mem-stressed-{1,2,3}-stdout.log` each spawned
+  `terminal-1`–`terminal-8` (`/usr/bin/bash`) — rep 1 at
+  21:09:53Z, rep 2 at 21:11:08Z, rep 3 at 21:12:23Z — and each
+  recorded all 8 exits with `code=0` (21:11:06Z, 21:12:21Z,
+  21:13:35Z respectively). Typing echo passed in all 3 reps too:
+  `logs/mem-stressed-{1,2,3}-typed-echo.txt` each contain
+  `echo-file: TYPED_ECHO_OK_stressed_{1,2,3}` (real `xdotool`
+  typing, as wired in `scripts/run_cell.sh`), and
+  `logs/mem-stressed-1-mounted.txt` records the mounted layout as
+  `{x:8,m:3,s:1}` (8 terminals, 3 Monaco editors, 1 spreadsheet —
+  see `shots/electron-stressed-1-mounted.png`). This retires the
+  Linux-x64 prebuild risk only — it is one unpackaged spike, not
+  a packaged build and not Windows.
 - **Still open — Windows x64/ConPTY and packaged use.** The spike was
   unpackaged (`electron .` from `app/`, no electron-builder, no ASAR
   packaging), so `asarUnpack` behaviour for `pty.node`/`conpty.node`
@@ -371,10 +378,9 @@ of it, and the upgrade does not remove these defaults (§3):
 
 1. **`@lydell/node-pty@1.1.0` under Electron 45.8.2 / Node 24.24.0:**
    **Linux x64 retired** — the prebuilt `pty.node` loaded and spawned
-   4-terminal bash layouts in the live spike (2026-12-25, §3.1),
-   no source rebuild. (The 8-terminal stressed run and typing echo
-   are reported by electron-lab but pending independent verification —
-   no stressed stdout log was on disk when checked, §3.1.)
+   4- and 8-terminal bash layouts in the live spike (2026-12-25,
+   §3.1), no source rebuild — 8-terminal spawn + typing echo
+   verified in 3 of 3 stressed reps.
    **Windows x64/ConPTY still
    unverified**, and packaged/`asarUnpack` behaviour is still
    unverified (§8 #6) — the spike was unpackaged. Gate in §3.1.
