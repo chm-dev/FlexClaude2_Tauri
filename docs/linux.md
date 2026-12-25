@@ -128,8 +128,10 @@ Cinnamon: *Settings → Keyboard → Custom Shortcuts* → command
 `flexterm --toggle`. This works regardless of desktop-action support.
 The built-in global quake hotkey, **Alt+`**, does the same thing
 while an instance is running; it is held by whichever instance is
-running, so quit any running instance before launching another or the
-new one exits with code 1.
+running, so quit any running instance before launching another. (If
+registration fails, Windows treats it as fatal — alert and exit 1
+before the window is built; Linux logs a warning and force-shows the
+window so it stays reachable.)
 
 ### `--toggle` with no instance running
 

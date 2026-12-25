@@ -5,6 +5,60 @@ done, key decisions, and outcomes. Consult on demand when you need the why or
 the proof — do **not** read this at session start; read `HANDOFF.md` first.
 
 ---
+## 2026-12-26 — #33/#35/#42 fixed; Linux port handed over (In Review)
+
+**All open #23 subtasks completed** on `feature/linux-port`, code commit
+`9a4a5dd` (this docs update follows):
+
+- **#33 dropdowns.** `color-scheme: dark` on `:root`, a
+  `<meta name="color-scheme" content="dark">`, and global
+  `select`/`option`/`optgroup` dark styling. The closed select is now
+  dark/readable on WebKitGTK; the open list follows the desktop GTK theme
+  (verified dark with `GTK_THEME=Adwaita-dark`, white with dark text on
+  the default light theme). No custom dropdown.
+- **#35 native spinners.** `FontSizeInput` is now `type="text"` +
+  `inputMode="numeric"`; the WebKitGTK number spinners are gone and typed
+  entry still parses/clamps on commit.
+- **#42 flaky native file drop.** Root causes confirmed: the old
+  `handleFileDragEnter` awaited `readTextFile` before starting the mirrored
+  FlexLayout drag (fast drops lost); `addTabWithDragAndDrop(undefined)`
+  starts at `_startX/_startY = 0` with `_dragging = false` (a drop with no
+  threshold-crossing move takes the cancel path); and unguarded
+  `_onDragCancel`/`dragleave` dereferenced `_rootElement` after
+  `hideGlass()`. New `src/platform/fileDrag.js` controller (+23 tests) and
+  thin App.jsx adapters: synchronous drag start on `drag-enter` with a
+  language-only optimistic editor state, a parallel validation read, a
+  primed drop (threshold-crossing move, exact move, mouseup), guarded
+  cancel via public `isActive()`, and per-session phases so late reads never
+  touch a newer drag. `content` is deliberately not seeded (the editor's
+  mount read owns it). Fixed test count: **381 passed / 26 files**.
+
+**Verification.** `cargo test` 141 passed; `npm test` 381/26; `npm run
+build` OK (deb 9.42 MiB, AppImage 91.65 MiB). Live in nested Xephyr/metacity
+(release binary, isolated `/tmp` config): Settings closed dropdowns are dark
+and readable, the font-size field shows no native spinners, the shell list
+is readable (dark when GTK is dark); Nemo→layout file drops succeeded
+**9/9** with fast and slow moves, each opening the correct file (plus
+earlier single-file runs). Counter-check: `GTK_THEME=Adwaita-dark` made the
+popup dark, confirming the popup follows the desktop GTK theme.
+
+**Glimmer run (xhigh, `muse-glimmer-1.5-30b`).** #33 first pass: correct
+CSS/`color-scheme` diagnosis and minimal fix, verified by tests/build.
+Its follow-up added `window_builder.theme(Some(Dark))` to make the popup
+dark; the lead reverted that hunk after a live check showed the popup is
+drawn by WebKitWebProcess from the desktop GTK theme — the UI-process
+`gtk-application-prefer-dark-theme` did not reach it. #42: deep, correct
+root-cause confirmation (all three hypotheses, correcting the optimistic
+`content` idea), clean controller + tests, no lead code fixes. #35 was
+done by the lead (trivial).
+
+**Board.** #23, #33, #35, #42 **In Review**; #23 assigned `chm-dev`. #43
+remains Parked (#43 §G Windows build + user acceptance); #31 (post-v1)
+untouched. Remaining before merging to `main`: user acceptance and the
+Windows build from `feature/linux-port`. Test processes stopped; only
+`/tmp` configs and `/tmp/flexterm-dnd-test` remain (safe to delete).
+
+---
 ## 2026-12-25 (late) — Finish Linux port first; #55 CWD back to Backlog; new Parked column
 
 User changed course: finish the **Linux port first** (#23 In progress), fix
