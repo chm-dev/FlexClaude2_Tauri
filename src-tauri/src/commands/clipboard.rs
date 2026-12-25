@@ -317,8 +317,16 @@ mod windows_tests {
     };
     use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
 
+    /// The Windows clipboard is one process-wide resource: two parallel tests
+    /// opening it can close each other's handle ("Thread does not have a
+    /// clipboard open", seen on the first windows-latest CI run). Serialize
+    /// the two clipboard tests; poisoning is ignored so one panic does not
+    /// hide the other test.
+    static CLIPBOARD_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn round_trips_text_through_the_win32_clipboard() {
+        let _guard = CLIPBOARD_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let probe = "F3 clipboard probe\r\nsecond line";
         // SAFETY: single-threaded test, standard clipboard write sequence.
         unsafe {
@@ -342,6 +350,7 @@ mod windows_tests {
 
     #[test]
     fn write_then_read_round_trips_through_write_clipboard_text() {
+        let _guard = CLIPBOARD_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let probe = "copy via write_clipboard_text\r\nsecond line";
         let v = write_clipboard_text(probe.to_owned());
         assert_eq!(v["success"], Value::Bool(true), "{v}");
