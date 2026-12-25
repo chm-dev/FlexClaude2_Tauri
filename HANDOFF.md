@@ -24,7 +24,7 @@ state; see `AGENTS.md` § Board workflow for how to pick up work.
   `cargo test` **123 passed** (121 + 2 Wayland), `npm run build` → release
   binary + `FlexClaude Terminal_1.0.0_amd64.deb` (9.33 MiB).
 - **#36 Linux instant quake toggle** — accepted and committed on
-  `feature/linux-port` as `<hash>` (`src-tauri/src/window/quake.rs`; board
+  `feature/linux-port` as `570bcd3` (`src-tauri/src/window/quake.rs`; board
   **Done**). The old `slide()` (9 frames × 16.667 ms, hide only after the
   loop) is gone on Linux: `instant()` sets size/position, shows, focuses,
   and defers EWMH activation to a `quake-activate` worker (synchronous

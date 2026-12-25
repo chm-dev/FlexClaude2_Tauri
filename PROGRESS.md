@@ -5,7 +5,7 @@ done, key decisions, and outcomes. Consult on demand when you need the why or
 the proof — do **not** read this at session start; read `HANDOFF.md` first.
 
 ---
-## 2026-12-25 (Linux port) — #36 Linux instant quake toggle, slide delay removed (accepted, committed `<hash>`)
+## 2026-12-25 (Linux port) — #36 Linux instant quake toggle, slide delay removed (accepted, committed `570bcd3`)
 
 **User request:** after #28, are there timeouts before the app is hidden/shown?
 If so, remove them for the Linux build. **Audit:** `window/quake.rs` `slide()`
@@ -17,7 +17,7 @@ between-toggle debounce and was kept; `activate.rs` XID retry sleeps
 slide clamp found under #28; the user re-scoped it to removing the delay.)
 
 **Implementation (only `src-tauri/src/window/quake.rs`, committed on
-`feature/linux-port` as `<hash>`, board #36 Done):** `quake_geometry_for()` extracted
+`feature/linux-port` as `570bcd3`, board #36 Done):** `quake_geometry_for()` extracted
 from the slide. `slide()` now dispatches: Linux `instant()`, non-Linux
 `slide_animated()` keeps the original 9-frame slide bytes-for-bytes (park,
 `animating`/generation, post-slide bounds save). Linux `instant()` bumps
@@ -66,7 +66,7 @@ hide 27 ms, bounds 2560×720+0+0). Windows slide unchanged (not built here;
 cfg-gated).
 
 **Outcome:** accepted by the user 2026-12-25; committed and pushed on
-`feature/linux-port` as `<hash>` (not merged to `main` per the branch rule);
+`feature/linux-port` as `570bcd3` (not merged to `main` per the branch rule);
 #36 closed, board **Done**. Next: #29 → #30.
 
 ---
