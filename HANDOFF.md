@@ -12,7 +12,7 @@ state; see `AGENTS.md` § Board workflow for how to pick up work.
   (In progress), sub-issues #25–#30, research **#32** (Done), Linux bugs
   #33/#35 (Backlog), #34 feature (Backlog), **#36** slide clamp (Backlog).
 - **#25, #26, #27 and #28 are Done** — accepted and committed on
-  `feature/linux-port` (`be450a2`, `91e0f6d`, `8381baa`, `<hash>`; not merged
+  `feature/linux-port` (`be450a2`, `91e0f6d`, `8381baa`, `920d5c6`; not merged
   to `main` per the branch rule). #28 delivered: Linux-only Wayland session
   refusal (`XDG_SESSION_TYPE=wayland` → exit 1, stderr + `FATAL:` in `app.log`,
   no window), `linux-ksni` tray backend (target-gated Linux `tauri` feature;

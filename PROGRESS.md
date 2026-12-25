@@ -5,7 +5,7 @@ done, key decisions, and outcomes. Consult on demand when you need the why or
 the proof — do **not** read this at session start; read `HANDOFF.md` first.
 
 ---
-## 2026-12-25 (Linux port) — #28 Wayland refusal + linux-ksni tray + X11 verification (accepted, committed `<hash>`)
+## 2026-12-25 (Linux port) — #28 Wayland refusal + linux-ksni tray + X11 verification (accepted, committed `920d5c6`)
 
 **Delegation:** #28 picked up on a new evaluation branch
 `feature/linux-port-muse-glimmer`, created from `feature/linux-port` (HEAD
@@ -16,7 +16,7 @@ ksni tray, X11 live verification, tray live verification, docs — with the
 lead verifying each piece (lead re-ran tests/check, reproduced the Wayland
 refusal and the Muffin slide clamp, and physically clicked the tray icon).
 User accepted 2026-12-25; merged back into `feature/linux-port` (fast-forward)
-and committed as `<hash>`; the evaluation branch was deleted.
+and committed as `920d5c6`; the evaluation branch was deleted.
 
 **What changed (3 code files):**
 - `src-tauri/src/lib.rs` — Linux-only Wayland refusal at the very top of
@@ -91,7 +91,7 @@ Size M, linked as a sub-issue of #23. #28 still delivers the working toggle;
 works.**
 
 **Outcome:** accepted by the user 2026-12-25; committed and pushed on
-`feature/linux-port` as `<hash>` (merged from the evaluation branch
+`feature/linux-port` as `920d5c6` (merged from the evaluation branch
 `feature/linux-port-muse-glimmer`, deleted; not merged to `main` per the
 branch rule); #28 closed, board **Done**. Next: #29 clipboard/file-manager →
 #30 packaging (needs rebrand #16); #33/#35 Linux UI bugs; #34 TBD; #36 slide
