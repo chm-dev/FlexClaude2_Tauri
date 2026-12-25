@@ -5,12 +5,12 @@ done, key decisions, and outcomes. Consult on demand when you need the why or
 the proof — do **not** read this at session start; read `HANDOFF.md` first.
 
 ---
-## 2026-12-25 — #29 Linux clipboard + file-manager commands (accepted, committed `<hash>`)
+## 2026-12-25 — #29 Linux clipboard + file-manager commands (accepted, committed `3bc4106`)
 
 **Issue #29** "Linux: clipboard (read+write) and file-manager commands" (size S).
 Delivered in 3 delegated pieces + this docs piece; the lead verified each piece
 live. User accepted 2026-12-25 ("Tests are green"); committed and pushed on
-`feature/linux-port` as `<hash>` (not merged to `main` per the branch rule);
+`feature/linux-port` as `3bc4106` (not merged to `main` per the branch rule);
 #29 closed, board **Done**. Delegated workflow: P1–P3 by subagents
 (gllimmer-turbo / muse-glimmer-1.5-30b, effort xhigh), lead verified each.
 

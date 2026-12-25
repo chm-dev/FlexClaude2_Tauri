@@ -31,7 +31,7 @@ state; see `AGENTS.md` § Board workflow for how to pick up work.
   with no WARN lines. Windows keeps the original 9-frame slide
   (`slide_animated()`, cfg-gated, not built here).
 - **#29 Linux clipboard + file-manager commands** — accepted and committed
-  on `feature/linux-port` as `<hash>` (not merged to `main` per the branch
+  on `feature/linux-port` as `3bc4106` (not merged to `main` per the branch
   rule; board **Done**). Delivered in 3 delegated pieces, each verified by
   the lead: (P1) Linux clipboard read/write via arboard (X11,
   process-wide handle, 3 s detached-worker bound; renderer copy native-first
