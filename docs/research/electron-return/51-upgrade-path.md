@@ -6,6 +6,13 @@ Pre-registered thresholds / write scopes: `docs/research/electron-return/README.
 (#44). Baseline source: `/home/chm/Dev/manyTerm2` (read-only), installed
 `electron@28.3.3`, `electron-store@10.0.1`, `@lydell/node-pty@1.1.0`.
 
+> **Addendum — live spike, 2026-12-25:** the Electron lab launched the
+> unpackaged spike under `experiments/electron-return/` with the current
+> frontend. §3.1 records the result: the `node-pty` gate **passed on Linux
+> x64** under Electron 45.8.2; **Windows x64/ConPTY and packaged
+> (`asarUnpack`) use remain unverified**. The "no app was launched" note
+> above describes only the original static research.
+
 > **Clarification received 2026-12-25 (via lead):** the user meant upgrading
 > Electron from the *working* old 28.3.3 to the latest stable for a fair
 > new-Tauri vs new-Electron comparison. The Electron lab uses the target
@@ -20,10 +27,10 @@ Pre-registered thresholds / write scopes: `docs/research/electron-return/README.
 |---|---|
 | **Target** | **`electron@45.8.2` exactly (pin, not `^45`)** — `latest` stable on 2026-12-25, Chromium 156.0.8078.159, Node 24.24.0, EOL tentative 2027-04-27. |
 | **Is 28 → 45 a drop-in?** | **No, but the breakage in *this* app's code is small.** The feared `File.path` / `remote` / `ipcRenderer`-over-bridge breaks do not hit `manyTerm2` (verified by grep). The real cost is toolchain: Electron 45 + electron-builder 26 + Vite 8 + `@lydell/node-pty` prebuild verification + explicit AppImage toolset, plus the *new* main-process work the current frontend needs (clipboard, file read/mtime, settings, cwd, …) — which is migration scope, not upgrade breakage. |
-| **node-pty** | **Unverified — the one hard gate.** `@lydell/node-pty@1.1.0` (stable) ships one prebuild per platform, but loading it under Electron 45 (Node 24.24.0) was not tested here. Smoke-test on both OSes before committing to 45. Do **not** use the beta line for a release. |
+| **node-pty** | **PASSED on Linux x64; Windows/packaged still unverified.** `@lydell/node-pty@1.1.0` (stable) Linux x64 prebuild loaded under Electron 45.8.2 / Node 24.24.0 with **no source rebuild** and spawned real bash terminals (§3.1, live spike 2026-12-25). Windows x64/ConPTY and packaged/`asarUnpack` use were **not** tested. Do **not** use the beta line for a release. |
 | **Packaging** | Same target set is achievable (deb + AppImage + NSIS), but sizes will be materially larger than Tauri (Chromium is bundled, not system WebKitGTK) and the deb/AppImage need explicit `toolsets.appimage: "1.0.3"` to escape FUSE2. Electron 45 AppImage size is **unmeasured** — do not quote one. |
 | **Auto-update** | `electron-updater` + electron-builder `latest.yml` covers AppImage/deb/NSIS — this *does* change the parked-Tauri-updater calculus, but only after signing/publish infra exists. It is not free. |
-| **Effort implication for #44** | Upgrade itself: **small-to-medium** (see §4). It does not, by itself, blow the ≤6 dev-week / ≤1.5× budget in README.md — but it is *additive* to the fresh-shell backend work, and the node-pty gate can still sink a 45-based lab run (hence the 28.3.3 fallback). |
+| **Effort implication for #44** | Upgrade itself: **small-to-medium** (see §4). It does not, by itself, blow the ≤6 dev-week / ≤1.5× budget in README.md — but it is *additive* to the fresh-shell backend work, and the remaining Windows/packaged `node-pty` half of the gate can still sink a 45-based run (hence the 44.13.3 → 28.3.3 fallback, now only if Windows/packaged fails). |
 
 ## 1. Target version — evidence
 
@@ -77,9 +84,11 @@ in this section comes from a search snippet alone.
 It is not recommended as the *target*: it saves nothing material (the
 app-relevant breaking changes in 45 are few, §3), it burns ~2 months of
 support runway (EOL 2027-03-02 vs 2027-04-27), and it would make the
-fair-comparison measurement stale on arrival. If the node-pty gate fails
-on 45, 44 is a legitimate *second* fallback before returning to 28.3.3 —
-but that ordering is a lab decision, not a recommendation here.
+fair-comparison measurement stale on arrival. The Linux half of the
+`node-pty` gate passed on 45 (§3.1), so 44 is now a fallback only if the
+Windows or packaged half fails — and then it is a legitimate *second*
+fallback before returning to 28.3.3. That ordering is a lab decision,
+not a recommendation here.
 
 ## 2. Baseline inventory (what is actually being upgraded)
 
@@ -147,32 +156,55 @@ fetched 2026-12-25), and `manyTerm2` already sets the first two explicitly.
 **So: no security-posture regression is forced by the upgrade; the posture
 in §6 is a requirement to *keep*, not a fix to *apply*.**
 
-### 3.1 `@lydell/node-pty` — the hard gate
+### 3.1 `@lydell/node-pty` — the hard gate (Linux passed; Windows/packaged open)
 
 - Registry (2026-12-25): `@lydell/node-pty` `latest` = **`1.2.0-beta.19`**
   (2026-12-14); the last **stable** is **`1.1.0`** (2025-01-20). Between
   them only betas (1.2.0-beta.2 … beta.19, Jan–Dec 2026). Pinning
   `^1.1.0` therefore stays on stable 1.1.0; `^1.2.0` would require an
   explicit beta range. **Do not ship a beta PTY.**
-- Tarball inspection (2026-12-25, `npm pack`): 1.1.0 and 1.2.0-beta.19
-  both ship **one** prebuilt binary per platform package
+- Tarball inspection (original research, 2026-12-25, `npm pack`): 1.1.0
+  and 1.2.0-beta.19 both ship **one** prebuilt binary per platform package
   (`@lydell/node-pty-linux-x64` → single `pty.node`; win32 → `conpty.node`
-  etc.) — no per-Electron-ABI directory tree. That layout is *consistent
-  with* a stable-ABI (Node-API) build, but **I did not verify the ABI**
-  (no binary was loaded; no `process.versions.modules` check was run).
-  Treat "prebuilds work on Electron 45 / Node 24.24.0" as **UNVERIFIED**.
+  etc.) — no per-Electron-ABI directory tree. That layout was *consistent
+  with* a stable-ABI (Node-API) build, but the ABI was not verified by
+  inspection. The Linux question is now settled the stronger way — by
+  loading the binary (below); the Windows question is not.
 - `electron-builder` must also unpack `*.node` / `conpty*` from ASAR.
   `manyTerm2`'s `files` list has no `asarUnpack` entry. Whether the
   current builder unpacks the `@lydell/node-pty-*` packages by default
   was **not tested** — add `asarUnpack: ["**/@lydell/node-pty-*/**"]`
   (or equivalent) explicitly and verify at runtime; do not rely on
   memory of defaults.
-- **Gate (lab, before any 45 measurement):** `npm ci` → launch
-  unpackaged app on Linux X11 **and** Windows → spawn/kill/resize a
-  terminal, including ConPTY on Windows. Failure → fall back to
-  44.13.3, then to working 28.3.3, recording the cost. A source build
-  of node-pty is a last resort (C++20, §3 #4) and changes the effort
-  calculus.
+- **Linux x64 — PASSED (live spike, 2026-12-25).** The spike app
+  (`experiments/electron-return/app/package.json`) pins
+  `"electron": "45.8.2"` and `"@lydell/node-pty": "1.1.0"` exactly;
+  `npm install` added the prebuilt
+  `@lydell/node-pty-linux-x64@1.1.0` (`pty.node`) with **no source
+  rebuild**. Runtime matches the §1 target: Electron 45.8.2 /
+  Chromium 156.0.8078.159 / Node 24.24.0 / V8 15.6.75.113. Evidence:
+  `experiments/electron-return/logs/basic1-stdout.log` spawned
+  `terminal-1`–`terminal-4` (`/usr/bin/bash`) at 20:32:52Z and all four
+  exited `code=0` at 20:37:15Z; `dnd2-stdout.log` likewise spawned
+  `terminal-1`–`terminal-4` at 20:46:19Z, all exiting `code=0` at
+  20:48:11Z. The 8-terminal stressed run and typing echo (`echo …`
+  via `xdotool`, as wired in `scripts/run_cell.sh`) are reported by
+  electron-lab but were **not independently verified here**: the
+  stressed stdout log was not yet on disk when checked, so that part
+  is pending verification and is not counted in the pass above.
+  This retires the Linux-x64 prebuild risk only — it is one
+  unpackaged spike, not a packaged build and not Windows.
+- **Still open — Windows x64/ConPTY and packaged use.** The spike was
+  unpackaged (`electron .` from `app/`, no electron-builder, no ASAR
+  packaging), so `asarUnpack` behaviour for `pty.node`/`conpty.node`
+  is still **unverified**, and no Windows run has been made.
+- **Gate (remaining):** launch unpackaged app on **Windows** →
+  spawn/kill/resize a terminal via ConPTY, then build a packaged
+  artefact and repeat with `asarUnpack` set explicitly. Failure →
+  fall back to 44.13.3, then to working 28.3.3, recording the cost
+  (Linux passing does not trigger either fallback). A source build
+  of node-pty is a last resort for a failing platform (C++20,
+  §3 #4) and changes the effort calculus.
 
 ### 3.2 `electron-store` — maintained, upgradeable
 
@@ -247,16 +279,19 @@ and would be needed in *either* fresh-shell or revive approach.
 | Work item | Estimate | Basis |
 |---|---|---|
 | Electron 45.8.2 bump + `npm ci` + unpackaged smoke test | ½–1 day | §3 table: few code changes |
-| `node-pty` gate on both OSes (§3.1) | ½ day if prebuilds load; 1–2 days if source build needed | Unverified |
+| `node-pty` gate (§3.1) | Linux x64: **passed in the live spike — no further cost**. Windows + packaged/`asarUnpack` still open: ½ day if prebuilds load; 1–2 days if a source build is needed | Linux verified; Windows/packaged unverified |
 | electron-builder 26 + explicit deb/AppImage/NSIS config + `toolsets.appimage 1.0.3` + `asarUnpack` | ½–1 day | §5 |
 | Vite 5 → 8 (stepped) + `esbuild.pure` conversion | ½–1 day | §3.3 |
 | `electron-store` 12 bump + config-dir decision | hours | §3.2 |
-| **Total, upgrade only** | **~2–4 dev-days** | If node-pty prebuilds load |
+| **Total, upgrade only** | **~2–4 dev-days** | Linux `node-pty` already passed; assumes the Windows prebuild + `asarUnpack` pass |
 
 This is well inside the README effort budget on its own. It is
-**additive** to the fresh-shell backend work, and the node-pty gate
-is binary: a failed gate does not mean "spend more days", it means
-"fall back and record the cost" (per the 2026-12-25 clarification).
+**additive** to the fresh-shell backend work, and the remaining
+Windows/packaged `node-pty` gate is binary: a failed gate does not
+mean "spend more days", it means "fall back to 44.13.3, then 28.3.3,
+and record the cost" (per the 2026-12-25 clarification). The Linux
+x64 risk is retired (§3.1); the Windows/ConPTY and `asarUnpack`
+risks are not.
 
 ## 5. Packaging comparison vs current Tauri
 
@@ -335,8 +370,14 @@ of it, and the upgrade does not remove these defaults (§3):
 ## 8. Uncertainties (explicit — do not smooth over)
 
 1. **`@lydell/node-pty@1.1.0` under Electron 45.8.2 / Node 24.24.0:**
-   prebuild ABI **unverified**. Single-binary-per-platform layout
-   suggests stable ABI, but no load test was run. Gate in §3.1.
+   **Linux x64 retired** — the prebuilt `pty.node` loaded and spawned
+   4-terminal bash layouts in the live spike (2026-12-25, §3.1),
+   no source rebuild. (The 8-terminal stressed run and typing echo
+   are reported by electron-lab but pending independent verification —
+   no stressed stdout log was on disk when checked, §3.1.)
+   **Windows x64/ConPTY still
+   unverified**, and packaged/`asarUnpack` behaviour is still
+   unverified (§8 #6) — the spike was unpackaged. Gate in §3.1.
 2. **Electron 45 package sizes** (deb, AppImage, NSIS): **unmeasured**.
    Only the Electron 28 AppImage (123.07 MiB) is known. Any size claim
    for 45 in a go/no-go decision must come from a real build.
