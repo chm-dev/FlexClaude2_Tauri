@@ -5,6 +5,13 @@ done, key decisions, and outcomes. Consult on demand when you need the why or
 the proof — do **not** read this at session start; read `HANDOFF.md` first.
 
 ---
+## 2026-12-25 (Linux port) — backlog additions from the #27 retest; Windows-target pre-check
+
+**Backlog (user requests; all captured on the board as Backlog):** **#33** Bug: Linux dropdowns are white with white text (`bug`, `linux`); **#34** Feature: allow disabling default detected shells (`enhancement`, general); **#35** Bug: Linux font size setting draws native number spinners (`bug`, `linux`). #33 and #35 were then linked as sub-issues of the Linux umbrella **#23** (they were the only `bug`+`linux` issues); #34 stays standalone. A comment on **#29** records that Linux file-manager entry points — "Open current path in Explorer" (`open_path_in_explorer`) and the editor's F15 "Open File location" (`reveal_file_in_explorer`) — plus platform-appropriate label wording ("Open in File Manager" / "Open Location") are already in #29's scope; no duplicate task.
+
+**Windows-build pre-check (no Windows toolchain):** added the `x86_64-pc-windows-msvc` Rust target on the Linux box. From `src-tauri/`, `cargo check --target x86_64-pc-windows-msvc` compiles all Windows dependencies (tauri/wry/tao, portable-pty, plugins) and then stops in the app build script: `tauri-build` → `tauri-winres` looks for `llvm-rc`, which is not installed (and not part of the rustup llvm-tools component). A temporary copy of the tree with **only** the Windows icon/manifest resource step skipped (local env-gated `tauri-winres` override) passed `cargo check --target x86_64-pc-windows-msvc` and `--all-targets` (tests included) with no errors or warnings. No linker/resource-embedding step was exercised; the repo was untouched and the scratch copy removed. Windows build/test still to do — the target-gated dependencies mean the Windows dependency graph is unchanged. `llvm-tools` was added to the Linux toolchain (not needed for the successful check; `llvm-rc` is absent).
+
+---
 ## 2026-12-25 (Linux port) — #27 shell detection, /proc cwd, POSIX path gates, Electron config migration (accepted, committed `8381baa`)
 
 **Picked up #27** (board Backlog → In progress; branch `feature/linux-port`; work committed as `8381baa` after user acceptance). Delegated: `rust27` (`shells.rs`, `pty/peb_cwd.rs`, `pty/session.rs`, `commands/terminal.rs`, `config.rs`) and `frontend27` (`App.jsx`, `tabNaming`, `explorerPath` + tests, Vite/Vitest platform define) with disjoint scopes; read-only adversarial reviewer, 2 rounds; lead verified, built and live-tested the release app.
