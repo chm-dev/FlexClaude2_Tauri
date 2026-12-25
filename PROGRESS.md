@@ -5,6 +5,130 @@ done, key decisions, and outcomes. Consult on demand when you need the why or
 the proof — do **not** read this at session start; read `HANDOFF.md` first.
 
 ---
+## 2026-12-25 (later) — fresh-install defaults PASS; default-config change → backlog #53
+
+With all three config dirs absent (old dirs moved aside, migrated
+config backed up), the user launched the installed `flexterm`: clean
+from defaults (`config: loaded from defaults`, zero migration lines,
+`config.json` = bounds only 2560×720). Old dirs restored afterwards;
+the fresh config itself awaits the user quitting the instance before
+the pre-fresh backup is restored. User flagged the default config
+needs a change at some point (minor, not now) — captured as
+**#53** (Backlog, `enhancement`); what exactly should change is TBD
+by the user when picked up.
+
+---
+## 2026-12-25 (later) — #43 §B clean-startup / migration PASS
+
+Lead backed up the live config to
+`~/flexterm-backups/com.flexterm.app-cleanstart-20261225-1912/`
+(verified identical), snapshotted 444 checksums of the two old
+migration-source dirs, removed `~/.config/com.flexterm.app`, and the
+user launched the installed `flexterm` from bash. Result: old
+last-used layout opened; `app.log` shows `config: migrated previous
+Tauri config from …` + `config: migrated terminal history from …`,
+`migratedFrom: com.example.flexclaude-terminal`, 6 history files,
+old dirs byte-identical (md5 diff clean). **§B: PASS.** Backup kept
+for revert; remaining on #43: clean-machine (Ubuntu 24.04/Mint 22.3)
+and Windows build (§G) only.
+
+---
+## 2026-12-25 (later) — #43 §A deb accepted; #42 investigated, root cause found, fix deferred
+
+User installed the CI `.deb` via apt and confirmed all works
+("dpkg -l proves it"); independently verified: `ii flex-term 1.0.0`,
+`dpkg -V` clean, all files present, installed binary caps at
+`GLIBC_2.39`, instance running. **§A deb: PASS.** Remaining on #43:
+AppImage live launch, clean-machine (Ubuntu 24.04/Mint 22.3 — no
+container runtime on this host), Windows build (§G). User reports
+installed app feels snappier — unmeasured, likely bias/external; no
+claim recorded.
+
+**#42 investigation (no fix — user: own board task, addressed
+separately).** Console logs downloaded from the issue attachments.
+Root cause is a race in `src/App.jsx` `handleFileDragEnter`: it
+`await`s `readTextFile` IPC before setting `fileDragRef.active` and
+calling `addTabWithDragAndDrop`. During the await, `handleFileDragOver`
+/ `handleFileDragDrop` early-return, so any drop released before the
+read resolves is lost — hence ~1 in 10–15 (only slow drops win). Even
+after the drag starts, `DragDrop.startDrag(undefined)` leaves
+`_dragging=false` until a synthesized `mousemove` >5px from origin;
+a `mouseup` before any `mousemove` takes the cancel path with no
+`dropInfo`, so no `addNode`. The `TypeError: this._rootElement…` is
+flexlayout-react 0.7.15: `_onDragCancel`/`_onMouseUp` dereference
+`_rootElement` unconditionally while `hideGlass()` sets it `undefined`
+— double-cancel / post-drop DOM `dragleave` throws. `App.jsx`
+`handleFileDragLeave` also calls private `_onDragCancel` unguarded.
+`[TAURI] Couldn't find callback id` warnings on drag-enter over a
+terminal are secondary/unpinpointed (suspect effect re-registration
+on `editorCounter` churn). Proposed fix for the #42 task: start the
+mirrored drag synchronously on drag-enter (optimistic editor state,
+initial `mousemove` at enter position), read the file in parallel and
+cancel+toast on failure; on `drag-drop` synthesize `mousemove` then
+`mouseup`; guard `_onDragCancel` with `isActive()`; functional
+counter update. No code changed.
+
+---
+## 2026-12-25 (later) — #43 live CI-binary launch verified
+
+After the user killed their local instance, the lead launched the CI
+deb-extracted binary directly: clean startup (empty stderr, `tray:
+created (linux-ksni)`), main window `FlexTerm` 2560×936,
+`WM_CLASS=flexterm`, `com.flexterm.app.SingleInstance` + tray
+`StatusNotifierItem` on the bus. `--toggle` hid (focus lost) and
+re-showed (focus restored) the window, process staying alive both
+times; `windowclose` quit it cleanly; a fresh `--toggle` with no
+instance started visible. Config restored from the pre-launch backup
+(only the append-only `app.log` retains the test lines). Still user-only:
+`sudo apt install` of the `.deb` + menu/visual checks, AppImage launch,
+clean-machine check, Windows build.
+
+---
+## 2026-12-25 — #43 post-push verification (CI artifacts inspected; sudo/visual steps handed to user)
+
+User asked for help on #43, doing sudo commands and visual confirmation
+themselves; lead did everything non-sudo/non-visual. **CI artifacts
+downloaded** (`gh run download 51791206245` → `/tmp/flexterm-ci-43/`,
+sha256 recorded: deb `990cf828…`, AppImage `a4e2d117…`, NSIS
+`ac74c083…`): deb control `Package: flex-term`, `Depends:
+libayatana-appindicator3-1, libwebkit2gtk-4.1-0, libgtk-3-0`; desktop
+entry `desktop-file-validate` exit 0, `Keywords=terminal;shell;quake;
+drop-down;console;`, `Actions=Toggle` → `flexterm --toggle`,
+`StartupWMClass=flexterm`, 512×512 icon present. **glibc bound
+verified**: `objdump -T` max `GLIBC_2.39` on both the CI deb binary and
+the CI AppImage binary (local Mint 27 binary also 2.39). AppImage
+extracted (`--appimage-extract`): bundles `libwebkit2gtk-4.1`,
+`libjavascriptcoregtk-4.1`, `libgtk-3`, `libsoup-3.0` + WebKit
+processes, `ldd` resolves them inside the AppDir — `docs/linux.md`
+claims confirmed. NSIS (`FlexTerm_1.0.0_x64-setup.exe`, 5,931 KiB —
+name confirmed, not an assumption) lists only `flexterm.exe` +
+`$PLUGINSDIR`: no updater, as parked. Binary brand sweep: the only
+`flexclaude` hit is the migration source dir names in `config.rs`
+(intentional); "Welcome to FlexTerm Editor" is in the frontend bundle
+(`EditorComponent.jsx:68`), not plain Rust strings.
+**Wayland refusal PASS** on the CI deb-extracted binary:
+`XDG_SESSION_TYPE=wayland` → exit 1, exact stderr message, `FATAL:`
+line in `app.log`.
+**Live CI-binary launch NOT done**: a local-build instance (PID 3555,
+started 16:16 via `~/Desktop/Link to flexterm` symlink → `WM_CLASS`
+"Link to flexterm") was already running — `pgrep -a flexterm` missed
+it (matches `comm`, truncated to 15 chars) until `pgrep -f` / `/proc`
+scan. The CI binary correctly hit single-instance ("second launch …
+→ focusing main window") and exited; the lead did not stop the user's
+instance. Read-only window check: main window "FlexTerm" 2560×936,
+`_NET_WM_STATE_SKIP_PAGER/SKIP_TASKBAR`. Config backed up to
+`/tmp/flexterm-ci-43/config-backup-20261225-182246` (only `app.log`
+appended since). HEAD CI run `51820703726` also green — three
+consecutive green runs.
+**Docs fix (uncommitted)**: `docs/ci.md` status banner and Windows
+"first execution" line were stale ("CI has not been executed") —
+updated to the green runs + glibc verification. Remaining for the
+user: `sudo apt install` of the CI `.deb` + menu/tray/Alt+`/toggle
+visual checks (§A), AppImage launch (§C), Ubuntu 24.04/Mint 22.3
+clean-machine check, Windows build (§G). `AGENTS.md` edit also still
+uncommitted. Nothing committed (commit workflow: after acceptance).
+
+---
 ## 2026-12-25 — Electron-return research board (#44–#51) + web-search research protocol
 
 Filed the Electron-return research task on the board (no code, no app

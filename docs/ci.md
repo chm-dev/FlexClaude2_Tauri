@@ -5,14 +5,16 @@ commands on Windows and Linux and uploads the resulting installers as
 workflow artifacts. Packaging details for the Linux bundles live in
 [docs/linux.md](linux.md).
 
-> **Status (2026-12-25): CI has not been executed.** The workflow was
-> written and validated only statically (YAML parse + manual review, action
-> refs checked against the GitHub API) and by running the same commands
-> locally on Linux. It has never run on GitHub Actions, and the Windows
-> job in particular has **never run** — the first push will be the first
-> place Windows tests and the NSIS build actually execute. Do not treat
-> Windows as green until a run on this branch passes. The Windows build
-> must be performed from this branch before merging to `main`.
+> **Status (2026-12-25): CI is green on both OSes.** Runs `51791206245`,
+> `51792581043` and `51820703726` on `feature/linux-port` all passed:
+> `ubuntu-24.04` (Node 24, Rust 1.95.0; `.deb` + AppImage artifacts) and
+> `windows-latest` (Windows tests + NSIS build). The first two runs
+> surfaced two Windows-only test defects, fixed in `f0b7d1c` and
+> `60d5786`. The CI-built Linux binaries' highest referenced glibc is
+> `GLIBC_2.39` (verified with `objdump -T` on the run `51791206245`
+> artifacts). A **local** Windows run/install has still not been done —
+> that remains a #43 item, and the Windows build must be performed from
+> this branch before merging to `main`.
 
 ## Triggers and permissions
 
@@ -196,7 +198,10 @@ Windows: run the same `npm ci` / `npm test` / `cargo test` /
 machine with Node 24 and Rust 1.95.0; `npm run build` should produce
 the NSIS installer under
 `src-tauri/target/release/bundle/nsis/`. This sequence has not been
-run on Windows locally — CI is its first execution.
+run on Windows **locally**; CI has since executed it successfully on
+`windows-latest` (see Status above) and produced
+`FlexTerm_1.0.0_x64-setup.exe`. A local Windows run/install is still
+pending (#43 §G).
 
 ## Updater
 
