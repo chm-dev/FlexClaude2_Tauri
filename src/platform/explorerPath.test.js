@@ -172,7 +172,10 @@ describe('file-manager labels', () => {
     });
 
     it('never says Explorer for non-string platforms', () => {
-      for (const platform of [null, undefined, 42, {}]) {
+      // `undefined` is deliberately not in this list: it invokes the default
+      // parameter (the running platform), so on Windows it means Explorer.
+      // The no-arg / undefined default is covered in the defaults block.
+      for (const platform of [null, 42, {}]) {
         expect(fileManagerName(platform)).toBe('File Manager');
         expect(openCurrentPathLabel(platform)).toBe('Open in File Manager');
       }
@@ -183,6 +186,9 @@ describe('file-manager labels', () => {
     it('default to the running platform', () => {
       const windows = process.platform === 'win32';
       expect(fileManagerName()).toBe(windows ? 'Explorer' : 'File Manager');
+      expect(fileManagerName(undefined)).toBe(
+        windows ? 'Explorer' : 'File Manager'
+      );
       expect(openCurrentPathLabel()).toBe(
         windows ? 'Open current path in Explorer' : 'Open in File Manager'
       );
