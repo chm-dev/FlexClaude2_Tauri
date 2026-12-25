@@ -6,9 +6,9 @@ Last updated: 2026-12-25. Health snapshot only — the board (https://github.com
   `2723ef8` / `211ad30` (pushed; not merged to `main`; board Done).
   Also Done here: #25–#29, #36 (instant Linux quake toggle), WebGL dev
   opt-in (`e42c264`). Umbrella #23 "Linux port: full implementation" is
-  In progress.
+  Blocked (pending the #44 research decision).
 - **User test task [#43](https://github.com/chm-dev/FlexTerm/issues/43)**
-  (In progress, assigned to chm-dev) holds the acceptance checklist.
+  (Blocked, assigned to chm-dev) holds the acceptance checklist.
   CI is green on both OSes in three consecutive runs (`51791206245`,
   `51792581043`, `51820703726`; HEAD `08827cf`). **Lead-verified
   2026-12-25 (non-sudo/non-visual):** CI artifacts in
@@ -24,7 +24,7 @@ Last updated: 2026-12-25. Health snapshot only — the board (https://github.com
 **§A deb PASS** (user-confirmed; `dpkg -V` clean, installed binary `GLIBC_2.39`); **§B clean-startup PASS** (fresh-dir migration verified: log lines, `migratedFrom`, 6 history files, old dirs untouched; fresh-install defaults also PASS (no old dirs, defaults,
   bounds-only `config.json`, no migration lines); backups in
 `~/flexterm-backups/`). Clean-machine check done (user: deb + AppImage good).
-**Remaining — user only:** Windows build (§G; required before merging to `main`). Fresh-install default-config change → **#53** (Backlog, minor).
+**Remaining:** Windows build (§G; deferred — #43 Blocked pending the #44 decision). Fresh-install default-config change → **#53** (Backlog, minor).
   **#42** root cause found 2026-12-25 (async read before drag-start
   race in `App.jsx`); fix deferred to its own task (PROGRESS.md).
   `docs/ci.md` edit committed in `1130895`.
@@ -72,14 +72,13 @@ Last updated: 2026-12-25. Health snapshot only — the board (https://github.com
 - **Evidence totals:** `cargo test` **141 passed** (132 → +9 migration),
   also 141 under Rust 1.95.0; `npm test` **358 passed, 25 files**;
   `cargo check --all-targets` clean; `npm run build` exit 0 (both bundles).
-- **Next step:** finish **#43**'s remaining user items (CI `.deb`
-  install + visual checks, AppImage, clean-machine/glibc check,
-  Windows build from this branch — required before merging to `main`,
-  only when the user asks), then #42, then #33/#35, then #34.
-  Research umbrella **#44** (Blocked, sub-issues #45–#51) is filed;
-  pick up #46 first. Web research via harness search tools
-  (`AGENTS.md` § Research); no app launches until the user clears the
-  current instance.
+- **Next step:** **research decision gate first:** #44 (Electron
+  return) is the only In progress item; all other active work (#23,
+  #43) is Blocked on it. Research and decide (go/no-go) before any
+  other effort — do not start #42, #33/#35/#34, or #53 until the
+  decision lands. Sub-issues #45–#51, pick up #46 first. Web research
+  via harness search tools (`AGENTS.md` § Research); no app launches
+  until the user clears the current instance.
 - **Environment:** Linux Mint 27 (Ubuntu 26.04), glibc 2.43, X11/Cinnamon,
   NVIDIA 620.73.04; only bash/sh/dash — no zsh/fish. Live config:
   `~/.config/com.flexterm.app/config.json` (Windows:

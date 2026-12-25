@@ -5,6 +5,17 @@ done, key decisions, and outcomes. Consult on demand when you need the why or
 the proof — do **not** read this at session start; read `HANDOFF.md` first.
 
 ---
+## 2026-12-25 (later) — Board gate: #44 research In progress, everything else Blocked
+
+User moved all In progress tasks to Blocked and put the Electron
+migration research (#44) In progress. Board now: #44 In progress;
+#23 and #43 Blocked (plus pre-existing #6, #17 Blocked); everything
+else Backlog/Done. **Decision first:** research the Electron-return
+go/no-go (#44, sub-issues #45–#51, pick up #46 first) before any
+other effort — #42, #33/#35/#34, #53 and the #43 Windows build (§G)
+stay parked until the decision lands. HANDOFF updated to match.
+
+---
 ## 2026-12-25 (later) — #43 clean-machine check: user reports deb + AppImage good
 
 User confirms the `.deb` and AppImage were checked on a clean machine
