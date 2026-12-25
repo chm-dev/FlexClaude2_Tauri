@@ -6,6 +6,12 @@
 
 
 :root {
+  // The chrome is always dark (there is no light UI theme), so declare it:
+  // without this WebKitGTK renders native form controls — closed <select>s
+  // and their popups — in the light GTK theme while author `color` still
+  // applies, giving white-on-white text (#33; WebKit bugs 185856/197947).
+  color-scheme: dark;
+
   --bg-primary    : #{$color_background};
   --bg-secondary  : #{$color_2};
   --text-primary  : #cccccc;
@@ -47,6 +53,37 @@
   --flexlayout-border    : #{$color_2};
   --flexlayout-tab-bg    : #{$color_background};
   --flexlayout-tab-active: #{$color_3};
+}
+
+// Native <select> popups (#33): one rule for every select in the app
+// (.settings-select x3, .language-selector, and any future/unclassed one).
+// WebKitGTK draws both the closed select and the open list from the GTK
+// theme and ignores CSS background/color on the control itself, so the
+// per-class dark background below never reached Linux; `color-scheme: dark`
+// (above, and reaffirmed here) is what makes it draw dark. The popup is
+// still native on Windows too, but WebView2/Chromium honours `option`
+// colours, so pin options/optgroups to an opaque dark surface — a native
+// popup cannot be see-through, and the .language-selector's 0.8 opacity
+// must not let a light surface show through behind light text.
+// Native appearance is deliberately kept (no `appearance: none`): that
+// would only remove the arrow, not change the popup, and would alter the
+// current Windows look.
+select {
+  color-scheme: dark;
+  // Fallback only: the class rules set background/color with higher
+  // specificity, so the closed look is unchanged on every platform.
+  background-color: var(--bg-primary);
+  color           : var(--text-primary);
+}
+
+select option,
+select optgroup {
+  background-color: var(--bg-primary);
+  color           : var(--text-primary);
+}
+
+select option:checked {
+  background-color: var(--selection-bg);
 }
 
 // Base app styling

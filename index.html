@@ -6,6 +6,9 @@
          which 404s on the Vite dev server (dev-only noise). -->
     <link rel="icon" href="data:," />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Always-dark chrome (#33): declare before the stylesheet so native
+         controls (select popups on WebKitGTK) do not paint light first. -->
+    <meta name="color-scheme" content="dark" />
     <title>FlexTerm</title>
     <style>
       body {

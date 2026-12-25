@@ -131,9 +131,12 @@ function FontSizeInput({ value, min, max, onCommit, ...rest }) {
     <input
       {...rest}
       className="settings-input settings-input--number"
-      type="number"
-      min={min}
-      max={max}
+      // Text (not number): WebKitGTK draws native number spinners next to the
+      // custom -/+ stepper buttons, which gives two sets of controls (#35).
+      // inputMode keeps the numeric keyboard on touch while commit() still
+      // parses + clamps the draft.
+      type="text"
+      inputMode="numeric"
       value={draft}
       onFocus={() => {
         focused.current = true;
