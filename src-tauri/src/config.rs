@@ -1,8 +1,10 @@
 //! Config document: one opaque JSON document, debounced atomic writes, and a
-//! one-time migration from the Electron app (plan §2.5). On Windows the file
+//! one-time migration from the previous Tauri identifier and, failing that,
+//! from the Electron app (plan §2.5, issue #16). On Windows the file
 //! lives at `%APPDATA%\<identifier>\config.json`; on Unix the app's config dir
 //! (`$XDG_CONFIG_HOME/<identifier>` / `~/.config/<identifier>`) holds it
-//! (issue #27), while the migration source is the Electron directory
+//! (issue #27), while the migration sources are the previous Tauri directory
+//! `com.example.flexclaude-terminal` and the Electron directory
 //! `flexclaude-terminal` in the XDG config dir.
 //!
 //! The document is held as a `serde_json::Map` and mutated key by key, so
@@ -58,6 +60,15 @@ const TERMINAL_CWDS_KEY: &str = "terminalCwds";
 const MIGRATION_MARKER: &str = "migratedFrom";
 /// The Electron app's own config directory (`%APPDATA%\flexclaude-terminal`).
 const ELECTRON_DIR: &str = "flexclaude-terminal";
+/// The previous Tauri identifier's config directory
+/// (`%APPDATA%\com.example.flexclaude-terminal` / `$XDG_CONFIG_HOME/
+/// com.example.flexclaude-terminal`), before the rename to
+/// `com.flexterm.app` (issue #16). Its document is this app's own format,
+/// so it migrates wholesale, unlike the Electron file.
+const PREVIOUS_TAURI_DIR: &str = "com.example.flexclaude-terminal";
+/// Source label returned by [`load_document`] when neither `config.json`
+/// nor `config.json.bak` is readable — the genuine-first-run signal.
+const DEFAULTS_SOURCE: &str = "defaults";
 
 /// Window geometry in **physical** pixels plus the scale factor at save time
 /// (plan §2.5, R8). Field names match the Electron file so the layout is
@@ -105,18 +116,31 @@ impl Clone for Config {
 }
 
 impl Config {
-    /// Reads the document, migrating from the Electron app on first run.
+    /// Reads the document, migrating from the previous Tauri config (or,
+    /// failing that, the Electron app) on a genuine first run.
     /// Never fails: an unreadable or unwritable config degrades to in-memory.
     pub fn load(config_dir: &Path) -> Self {
         let electron_source = electron_config_path();
-        Self::load_with_source(config_dir, electron_source.as_deref())
+        let previous_tauri_dir = previous_tauri_dir();
+        Self::load_with_source(
+            config_dir,
+            electron_source.as_deref(),
+            previous_tauri_dir.as_deref(),
+        )
     }
 
     /// The body of [`Config::load`] with the Electron migration source passed
     /// in, so tests stay hermetic: they pass `None` or a temp source file and
-    /// never read the real user config (issue #27). Production resolves the
-    /// source from the environment in [`electron_config_path`].
-    fn load_with_source(config_dir: &Path, electron_source: Option<&Path>) -> Self {
+    /// never read the real user config (issue #27). The previous-Tauri
+    /// source is likewise injected as its config *directory* (so its
+    /// `terminal-history/` can be migrated too). Production resolves both
+    /// sources from the environment in [`electron_config_path`] and
+    /// [`previous_tauri_dir`].
+    fn load_with_source(
+        config_dir: &Path,
+        electron_source: Option<&Path>,
+        previous_tauri_dir: Option<&Path>,
+    ) -> Self {
         let path = config_dir.join(FILE_NAME);
         let _ = fs::create_dir_all(config_dir);
 
@@ -124,21 +148,55 @@ impl Config {
         let (mut doc, source) = load_document(&path);
         crate::log::line(config_dir, &format!("config: loaded from {source}"));
 
-        // Issue #27: one-time Electron migration, only while the marker is
-        // absent. The merge is pure apart from reading the source file.
+        // Issue #16: the previous-Tauri migration runs only on a genuine
+        // first run — no readable `config.json` and no readable
+        // `config.json.bak`. An `app.log` alone (e.g. from the Wayland
+        // refusal) does not count. A readable new config is never
+        // overwritten by the old document; the Electron migration below
+        // still runs for it while the marker is absent, as before.
+        let genuine_first_run = source == DEFAULTS_SOURCE;
         let mut migrated_from: Option<PathBuf> = None;
-        if !doc.contains_key(MIGRATION_MARKER) {
-            if let Some(old) = electron_source {
-                if migrate_from_path(&mut doc, old) {
-                    migrated_from = Some(old.to_path_buf());
+        if genuine_first_run {
+            if let Some(prev_dir) = previous_tauri_dir {
+                if migrate_previous_tauri(&mut doc, prev_dir) {
+                    crate::log::line(
+                        config_dir,
+                        &format!(
+                            "config: migrated previous Tauri config from {}",
+                            prev_dir.display()
+                        ),
+                    );
+                    migrated_from = Some(prev_dir.join(FILE_NAME));
+                }
+                // History is independent of the config document's parse
+                // success: a corrupt old `config.json` must not strand the
+                // user's scrollback when falling back to Electron below.
+                // Best-effort only — it must not fail startup or block
+                // either config migration.
+                if migrate_terminal_history(prev_dir, config_dir) > 0 {
+                    crate::log::line(
+                        config_dir,
+                        &format!(
+                            "config: migrated terminal history from {}",
+                            prev_dir.join(crate::history::HISTORY_DIR).display()
+                        ),
+                    );
                 }
             }
         }
-        if let Some(old) = &migrated_from {
-            crate::log::line(
-                config_dir,
-                &format!("config: migrated layout/shells from {}", old.display()),
-            );
+
+        // Issue #27: one-time Electron migration, only while the marker is
+        // absent. The merge is pure apart from reading the source file.
+        if !doc.contains_key(MIGRATION_MARKER) {
+            if let Some(old) = electron_source {
+                if migrate_from_path(&mut doc, old) {
+                    crate::log::line(
+                        config_dir,
+                        &format!("config: migrated layout/shells from {}", old.display()),
+                    );
+                    migrated_from = Some(old.to_path_buf());
+                }
+            }
         }
 
         let inner = Arc::new(Inner {
@@ -462,7 +520,7 @@ fn load_document(path: &Path) -> (Map<String, Value>, &'static str) {
     if let Some(doc) = read_doc(&path.with_file_name(BACKUP_FILE_NAME)) {
         return (doc, BACKUP_FILE_NAME);
     }
-    (Map::new(), "defaults")
+    (Map::new(), DEFAULTS_SOURCE)
 }
 
 /// R14: before the first overwrite of a session, preserve the config as
@@ -516,6 +574,27 @@ fn electron_config_path() -> Option<PathBuf> {
     electron_config_path_in(xdg.as_deref(), home.as_deref())
 }
 
+/// Where the previous Tauri app kept its config directory.
+///
+/// Windows: `%APPDATA%\com.example.flexclaude-terminal` (unchanged). `None`
+/// when `APPDATA` is absent.
+#[cfg(windows)]
+fn previous_tauri_dir() -> Option<PathBuf> {
+    let appdata = std::env::var_os("APPDATA")?;
+    Some(PathBuf::from(appdata).join(PREVIOUS_TAURI_DIR))
+}
+
+/// Unix (issue #16): `$XDG_CONFIG_HOME/com.example.flexclaude-terminal`
+/// when `XDG_CONFIG_HOME` is set and non-empty, else
+/// `$HOME/.config/com.example.flexclaude-terminal`. Mirrors
+/// [`electron_config_path`]'s resolution.
+#[cfg(not(windows))]
+fn previous_tauri_dir() -> Option<PathBuf> {
+    let xdg = std::env::var_os("XDG_CONFIG_HOME");
+    let home = std::env::var_os("HOME");
+    previous_tauri_dir_in(xdg.as_deref(), home.as_deref())
+}
+
 /// Unix: an XDG/HOME directory is usable only when non-empty and absolute —
 /// the XDG spec says a relative value must be treated as unset.
 #[cfg(not(windows))]
@@ -523,6 +602,19 @@ fn usable_env_dir(value: Option<&std::ffi::OsStr>) -> Option<&Path> {
     let value = value.filter(|value| !value.is_empty())?;
     let path = Path::new(value);
     if path.is_absolute() { Some(path) } else { None }
+}
+
+/// Unix: the config base shared by both migration sources —
+/// `$XDG_CONFIG_HOME` when usable, else `$HOME/.config`.
+#[cfg(not(windows))]
+fn unix_config_base_in(
+    xdg_config_home: Option<&std::ffi::OsStr>,
+    home: Option<&std::ffi::OsStr>,
+) -> Option<PathBuf> {
+    match usable_env_dir(xdg_config_home) {
+        Some(xdg) => Some(xdg.to_path_buf()),
+        None => usable_env_dir(home).map(|home| home.join(".config")),
+    }
 }
 
 /// Pure Unix XDG/HOME resolution for the Electron config source; the caller
@@ -534,11 +626,20 @@ fn electron_config_path_in(
     xdg_config_home: Option<&std::ffi::OsStr>,
     home: Option<&std::ffi::OsStr>,
 ) -> Option<PathBuf> {
-    let base = match usable_env_dir(xdg_config_home) {
-        Some(xdg) => xdg.to_path_buf(),
-        None => usable_env_dir(home)?.join(".config"),
-    };
-    Some(base.join(ELECTRON_DIR).join(FILE_NAME))
+    unix_config_base_in(xdg_config_home, home)
+        .map(|base| base.join(ELECTRON_DIR).join(FILE_NAME))
+}
+
+/// Pure Unix XDG/HOME resolution for the previous-Tauri config directory;
+/// the caller injects the environment values so tests need no env mutation.
+/// The same absolute/non-empty rules as [`electron_config_path_in`].
+#[cfg(not(windows))]
+fn previous_tauri_dir_in(
+    xdg_config_home: Option<&std::ffi::OsStr>,
+    home: Option<&std::ffi::OsStr>,
+) -> Option<PathBuf> {
+    unix_config_base_in(xdg_config_home, home)
+        .map(|base| base.join(PREVIOUS_TAURI_DIR))
 }
 
 /// Copies the user's existing Electron `layout`/`shells` across so M2 finds
@@ -570,6 +671,82 @@ fn migrate_from_path(doc: &mut Map<String, Value>, source: &Path) -> bool {
         Value::String(ELECTRON_DIR.to_owned()),
     );
     true
+}
+
+/// Copies the whole previous-Tauri document across on a genuine first run
+/// (issue #16). The source is this app's own format, so unlike the Electron
+/// file every key is valid verbatim — `bounds`, `layout`, `settings`,
+/// `presets`, `shells`, `terminalCwds`, and anything else the old document
+/// carries. The document is replaced wholesale (the caller only invokes
+/// this when `doc` is the empty defaults document), and `migratedFrom` is
+/// set to the previous Tauri identifier — overwriting any marker the old
+/// document already carried, since the marker records the immediate
+/// source. `false` (missing/unreadable/non-object source) leaves `doc`
+/// untouched, so the caller can fall back to the Electron migration.
+fn migrate_previous_tauri(doc: &mut Map<String, Value>, source_dir: &Path) -> bool {
+    let Some(old_doc) = read_doc(&source_dir.join(FILE_NAME)) else {
+        return false;
+    };
+    *doc = old_doc;
+    doc.insert(
+        MIGRATION_MARKER.to_owned(),
+        Value::String(PREVIOUS_TAURI_DIR.to_owned()),
+    );
+    true
+}
+
+/// Copies `terminal-history/*.json` from the previous Tauri config directory
+/// into the new config dir's history directory, best-effort (issue #16).
+///
+/// Only when the new history directory is absent or empty — an existing
+/// non-empty history is the user's current data and is never touched.
+/// Regular `*.json` files only; a file already present at the destination
+/// is never overwritten, and per-file failures are skipped. Returns the
+/// number of files copied. The caller gates this on a genuine first run.
+fn migrate_terminal_history(source_dir: &Path, config_dir: &Path) -> usize {
+    let source_history = source_dir.join(crate::history::HISTORY_DIR);
+    let target_history = config_dir.join(crate::history::HISTORY_DIR);
+
+    if fs::read_dir(&target_history)
+        .map(|mut entries| entries.next().is_some())
+        .unwrap_or(false)
+    {
+        return 0;
+    }
+    let Ok(entries) = fs::read_dir(&source_history) else {
+        return 0;
+    };
+    // Collect first, then create the target: a second call then sees a
+    // non-empty target and copies nothing, and a source/target alias
+    // (never in practice) no-ops through the per-file existence check.
+    let mut files: Vec<PathBuf> = Vec::new();
+    for entry in entries.flatten() {
+        let is_json_file = entry.file_type().map(|t| t.is_file()).unwrap_or(false)
+            && entry
+                .path()
+                .extension()
+                .is_some_and(|ext| ext == "json");
+        if is_json_file {
+            files.push(entry.path());
+        }
+    }
+    if files.is_empty() || fs::create_dir_all(&target_history).is_err() {
+        return 0;
+    }
+    let mut copied = 0;
+    for file in files {
+        let Some(name) = file.file_name() else {
+            continue;
+        };
+        let dest = target_history.join(name);
+        if dest.exists() {
+            continue;
+        }
+        if fs::copy(&file, &dest).is_ok() {
+            copied += 1;
+        }
+    }
+    copied
 }
 
 #[cfg(test)]
@@ -1345,7 +1522,7 @@ mod tests {
         )
         .unwrap();
 
-        let config = Config::load_with_source(&dir, Some(&source));
+        let config = Config::load_with_source(&dir, Some(&source), None);
         assert_eq!(config.get_layout(), Some(layout.clone()));
         assert_eq!(config.get_custom_shells().len(), 1);
 
@@ -1367,7 +1544,7 @@ mod tests {
             .unwrap(),
         )
         .unwrap();
-        let reopened = Config::load_with_source(&dir, Some(&other));
+        let reopened = Config::load_with_source(&dir, Some(&other), None);
         assert_eq!(
             reopened.get_layout(),
             Some(layout),
@@ -1376,6 +1553,400 @@ mod tests {
 
         drop(reopened);
         drop(config);
+        fs::remove_dir_all(&dir).ok();
+        fs::remove_dir_all(&src_dir).ok();
+    }
+
+    // ── issue #16: previous-Tauri config migration ─────────────────────────
+
+    /// The whole previous-Tauri document is copied verbatim — bounds,
+    /// settings, presets, shells, terminalCwds and unknown future keys —
+    /// and a stale marker the old document carried is overwritten with the
+    /// previous Tauri identifier (the immediate source).
+    #[test]
+    fn migrate_previous_tauri_copies_whole_document_and_overrides_marker() {
+        let src_dir = unique_test_dir("prev-tauri-merge");
+        let old_doc = serde_json::json!({
+            "bounds": { "x": 10, "y": 20, "width": 2560, "height": 720, "scaleFactor": 1.5 },
+            "layout": { "global": {}, "generation": "previous-tauri" },
+            "settings": { "fontSize": 19 },
+            "presets": { "work": { "global": {} } },
+            "shells": [{ "id": "custom-1", "name": "Sh", "executable": "/bin/sh", "args": [] }],
+            "terminalCwds": { "terminal-1": "/home/u" },
+            MIGRATION_MARKER: ELECTRON_DIR,
+            "futureKey": { "keep": true }
+        });
+        fs::write(
+            src_dir.join(FILE_NAME),
+            serde_json::to_vec_pretty(&old_doc).unwrap(),
+        )
+        .unwrap();
+
+        let mut doc = Map::new();
+        doc.insert("stale".to_owned(), serde_json::json!("from defaults"));
+        assert!(migrate_previous_tauri(&mut doc, &src_dir));
+        assert_eq!(
+            doc.get(MIGRATION_MARKER).and_then(Value::as_str),
+            Some(PREVIOUS_TAURI_DIR)
+        );
+        for key in ["bounds", "layout", "settings", "presets", "shells", "terminalCwds", "futureKey"] {
+            assert_eq!(doc.get(key), old_doc.get(key), "{key} must be copied verbatim");
+        }
+        assert!(!doc.contains_key("stale"), "whole-document copy replaces the target");
+
+        fs::remove_dir_all(&src_dir).ok();
+    }
+
+    /// Missing, corrupt, or non-object previous-Tauri sources fail without
+    /// touching the target document, so the caller can fall back to Electron.
+    #[test]
+    fn migrate_previous_tauri_missing_or_corrupt_leaves_doc_unchanged() {
+        let src_dir = unique_test_dir("prev-tauri-bad");
+        for (name, bytes) in [
+            ("corrupt", b"{ not json".as_slice()),
+            ("array", b"[1, 2, 3]".as_slice()),
+        ] {
+            let dir = src_dir.join(name);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join(FILE_NAME), bytes).unwrap();
+            let mut doc = Map::new();
+            doc.insert("settings".to_owned(), serde_json::json!({ "fontSize": 15 }));
+            let before = doc.clone();
+            assert!(!migrate_previous_tauri(&mut doc, &dir), "{name}");
+            assert_eq!(doc, before, "{name} must leave the document untouched");
+        }
+        let mut doc = Map::new();
+        assert!(!migrate_previous_tauri(&mut doc, &src_dir.join("does-not-exist")));
+        assert!(doc.is_empty());
+
+        fs::remove_dir_all(&src_dir).ok();
+    }
+
+    /// Unix previous-Tauri directory resolution: `$XDG_CONFIG_HOME` when set
+    /// and non-empty, else `$HOME/.config`; relative values count as unset.
+    #[cfg(not(windows))]
+    #[test]
+    fn previous_tauri_dir_in_prefers_xdg_then_home() {
+        use std::ffi::OsStr;
+
+        assert_eq!(
+            previous_tauri_dir_in(Some(OsStr::new("/tmp/xdg")), Some(OsStr::new("/home/u"))),
+            Some(PathBuf::from("/tmp/xdg/com.example.flexclaude-terminal"))
+        );
+        assert_eq!(
+            previous_tauri_dir_in(None, Some(OsStr::new("/home/u"))),
+            Some(PathBuf::from("/home/u/.config/com.example.flexclaude-terminal"))
+        );
+        assert_eq!(
+            previous_tauri_dir_in(Some(OsStr::new("")), Some(OsStr::new("/home/u"))),
+            Some(PathBuf::from("/home/u/.config/com.example.flexclaude-terminal"))
+        );
+        assert_eq!(
+            previous_tauri_dir_in(Some(OsStr::new("/tmp/xdg")), None),
+            Some(PathBuf::from("/tmp/xdg/com.example.flexclaude-terminal"))
+        );
+        assert_eq!(
+            previous_tauri_dir_in(Some(OsStr::new("relative/xdg")), Some(OsStr::new("/home/u"))),
+            Some(PathBuf::from("/home/u/.config/com.example.flexclaude-terminal"))
+        );
+        assert_eq!(
+            previous_tauri_dir_in(Some(OsStr::new("relative/xdg")), Some(OsStr::new("relative/home"))),
+            None
+        );
+        assert_eq!(
+            previous_tauri_dir_in(Some(OsStr::new("/tmp/xdg")), Some(OsStr::new("relative/home"))),
+            Some(PathBuf::from("/tmp/xdg/com.example.flexclaude-terminal"))
+        );
+        assert_eq!(previous_tauri_dir_in(None, None), None);
+        assert_eq!(previous_tauri_dir_in(Some(OsStr::new("")), None), None);
+        assert_eq!(
+            previous_tauri_dir_in(Some(OsStr::new("")), Some(OsStr::new(""))),
+            None
+        );
+        assert_eq!(previous_tauri_dir_in(None, Some(OsStr::new("relative/home"))), None);
+    }
+
+    /// History migration copies regular `*.json` files only, into an absent
+    /// or empty target history directory, and never overwrites once the
+    /// target is non-empty.
+    #[test]
+    fn migrate_terminal_history_copies_only_json_files_into_absent_or_empty_target() {
+        let src_dir = unique_test_dir("prev-tauri-history-src");
+        let src_history = src_dir.join(crate::history::HISTORY_DIR);
+        fs::create_dir_all(src_history.join("subdir")).unwrap();
+        fs::write(src_history.join("a.json"), b"a").unwrap();
+        fs::write(src_history.join("b.json"), b"b").unwrap();
+        fs::write(src_history.join("notes.txt"), b"not json").unwrap();
+        fs::write(src_history.join("subdir/c.json"), b"nested").unwrap();
+
+        // Absent target history directory.
+        let target = unique_test_dir("prev-tauri-history-target");
+        assert_eq!(migrate_terminal_history(&src_dir, &target), 2);
+        let target_history = target.join(crate::history::HISTORY_DIR);
+        assert_eq!(fs::read(target_history.join("a.json")).unwrap(), b"a");
+        assert_eq!(fs::read(target_history.join("b.json")).unwrap(), b"b");
+        assert!(!target_history.join("notes.txt").exists());
+        assert!(!target_history.join("subdir").exists());
+
+        // Pre-created empty target history directory also receives the copy.
+        let target_empty = unique_test_dir("prev-tauri-history-empty");
+        fs::create_dir_all(target_empty.join(crate::history::HISTORY_DIR)).unwrap();
+        assert_eq!(migrate_terminal_history(&src_dir, &target_empty), 2);
+
+        // A non-empty target is left completely alone, even for new files.
+        fs::write(src_history.join("a.json"), b"changed").unwrap();
+        fs::write(src_history.join("d.json"), b"d").unwrap();
+        assert_eq!(migrate_terminal_history(&src_dir, &target), 0);
+        assert_eq!(fs::read(target_history.join("a.json")).unwrap(), b"a");
+        assert!(!target_history.join("d.json").exists());
+
+        fs::remove_dir_all(&src_dir).ok();
+        fs::remove_dir_all(&target).ok();
+        fs::remove_dir_all(&target_empty).ok();
+    }
+
+    /// Genuine first run (only an `app.log` in the new dir) migrates the
+    /// whole previous-Tauri document and its history, persists the marker
+    /// without a flush, and leaves the source directory untouched.
+    #[test]
+    fn first_run_with_only_app_log_migrates_previous_tauri_config_and_history() {
+        let dir = unique_test_dir("prev-tauri-first-run");
+        fs::write(dir.join("app.log"), b"Wayland refusal\n").unwrap();
+        let src_dir = unique_test_dir("prev-tauri-first-run-src");
+        let old_doc = serde_json::json!({
+            "bounds": { "x": 1, "y": 2, "width": 2560, "height": 720, "scaleFactor": 1.0 },
+            "layout": { "global": {}, "generation": "previous-tauri" },
+            "settings": { "fontSize": 19 },
+            "terminalCwds": { "terminal-1": "/home/u/work" },
+            MIGRATION_MARKER: ELECTRON_DIR
+        });
+        let old_bytes = serde_json::to_vec_pretty(&old_doc).unwrap();
+        fs::write(src_dir.join(FILE_NAME), &old_bytes).unwrap();
+        let src_history = src_dir.join(crate::history::HISTORY_DIR);
+        fs::create_dir_all(&src_history).unwrap();
+        fs::write(src_history.join("terminal-1.json"), b"{ \"lines\": [] }").unwrap();
+        fs::write(src_history.join("terminal-2.json"), b"{ \"lines\": [\"hi\"] }").unwrap();
+
+        let config = Config::load_with_source(&dir, None, Some(&src_dir));
+        assert_eq!(config.get_layout(), Some(old_doc["layout"].clone()));
+        assert_eq!(config.get_settings().font_size, 19);
+        assert_eq!(config.get_terminal_cwd("terminal-1").as_deref(), Some("/home/u/work"));
+        assert_eq!(
+            config
+                .inner
+                .doc
+                .lock()
+                .unwrap()
+                .get(MIGRATION_MARKER)
+                .and_then(Value::as_str),
+            Some(PREVIOUS_TAURI_DIR)
+        );
+        let bounds = config.get_bounds().expect("previous bounds must be migrated");
+        assert_eq!((bounds.width, bounds.height), (2560, 720));
+
+        // No flush: the migration itself must have woken the writer.
+        let disk = wait_for_json(&dir.join(FILE_NAME), |doc| {
+            doc.get(MIGRATION_MARKER)
+                .and_then(Value::as_str)
+                == Some(PREVIOUS_TAURI_DIR)
+        });
+        assert_eq!(disk["layout"], old_doc["layout"]);
+        assert_eq!(disk["settings"]["fontSize"], 19);
+
+        let target_history = dir.join(crate::history::HISTORY_DIR);
+        assert_eq!(
+            fs::read(target_history.join("terminal-1.json")).unwrap(),
+            b"{ \"lines\": [] }"
+        );
+        assert_eq!(
+            fs::read(target_history.join("terminal-2.json")).unwrap(),
+            b"{ \"lines\": [\"hi\"] }"
+        );
+        assert_eq!(
+            fs::read(src_dir.join(FILE_NAME)).unwrap(),
+            old_bytes,
+            "the previous config must be read-only"
+        );
+
+        fs::remove_dir_all(&dir).ok();
+        fs::remove_dir_all(&src_dir).ok();
+    }
+
+    /// A readable `config.json.bak` means this is not a genuine first run,
+    /// even when `config.json` itself is corrupt: the backup document is
+    /// served and the previous-Tauri document/history are not copied over it.
+    #[test]
+    fn previous_tauri_migration_skipped_when_backup_is_readable() {
+        let dir = unique_test_dir("prev-tauri-bak-guard");
+        fs::write(dir.join(FILE_NAME), b"{ not json").unwrap();
+        fs::write(
+            dir.join(BACKUP_FILE_NAME),
+            serde_json::to_vec_pretty(&serde_json::json!({
+                "layout": { "generation": "backup" },
+                "settings": { "fontSize": 16 }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let src_dir = unique_test_dir("prev-tauri-bak-src");
+        fs::write(
+            src_dir.join(FILE_NAME),
+            serde_json::to_vec_pretty(&serde_json::json!({
+                "layout": { "generation": "previous-tauri" }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        fs::create_dir_all(src_dir.join(crate::history::HISTORY_DIR)).unwrap();
+        fs::write(src_dir.join(crate::history::HISTORY_DIR).join("terminal-1.json"), b"{}").unwrap();
+
+        let config = Config::load_with_source(&dir, None, Some(&src_dir));
+        assert_eq!(
+            config.get_layout(),
+            Some(serde_json::json!({ "generation": "backup" }))
+        );
+        assert_eq!(config.get_settings().font_size, 16);
+        assert!(!dir.join(crate::history::HISTORY_DIR).exists());
+
+        fs::remove_dir_all(&dir).ok();
+        fs::remove_dir_all(&src_dir).ok();
+    }
+
+    /// A readable new `config.json` (no marker yet) is never overwritten by
+    /// the previous-Tauri document; the Electron migration still runs for
+    /// it, and no history is copied.
+    #[test]
+    fn no_previous_tauri_copy_when_new_config_exists() {
+        let dir = unique_test_dir("prev-tauri-new-config");
+        fs::write(
+            dir.join(FILE_NAME),
+            serde_json::to_vec_pretty(&serde_json::json!({ "settings": { "fontSize": 17 } }))
+                .unwrap(),
+        )
+        .unwrap();
+        let src_dir = unique_test_dir("prev-tauri-new-src");
+        fs::write(
+            src_dir.join(FILE_NAME),
+            serde_json::to_vec_pretty(&serde_json::json!({
+                "bounds": { "x": 1, "y": 2, "width": 2560, "height": 720, "scaleFactor": 1.0 },
+                "layout": { "generation": "previous-tauri" },
+                "settings": { "fontSize": 19 }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        fs::create_dir_all(src_dir.join(crate::history::HISTORY_DIR)).unwrap();
+        fs::write(src_dir.join(crate::history::HISTORY_DIR).join("terminal-1.json"), b"{}").unwrap();
+        let electron = src_dir.join("electron-config.json");
+        fs::write(
+            &electron,
+            serde_json::to_vec_pretty(&serde_json::json!({
+                "layout": { "generation": "electron" },
+                "shells": [{ "id": "custom-1", "name": "Sh", "executable": "/bin/sh", "args": [] }]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        let config = Config::load_with_source(&dir, Some(&electron), Some(&src_dir));
+        assert_eq!(
+            config.get_layout(),
+            Some(serde_json::json!({ "generation": "electron" }))
+        );
+        assert_eq!(config.get_settings().font_size, 17, "new settings must survive");
+        assert!(config.get_bounds().is_none(), "previous bounds must not be copied");
+        assert_eq!(
+            config
+                .inner
+                .doc
+                .lock()
+                .unwrap()
+                .get(MIGRATION_MARKER)
+                .and_then(Value::as_str),
+            Some(ELECTRON_DIR)
+        );
+        assert!(!dir.join(crate::history::HISTORY_DIR).exists());
+
+        fs::remove_dir_all(&dir).ok();
+        fs::remove_dir_all(&src_dir).ok();
+    }
+
+    /// With no previous-Tauri directory at all, the first run falls back to
+    /// the Electron migration (layout/shells only, marker
+    /// `flexclaude-terminal`), persisted without a flush.
+    #[test]
+    fn electron_fallback_when_previous_tauri_absent() {
+        let dir = unique_test_dir("prev-tauri-absent");
+        let src_dir = unique_test_dir("prev-tauri-absent-src");
+        let electron = src_dir.join("electron-config.json");
+        let layout = serde_json::json!({ "global": {}, "generation": "electron" });
+        let shells = serde_json::json!([
+            { "id": "custom-9", "name": "X", "executable": "/bin/sh", "args": [] }
+        ]);
+        fs::write(
+            &electron,
+            serde_json::to_vec_pretty(&serde_json::json!({
+                "layout": layout,
+                "shells": shells,
+                "bounds": { "x": 1, "y": 2, "width": 3, "height": 4, "scaleFactor": 1.0 }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        let config = Config::load_with_source(
+            &dir,
+            Some(&electron),
+            Some(&src_dir.join("no-such-previous")),
+        );
+        assert_eq!(config.get_layout(), Some(layout.clone()));
+        assert_eq!(config.get_custom_shells().len(), 1);
+        assert!(config.get_bounds().is_none());
+
+        let disk = wait_for_json(&dir.join(FILE_NAME), |doc| {
+            doc.get(MIGRATION_MARKER).is_some()
+        });
+        assert_eq!(disk[MIGRATION_MARKER].as_str(), Some(ELECTRON_DIR));
+        assert_eq!(disk["layout"], layout);
+        assert_eq!(disk["shells"], shells);
+
+        fs::remove_dir_all(&dir).ok();
+        fs::remove_dir_all(&src_dir).ok();
+    }
+
+    /// A corrupt previous-Tauri `config.json` falls back to the Electron
+    /// migration; its history is still copied, since history migration is
+    /// independent of the config document's parse success.
+    #[test]
+    fn corrupt_previous_tauri_falls_back_to_electron() {
+        let dir = unique_test_dir("prev-tauri-corrupt");
+        let src_dir = unique_test_dir("prev-tauri-corrupt-src");
+        fs::write(src_dir.join(FILE_NAME), b"{ not json").unwrap();
+        fs::create_dir_all(src_dir.join(crate::history::HISTORY_DIR)).unwrap();
+        fs::write(src_dir.join(crate::history::HISTORY_DIR).join("terminal-1.json"), b"{}").unwrap();
+        let electron = src_dir.join("electron-config.json");
+        let layout = serde_json::json!({ "generation": "electron" });
+        fs::write(
+            &electron,
+            serde_json::to_vec_pretty(&serde_json::json!({ "layout": layout }))
+                .unwrap(),
+        )
+        .unwrap();
+
+        let config = Config::load_with_source(&dir, Some(&electron), Some(&src_dir));
+        assert_eq!(config.get_layout(), Some(layout.clone()));
+        assert_eq!(
+            config
+                .inner
+                .doc
+                .lock()
+                .unwrap()
+                .get(MIGRATION_MARKER)
+                .and_then(Value::as_str),
+            Some(ELECTRON_DIR)
+        );
+        assert!(dir.join(crate::history::HISTORY_DIR).join("terminal-1.json").exists());
+
         fs::remove_dir_all(&dir).ok();
         fs::remove_dir_all(&src_dir).ok();
     }

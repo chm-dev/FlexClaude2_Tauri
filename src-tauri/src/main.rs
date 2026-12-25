@@ -5,5 +5,5 @@
 #![windows_subsystem = "windows"]
 
 fn main() {
-    flexclaude_terminal::run();
+    flexterm::run();
 }

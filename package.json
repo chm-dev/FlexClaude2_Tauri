@@ -1,5 +1,5 @@
 {
-  "name": "flexclaude-terminal",
+  "name": "flexterm",
   "version": "1.0.0",
   "description": "Flexible terminal emulator with drag-and-drop layout",
   "private": true,

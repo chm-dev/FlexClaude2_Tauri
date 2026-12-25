@@ -39,14 +39,14 @@ fn show_startup_error(detail: &str, shortcut: &str, log_path: &std::path::Path) 
 
     let log = log_path.display().to_string();
     let text = format!(
-        "FlexClaude Terminal could not start.\r\n\r\n\
+        "FlexTerm could not start.\r\n\r\n\
          {detail}\r\n\r\n\
          Another application is probably already using {shortcut}.\r\n\r\n\
-         Close the conflicting application and start FlexClaude Terminal again.\r\n\r\n\
+          Close the conflicting application and start FlexTerm again.\r\n\r\n\
          Details were written to:\r\n{log}"
     );
     let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
-    let caption: Vec<u16> = "FlexClaude Terminal"
+    let caption: Vec<u16> = "FlexTerm"
         .encode_utf16()
         .chain(std::iter::once(0))
         .collect();
@@ -127,7 +127,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
 
     TrayIconBuilder::new()
         .icon(Image::from_bytes(include_bytes!("../icons/32x32.png"))?)
-        .tooltip("FlexClaude Terminal")
+        .tooltip("FlexTerm")
         .menu(&menu)
         // libappindicator semantics: menu on right click only, so a left
         // click can toggle the window. Under the Linux `linux-ksni`
@@ -190,8 +190,8 @@ fn refuse_wayland_session() {
         return;
     }
     eprintln!(
-        "FlexClaude Terminal (FlexTerm) does not support Wayland sessions yet.\n\
-         Please log into / run an X11 (Xorg) session and start FlexClaude Terminal again."
+        "FlexTerm does not support Wayland sessions yet.\n\
+         Please log into / run an X11 (Xorg) session and start FlexTerm again."
     );
     if let Some(config_dir) = pre_tauri_config_dir() {
         let _ = std::fs::create_dir_all(&config_dir);
@@ -221,7 +221,7 @@ fn pre_tauri_config_dir() -> Option<std::path::PathBuf> {
         Some(xdg) => xdg,
         None => usable(std::env::var_os("HOME"))?.join(".config"),
     };
-    Some(base.join("com.example.flexclaude-terminal"))
+    Some(base.join("com.flexterm.app"))
 }
 
 pub fn run() {
@@ -405,7 +405,7 @@ pub fn run() {
                 WINDOW_LABEL,
                 WebviewUrl::App("index.html".into()),
             )
-            .title("FlexClaude Terminal")
+            .title("FlexTerm")
             .decorations(false)
             .transparent(false)
             .shadow(false)

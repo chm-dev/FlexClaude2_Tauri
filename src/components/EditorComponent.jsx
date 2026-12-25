@@ -65,7 +65,7 @@ loader.config({ monaco });
 // restored language (e.g. `bat` for a .bat tab) is always a selectable option.
 const EDITOR_LANGUAGES = editorLanguageOptions();
 
-const WELCOME_CONTENT = '// Welcome to FlexClaude Terminal Editor\n// Start typing your code here...\n\nfunction hello() {\n  console.log("Hello, World!");\n}\n\nhello();';
+const WELCOME_CONTENT = '// Welcome to FlexTerm Editor\n// Start typing your code here...\n\nfunction hello() {\n  console.log("Hello, World!");\n}\n\nhello();';
 
 const EditorComponent = ({
   editorId,

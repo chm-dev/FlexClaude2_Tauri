@@ -1,8 +1,8 @@
 [package]
-name = "flexclaude-terminal"
+name = "flexterm"
 version = "1.0.0"
 description = "Flexible terminal emulator with drag-and-drop layout"
-authors = ["FlexClaude"]
+authors = ["FlexTerm"]
 edition = "2021"
 
 [build-dependencies]
