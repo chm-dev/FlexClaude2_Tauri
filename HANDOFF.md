@@ -14,9 +14,10 @@ state; see `AGENTS.md` § Board workflow for how to pick up work.
   tests green, `npm run build` → release binary + `FlexClaude Terminal_1.0.0_amd64.deb`;
   app starts and renders (Monaco + flexlayout). Terminal panes still show
   "No valid shell configuration found" — expected until **#27**.
-- **#26 (Unix PTY lifecycle + SessionReaper) is implemented on
-  `feature/linux-port`, uncommitted, board In review — awaiting user
-  test/acceptance.** Files: `src-tauri/src/job.rs`, `lib.rs`, `state.rs`,
+- **#26 (Unix PTY lifecycle + SessionReaper) is Done** — accepted by the user
+  (no separate test needed: Rust-side only, verified by suite + review), committed
+  and pushed on `feature/linux-port` as `91e0f6d` (not merged to `main` per the
+  branch rule; issue closed). Files: `src-tauri/src/job.rs`, `lib.rs`, `state.rs`,
   `pty/session.rs`, `Cargo.toml`, `Cargo.lock` (+ docs). What it does:
   - Unix `Job` is a cooperative **SessionReaper** (`job.rs`): registry of shell
     session id (setsid → pid) + `/proc/<pid>/stat` starttime; `kill_session`
@@ -55,9 +56,10 @@ state; see `AGENTS.md` § Board workflow for how to pick up work.
     beyond the 75 ms / 256 KiB drain budget is dropped when a survivor floods
     the tty.
   - **Not yet live-tested in the app UI** because terminal panes cannot spawn
-    until #27. User test for #26 = Rust suite + review; end-to-end terminal
-    test comes with #27. Commit only after acceptance (do not merge to `main`
-    without asking).
+    until #27. End-to-end terminal test comes with #27.
+- **#27 (shell detection, `/proc` cwd, POSIX path gates, Electron config
+  migration) is the next item — picked up in the same session as #26.**
+  Terminal panes still show "No valid shell configuration found" until it lands.
 - **Environment:** Linux Mint 27 (Ubuntu 26.04), kernel 7.0.0-56, X11/Cinnamon,
   NVIDIA driver 620.73.04 running and matching. Only bash/sh/dash installed —
   no zsh/fish on this machine (tests use bash; skip or add zsh/fish when
@@ -67,11 +69,11 @@ state; see `AGENTS.md` § Board workflow for how to pick up work.
   libsoup-3.0-dev libayatana-appindicator3-dev libxdo-dev libssl-dev
   librsvg2-dev patchelf`. A missing `ayatana-appindicator3-0.1` aborts
   `npm run build` with "Can't detect any appindicator library".
-- **Next step:** user acceptance of #26 → commit; then **#27** (shell detection,
-  `/proc` cwd, POSIX path gates, Electron config migration) — that is what makes
-  Linux terminals spawn in the app. Then #28/#29 → #30 (#30 also needs rebrand
-  #16). Order: #27 → (#28, #29) → #30. Do not merge Linux work to `main` until
-  the user asks.
+- **Next step:** implement **#27** (shell detection, `/proc` cwd, POSIX path
+  gates, Electron config migration) — that is what makes Linux terminals spawn
+  in the app and gives the user the first end-to-end testable handover. Then
+  #28/#29 → #30 (#30 also needs rebrand #16). Order: #27 → (#28, #29) → #30. Do
+  not merge Linux work to `main` until the user asks.
 - **Known edges:** tray click (`linux-ksni`), Wayland refusal and bounds
   verification are #28; clipboard + file-manager commands are #29;
   packaging/CI is #30. Cinnamon's `<Alt>Above_Tab` switch-group is displaced

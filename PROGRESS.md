@@ -5,9 +5,9 @@ done, key decisions, and outcomes. Consult on demand when you need the why or
 the proof — do **not** read this at session start; read `HANDOFF.md` first.
 
 ---
-## 2026-12-25 (Linux port) — #26 Unix PTY lifecycle + SessionReaper implemented (In review, awaiting acceptance)
+## 2026-12-25 (Linux port) — #26 Unix PTY lifecycle + SessionReaper (accepted, committed 91e0f6d)
 
-**Picked up #26** (board Backlog → In progress; branch `feature/linux-port`; work **uncommitted pending user acceptance**). Lead investigated + coordinated; implementation delegated to two subagents with disjoint write scopes (`job.rs`/`lib.rs`/`state.rs`/`Cargo.*` vs `pty/session.rs`) against a fixed Job API, plus a read-only adversarial reviewer (two rounds). Lead verified the final tree independently.
+**Picked up #26** (board Backlog → In progress; branch `feature/linux-port`; work committed on the branch as `91e0f6d` after user acceptance). Lead investigated + coordinated; implementation delegated to two subagents with disjoint write scopes (`job.rs`/`lib.rs`/`state.rs`/`Cargo.*` vs `pty/session.rs`) against a fixed Job API, plus a read-only adversarial reviewer (two rounds). Lead verified the final tree independently.
 
 **What changed:**
 - `job.rs`: Unix `Job` is now the cooperative **SessionReaper**, replacing the inert stub (`#[cfg(not(windows))]`, `Arc<Shared>`-backed registry `session id (= setsid shell pid) -> /proc starttime`). `assign(pid)` verifies the pid is its own session leader and records the starttime (field 22); `kill_session(sid)` no-ops when unregistered, checks the pid-reuse guard (`/proc/<sid>/stat` exists with a different starttime → skip the whole session), scans `/proc/[0-9]*/stat` (parses after the LAST `)` so comm with spaces/parens is safe; field 6 == sid → `libc::kill(pid, SIGKILL)`, ignoring ESRCH/EPERM, never self/init), and does a **bounded 4-pass rescan** to catch a fork between scan and kill. Entries are removed only by `kill_all()` at app exit — natural shell exit and tab close keep them so background leftovers are swept at quit; the registry mutex is never held across scans/kills. `libc = "0.2"` added under `[target.'cfg(unix)'.dependencies]` (already locked at 0.2.191; Cargo.lock diff is one root-deps line). Windows `Job` unchanged.
@@ -23,7 +23,9 @@ the proof — do **not** read this at session start; read `HANDOFF.md` first.
 
 **Review (read-only subagent, 2 rounds):** round 1 verdict PASS with no blockers; findings: (Major) exit_code lost via the EIO race (fixed in a follow-up — above), (Minor) fork between scan and kill (fixed with bounded rescan), `RunEvent::Exit` skipped `close_all` (fixed), flooder-test memory growth (accepted, test-only), `/proc` tests gated `cfg(not(windows))` not Linux-only (accepted; targets are Linux+Windows), stale session module header (fixed). Round 2: PASS on all three follow-ups, no new blockers/majors.
 
-**Documented cooperative limits:** cannot kill `setsid`/daemonized programs, cannot signal another user's process (`sudo` child; EPERM ignored), no sweep on app crash/force-kill (post-v1 systemd scope #31); a tree forking through all 4 passes can leave a child for the next sweep; post-wake output beyond the 75 ms / 256 KiB budget is dropped when a survivor floods the tty (exit event still fires). No live UI test of terminals yet — panes cannot spawn until #27; user test for #26 is the Rust suite + review. Board: **#26 In review**; docs updated. Next: acceptance → commit; then #27.
+**Documented cooperative limits:** cannot kill `setsid`/daemonized programs, cannot signal another user's process (`sudo` child; EPERM ignored), no sweep on app crash/force-kill (post-v1 systemd scope #31); a tree forking through all 4 passes can leave a child for the next sweep; post-wake output beyond the 75 ms / 256 KiB budget is dropped when a survivor floods the tty (exit event still fires). No live UI test of terminals yet — panes cannot spawn until #27.
+
+**Outcome:** accepted by the user 2026-12-25 ("nothing to test for me then" — #26 is Rust-side; app end-to-end test comes with #27). Committed and pushed on `feature/linux-port` as `91e0f6d` (not merged to `main` per the branch rule); issue #26 closed and board **#26 Done**. Next: **#27** picked up in the same session/context.
 
 ---
 ## 2026-12-25 (Linux port) — Mint 27 upgrade, board restructure, Alt+` focus fix
