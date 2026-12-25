@@ -12,12 +12,12 @@ state; see `AGENTS.md` § Board workflow for how to pick up work.
   Alt+` findings. #25 code + docs are committed up to `75b1e04`.
 - **#25 (compile gate + shortcut reachability) is Done** — user accepted the
   post-reboot retest ("All works", 2026-12-25). Code is on `feature/linux-port`
-  as `9f649a3` (not merged to `main`, per the branch rule). On Mint 27 /
+  as `be450a2` (not merged to `main`, per the branch rule). On Mint 27 /
   Ubuntu 26.04: `cargo check --all-targets` clean, `cargo test` **84 passed**,
   `npm run build` → release binary + `FlexClaude Terminal_1.0.0_amd64.deb`; app
   starts and renders (Monaco + flexlayout). Terminal panes still show "No valid
   shell configuration found" — expected until #27.
-- **Alt+` fix is committed on `feature/linux-port` as `9f649a3`** (accepted
+- **Alt+` fix is committed on `feature/linux-port` as `be450a2`** (accepted
   after retest). Two layers:
   1. **Focusing** — tao's `set_focus` is denied by Muffin's focus-stealing
      prevention after the upgrade (window maps unfocused, gets
