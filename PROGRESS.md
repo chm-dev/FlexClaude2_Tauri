@@ -5,6 +5,46 @@ done, key decisions, and outcomes. Consult on demand when you need the why or
 the proof — do **not** read this at session start; read `HANDOFF.md` first.
 
 ---
+## 2026-12-25 — Storage cleanup + dev profile `debug = 0` (ad-hoc, not a board issue)
+
+**Audit:** workspace was 13 GiB, almost all `src-tauri/target/` (debug
+9.95 GiB, release 2.02 GiB, `x86_64-pc-windows-msvc` check-only 0.22 GiB);
+`build/` was only 18 MB. Debug bloat was stale hash dirs — 41
+`flexclaude-terminal` variants (8 each of lib/bin/test-lib/test-bin, from
+check/build/test runs and the pre/post-`linux-ksni` feature change) plus
+15 zero-byte `.rmeta` files from interrupted builds — plus 1.34 GiB of
+incremental sessions. No `[profile]` sections existed, so dev used the
+default `debug = 2` (full debuginfo: 336 MB debug exe, 80–100 MB plugin
+build scripts).
+
+**Tier 1 + 2 (accepted, executed):** `cargo clean -p flexclaude-terminal`
+for both profiles, then removed `target/x86_64-pc-windows-msvc`, `build/`,
+`src-tauri/gen/schemas`, `node_modules/.vite`. Frees ~5.7 GiB. Note:
+`cargo clean -p`'s dry-run did not list the top-level exes, but the real
+clean removed them — the release `.deb` and all dependency artifacts were
+preserved. `cargo check --all-targets` passed afterwards (3 s, deps cached).
+
+**`debug = 1` vs `debug = 0` measurement** (serde dependency family,
+isolated target dirs, `opt-level = 0` throughout): debug=0 **35 MB**,
+debug=1 **56 MB**, debug=2 **56 MB** — 1 ≈ 2 (line tables dominate
+DWARF; variable info adds little at opt-level 0), and 0 saves ~35–45% of
+the debug cache. This corrected the earlier estimate that `debug = 1`
+would shrink several-fold; that shrinkage comes from release's
+`opt-level = 3` + `debug = false` combined. **Decision:** `[profile.dev]
+debug = 0` in `src-tauri/Cargo.toml`, then `cargo clean --profile debug`
+(the profile change invalidates every debug fingerprint, so the cache was
+dead weight anyway). Release cache + `.deb` deliberately kept: the dev
+profile change does not affect release fingerprints.
+
+**Caveats:** first debug build after this clean is cold (all ~344 crates);
+`RUST_BACKTRACE` / native `gdb` lose file:line and local variables
+(function names remain) — use `--config profile.dev.debug=1` for a
+one-off native debugging session, no file edit needed. tauri-pilot and
+CDP debugging are unaffected (pilot is gated on `debug_assertions`, not
+on debuginfo). Verified: isolated `serde` build with the new config
+finishes as plain `[unoptimized]` (no `+ debuginfo`) with a ~3.9 MB
+`serde_core` `.rlib`.
+
 ## 2026-12-25 (Linux port) — #36 Linux instant quake toggle, slide delay removed (accepted, committed `570bcd3`)
 
 **User request:** after #28, are there timeouts before the app is hidden/shown?

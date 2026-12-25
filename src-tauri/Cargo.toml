@@ -84,3 +84,16 @@ windows = { version = "0.62", features = [
 
 [patch.crates-io]
 portable-pty = { path = "vendor/portable-pty" }
+
+[profile.dev]
+# No DWARF debuginfo in dev builds. Measured on the serde dependency family:
+# debug=0 builds 35 MB vs 56 MB for both debug=1 and debug=2 (line tables
+# are the bulk of DWARF; level 2's variable info adds almost nothing at
+# opt-level 0), so 1 buys no meaningful saving over 2 and 0 is the only
+# level that reclaims space. Trade-off: native debugging / panic
+# backtraces lose file:line and local variables (function names remain).
+# tauri-pilot is unaffected — it is gated on `debug_assertions`
+# (lib.rs:512), a separate profile key that stays true in dev. To debug
+# natively without editing this file, override once with
+# `--config profile.dev.debug=1`. See PROGRESS.md 2026-12-25 storage entry.
+debug = 0

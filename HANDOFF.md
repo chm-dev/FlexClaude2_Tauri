@@ -44,6 +44,10 @@ state; see `AGENTS.md` § Board workflow for how to pick up work.
   the migration source and is untouched. The global ``Alt+` `` quake hotkey is held by
   whichever instance of this project is running — quit any running instance
   before launching another, or the new one exits 1.
+- **Dev profile:** `[profile.dev] debug = 0` (2026-12-25 storage cleanup;
+  see PROGRESS). First debug build is cold; backtraces/`gdb` lose file:line
+  — use `--config profile.dev.debug=1` for a one-off native session.
+  tauri-pilot is unaffected (gated on `debug_assertions`).
 - **Windows pre-check (no Windows toolchain here):** the
   `x86_64-pc-windows-msvc` Rust target is installed. `cargo check --target
   x86_64-pc-windows-msvc` compiles all Windows dependencies, then stops in
