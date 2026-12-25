@@ -5,6 +5,71 @@ done, key decisions, and outcomes. Consult on demand when you need the why or
 the proof — do **not** read this at session start; read `HANDOFF.md` first.
 
 ---
+## 2026-12-25 (Linux port) — #36 Linux instant quake toggle, slide delay removed (accepted, committed `<hash>`)
+
+**User request:** after #28, are there timeouts before the app is hidden/shown?
+If so, remove them for the Linux build. **Audit:** `window/quake.rs` `slide()`
+ran 9 frames × 16.667 ms sleeps (~150 ms); hide happened only after the loop
+(window stayed visible ~150 ms too long); show called `show()` immediately
+but the bounds save came after the loop. The 250 ms `TOGGLE_DEBOUNCE_MS` is a
+between-toggle debounce and was kept; `activate.rs` XID retry sleeps
+(20×20 ms) are focus-only and kept. (The original #36 scope was the Muffin
+slide clamp found under #28; the user re-scoped it to removing the delay.)
+
+**Implementation (only `src-tauri/src/window/quake.rs`, committed on
+`feature/linux-port` as `<hash>`, board #36 Done):** `quake_geometry_for()` extracted
+from the slide. `slide()` now dispatches: Linux `instant()`, non-Linux
+`slide_animated()` keeps the original 9-frame slide bytes-for-bytes (park,
+`animating`/generation, post-slide bounds save). Linux `instant()` bumps
+`generation` on every toggle; show = `set_size(target)`/`set_position(target)`
+(never park) → `show()` → `set_focus()` → spawn a `quake-activate` worker to
+send EWMH activation (synchronous `activate()`'s XID retries blocked the main
+loop that must process the pending map); hide = `hide()` + `config.flush()`
+immediately. `animating` is never set on Linux; bounds persist via the run
+loop's `Resized`/`Moved` saves. The geometry-unavailable/maximized fallback
+`plain()` also defers activation on Linux and now takes `ctl`; Windows
+`plain()` unchanged.
+
+**First-show focus regression and fix:** first verification pass found the
+first show left root `_NET_ACTIVE_WINDOW` on the previous app, with
+`_NET_WM_STATE_DEMANDS_ATTENTION` and `WARN: activate: no X11 window id after
+retries` (the window id was not yet available synchronously). Fixed with the
+deferred worker + generation guard (stale workers abort on a newer toggle)
+and re-verified.
+
+**Live verification (release build, isolated temp configs; no app left
+running, user config untouched):**
+- Old build hide latency: 171.3 / 162.7 / 163.1 ms; show 20.7–26.1 ms.
+- New build hide latency: 10.3 / 13.2 / 14.5 / 14.9 ms (one fast 6.1 ms);
+  show ~19–26 ms. Lead's independent check: hide 27 ms with polling overhead.
+- First-show focus after fix: window mapped 50.5 ms, `_NET_ACTIVE_WINDOW` =
+  window at 64.1 ms, `_NET_WM_STATE` = SKIP_PAGER, SKIP_TASKBAR, FOCUSED
+  (no DEMANDS_ATTENTION), `app.log` zero WARN lines.
+- First Activate after show+focus hides immediately; show → wait 350 ms →
+  hide still unmapped 1.5 s later and root active window is not the app (no
+  stale worker re-focus); normal cycles focus fine.
+- Bounds: fresh temp config gets `bounds {"x":0,"y":0,"width":2560,"height":720,"scaleFactor":1.0}`
+  after show and hide; geometry 2560×720+0+0; persists.
+- **Quake height-floor observation (pre-existing):** with an edited temp
+  config, edge/height are applied, but heights below ~42% floor at 600 px
+  (30% → 600, 40% → 600, 50% → 720, 60% → 864). The old slide called the same
+  `set_size`, so this is not a #36 regression; not fixed by #36.
+
+**Tests/build:** `cargo check --all-targets` clean; `cargo test` **123
+passed**; `npm run build` exit 0 → release binary + deb (~9.35 MiB);
+`cargo fmt --check`: changed file clean (pre-existing diffs elsewhere
+untouched). **Delegation trail:** audit + instant path (muse-glimmer xhigh),
+live verification old-vs-new (muse-glimmer), focus-fix (muse-glimmer),
+re-verification (muse-glimmer); lead independently re-ran tests and the
+first-show focus/hide check (first show active window = app, no WARN,
+hide 27 ms, bounds 2560×720+0+0). Windows slide unchanged (not built here;
+cfg-gated).
+
+**Outcome:** accepted by the user 2026-12-25; committed and pushed on
+`feature/linux-port` as `<hash>` (not merged to `main` per the branch rule);
+#36 closed, board **Done**. Next: #29 → #30.
+
+---
 ## 2026-12-25 (Linux port) — #28 Wayland refusal + linux-ksni tray + X11 verification (accepted, committed `920d5c6`)
 
 **Delegation:** #28 picked up on a new evaluation branch
