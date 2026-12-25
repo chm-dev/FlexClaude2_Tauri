@@ -1,4 +1,5 @@
-// "Open current path in Explorer" — the terminal context menu item and the
+// "Open current path in Explorer" (Windows) / "Open in File Manager"
+// (everywhere else) — the terminal context menu item and the
 // status-bar folder icon both open the focused terminal's working directory
 // in the OS file manager via the Rust `open_path_in_explorer` command
 // (commands/files.rs), which requires an existing *directory*.
@@ -83,6 +84,39 @@ export function isExplorerOpenablePath(cwd, platform = currentPlatform()) {
     return DRIVE_PATH.test(trimmed) || UNC_PATH.test(trimmed);
   }
   return POSIX_ABSOLUTE_PATH.test(trimmed);
+}
+
+// Visible file-manager wording. Windows keeps the exact pre-#29 strings
+// ("Explorer"); every non-Windows platform uses neutral "File Manager"
+// wording so Linux/macOS UI never names a Windows-only application. Pure
+// presentation only — gating (`isExplorerOpenablePath`), callbacks and the
+// Rust command names are unchanged. `platform` defaults to the running
+// platform; tests pass explicit values for deterministic cross-OS checks.
+// Non-string / unknown platforms fall back to the non-Windows wording.
+export function fileManagerName(platform = currentPlatform()) {
+  const target = typeof platform === 'string' ? platform.toLowerCase() : '';
+  return target === 'win32' ? 'Explorer' : 'File Manager';
+}
+
+// Label for the terminal context-menu item and the status-bar folder icon:
+// "Open current path in Explorer" on Windows, "Open in File Manager"
+// elsewhere (the non-Windows form drops "current path" — the wording from
+// the #29 acceptance note).
+export function openCurrentPathLabel(platform = currentPlatform()) {
+  return platformIsWindows(platform)
+    ? 'Open current path in Explorer'
+    : 'Open in File Manager';
+}
+
+// Tooltip for the editor's reveal (F15) action:
+// `Reveal <filePath> in Explorer` on Windows,
+// `Reveal <filePath> in File Manager` elsewhere.
+export function revealFileLabel(filePath, platform = currentPlatform()) {
+  return `Reveal ${filePath} in ${fileManagerName(platform)}`;
+}
+
+function platformIsWindows(platform) {
+  return typeof platform === 'string' && platform.toLowerCase() === 'win32';
 }
 
 // Directory containing `path` (`C:\dir\file.txt` → `C:\dir`, `/home/u/f` →

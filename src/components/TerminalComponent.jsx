@@ -10,7 +10,7 @@ import { useSettings } from '../hooks/useSettings.jsx';
 import { getTheme } from '../settings/themes.js';
 import { matchesBinding } from '../platform/shortcuts';
 import { captureScrollbackLines, parseHistoryEntry } from '../platform/scrollback';
-import { isExplorerOpenablePath } from '../platform/explorerPath';
+import { isExplorerOpenablePath, openCurrentPathLabel } from '../platform/explorerPath';
 import '@xterm/xterm/css/xterm.css';
 
 // Highlight colours for the search decorations. These mirror the editor's
@@ -215,7 +215,8 @@ const TerminalComponent = ({ terminalId, shellId, initialCwd, splitDisabled, onR
   const [contextMenu, setContextMenu] = useState(null);
   const contextMenuRef = useRef(null);
 
-  // "Open current path in Explorer": fetch this terminal's cwd (the
+  // "Open current path in Explorer" (Windows) / "Open in File Manager"
+  // (non-Windows): fetch this terminal's cwd (the
   // backend-reported cwd, same source as the status bar) and open it in the
   // OS file manager when it is a local directory for this platform. A cwd
   // from another OS (WSL on Windows) or a shell that has reported nothing
@@ -239,10 +240,10 @@ const TerminalComponent = ({ terminalId, shellId, initialCwd, splitDisabled, onR
     try {
       const res = await window.electronAPI.openPathInExplorer(cwd);
       if (res?.success === false) {
-        console.warn('Terminal context menu: open in Explorer failed:', res.error);
+        console.warn('Terminal context menu: open in file manager failed:', res.error);
       }
     } catch (err) {
-      console.warn('Terminal context menu: open in Explorer failed:', err);
+      console.warn('Terminal context menu: open in file manager failed:', err);
     }
   };
 
@@ -261,7 +262,7 @@ const TerminalComponent = ({ terminalId, shellId, initialCwd, splitDisabled, onR
       hasSelection: Boolean(xtermRef.current?.getSelection()),
       canOpenInExplorer: false,
     });
-    // Gate "Open current path in Explorer" on this terminal's current cwd.
+    // Gate the open-in-file-manager item on this terminal's current cwd.
     // Functional update so a menu closed (or replaced) before the fetch
     // resolves is left alone.
     fetchExplorerPath().then((cwd) => {
@@ -303,12 +304,26 @@ const TerminalComponent = ({ terminalId, shellId, initialCwd, splitDisabled, onR
     spawnAttemptRef.current?.();
   };
 
-  const copySelection = () => {
+  // Copy goes through the Rust `write_clipboard_text` first: the web
+  // `navigator.clipboard.writeText()` grant on a key gesture is not assumed
+  // (WebKitGTK), and on Linux the native write holds the X11 selection
+  // ownership for the app's lifetime. The web API is only a fallback when
+  // the native command reports failure (e.g. a platform stub).
+  const copySelection = async () => {
     const selection = xtermRef.current?.getSelection();
     if (!selection) return;
-    navigator.clipboard?.writeText(selection).catch((err) => {
+    try {
+      const res = await window.electronAPI?.writeClipboardText?.(selection);
+      if (res?.success) return;
+      if (res?.error) console.warn('Terminal: native copy failed, falling back:', res.error);
+    } catch (err) {
+      console.warn('Terminal: native copy failed, falling back:', err);
+    }
+    try {
+      await navigator.clipboard?.writeText(selection);
+    } catch (err) {
       console.warn('Terminal context menu: copy failed:', err);
-    });
+    }
   };
 
   // F3 paste: the web clipboard API hangs in this WebView2
@@ -1098,7 +1113,7 @@ const TerminalComponent = ({ terminalId, shellId, initialCwd, splitDisabled, onR
             disabled={!contextMenu.canOpenInExplorer}
             title={contextMenu.canOpenInExplorer ? undefined : 'Current path is not available in the file manager'}
             onClick={() => { closeContextMenu(); openCurrentPathInExplorer(); }}>
-            Open current path in Explorer
+            {openCurrentPathLabel()}
           </button>
           <div className="terminal-context-menu-separator" />
           <button type="button" role="menuitem" className="terminal-context-menu-item"

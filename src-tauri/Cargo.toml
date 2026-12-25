@@ -52,6 +52,17 @@ libc = "0.2"
 gtk = "0.19"
 gdkx11 = "0.19"
 x11rb = "0.13"
+# Linux clipboard (issue #29, commands/clipboard.rs): arboard's X11 backend
+# only — `default-features = false` drops image support and the Wayland
+# data-control feature (this app refuses native Wayland sessions, #28; the
+# X11 backend also covers XWayland). Windows keeps the direct Win32 path.
+arboard = { version = "3.7", default-features = false }
+# Linux file-manager reveal/open (issue #29, commands/files.rs):
+# `org.freedesktop.FileManager1` over the session D-Bus via zbus's blocking
+# API. Already locked at 5.19.0 via tauri (default features = async-io +
+# blocking-api, no extra runtime); declared here, Linux-only, so the
+# Windows dependency graph is unchanged.
+zbus = "5.19"
 # Linux tray backend (issue #28): `linux-ksni` switches tray-icon's Linux
 # impl from libappindicator (which never emits `TrayIconEvent`, so a
 # left/middle click is dead) to ksni/StatusNotifierItem, whose host sends

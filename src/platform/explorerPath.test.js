@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { currentPlatform, isExplorerOpenablePath, parentDirectoryPath } from './explorerPath.js';
+import {
+  currentPlatform,
+  fileManagerName,
+  isExplorerOpenablePath,
+  openCurrentPathLabel,
+  parentDirectoryPath,
+  revealFileLabel,
+} from './explorerPath.js';
 
 // The gate is platform-aware. Every assertion names the platform explicitly
 // so the suite behaves the same on Windows, Linux and macOS CI hosts; the
@@ -126,5 +133,62 @@ describe('parentDirectoryPath', () => {
     expect(parentDirectoryPath('')).toBeNull();
     expect(parentDirectoryPath(null)).toBeNull();
     expect(parentDirectoryPath(undefined)).toBeNull();
+  });
+});
+
+describe('file-manager labels', () => {
+  describe('on Windows (win32)', () => {
+    it('keeps the exact pre-#29 Explorer wording', () => {
+      expect(fileManagerName(WIN32)).toBe('Explorer');
+      expect(openCurrentPathLabel(WIN32)).toBe('Open current path in Explorer');
+      expect(revealFileLabel('C:\\dev\\AI\\file.txt', WIN32)).toBe(
+        'Reveal C:\\dev\\AI\\file.txt in Explorer'
+      );
+    });
+
+    it('matches win32 case-insensitively', () => {
+      expect(fileManagerName('WIN32')).toBe('Explorer');
+      expect(openCurrentPathLabel('Win32')).toBe('Open current path in Explorer');
+    });
+  });
+
+  describe('on non-Windows platforms', () => {
+    it('uses File Manager wording on Linux', () => {
+      expect(fileManagerName(LINUX)).toBe('File Manager');
+      expect(openCurrentPathLabel(LINUX)).toBe('Open in File Manager');
+      expect(revealFileLabel('/home/user/file.txt', LINUX)).toBe(
+        'Reveal /home/user/file.txt in File Manager'
+      );
+    });
+
+    it('uses File Manager wording on other non-Windows platforms', () => {
+      for (const platform of ['darwin', 'freebsd', 'unknown', '']) {
+        expect(fileManagerName(platform)).toBe('File Manager');
+        expect(openCurrentPathLabel(platform)).toBe('Open in File Manager');
+      }
+      expect(revealFileLabel('/Users/chm/file.txt', 'darwin')).toBe(
+        'Reveal /Users/chm/file.txt in File Manager'
+      );
+    });
+
+    it('never says Explorer for non-string platforms', () => {
+      for (const platform of [null, undefined, 42, {}]) {
+        expect(fileManagerName(platform)).toBe('File Manager');
+        expect(openCurrentPathLabel(platform)).toBe('Open in File Manager');
+      }
+    });
+  });
+
+  describe('defaults', () => {
+    it('default to the running platform', () => {
+      const windows = process.platform === 'win32';
+      expect(fileManagerName()).toBe(windows ? 'Explorer' : 'File Manager');
+      expect(openCurrentPathLabel()).toBe(
+        windows ? 'Open current path in Explorer' : 'Open in File Manager'
+      );
+      expect(revealFileLabel('some/file.txt')).toBe(
+        windows ? 'Reveal some/file.txt in Explorer' : 'Reveal some/file.txt in File Manager'
+      );
+    });
   });
 });

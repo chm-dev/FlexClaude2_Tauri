@@ -5,6 +5,105 @@ done, key decisions, and outcomes. Consult on demand when you need the why or
 the proof — do **not** read this at session start; read `HANDOFF.md` first.
 
 ---
+## 2026-12-25 — #29 Linux clipboard + file-manager commands (accepted, committed `<hash>`)
+
+**Issue #29** "Linux: clipboard (read+write) and file-manager commands" (size S).
+Delivered in 3 delegated pieces + this docs piece; the lead verified each piece
+live. User accepted 2026-12-25 ("Tests are green"); committed and pushed on
+`feature/linux-port` as `<hash>` (not merged to `main` per the branch rule);
+#29 closed, board **Done**. Delegated workflow: P1–P3 by subagents
+(gllimmer-turbo / muse-glimmer-1.5-30b, effort xhigh), lead verified each.
+
+**P1 — Linux clipboard** (`commands/clipboard.rs`; Linux-only `arboard 3.7`,
+`default-features=false` — X11 backend, no image/Wayland data-control; `Cargo.lock`;
+`lib.rs` registration; `electronAPICompat.js`, `TerminalComponent.jsx`,
+`electronAPICompat.test.js`):
+- `read_clipboard_text` via arboard through one process-wide `Clipboard`
+  (`OnceLock<Mutex<Option<Clipboard>>>`) so X11 selection ownership survives
+  command calls; each op runs on a detached worker thread bounded by a 3 s
+  `recv_timeout` (never blocks the IPC caller / GTK main thread); arboard's own
+  ~4 s read timeout bounds the detached worker. Timeout → `{success:false,
+  error:"clipboard operation timed out after 3000 ms"}`. Arboard errors mapped
+  to the Windows wording where meaning matches (`ContentNotAvailable` →
+  "clipboard is empty or contains no text"). Windows read path untouched.
+- New `write_clipboard_text(text)`: Linux via the same arboard handle; Windows
+  Win32 `SetClipboardData` (compile-verified only); non-Windows/non-Linux stubs
+  return unsupported.
+- Renderer copy (`copySelection`) is now native-first
+  (`window.electronAPI.writeClipboardText`), falling back to
+  `navigator.clipboard.writeText` only when the native command fails/throws —
+  so Windows copy also uses the native command first with web fallback.
+- Verified (lead): `cargo check --all-targets` clean; `cargo test` 123 → 127;
+  `npm test` 350 → 352. Live (X11 dev build + tauri-pilot, config backed
+  up/restored): `xsel` → IPC read; IPC write → `xsel -ob` shows the text
+  (static owner); in-app `ctrl+v` paste executed the clipboard command; in-app
+  `ctrl+shift+c` copy put the selected terminal row on the X clipboard with no
+  fallback warning in pilot logs; unresponsive X clipboard owner (`/tmp/dead-owner`
+  C probe) → timeout in 3.012 s, app still responsive, read recovered after
+  owner exit.
+- Known edges: on timeout the detached worker holds the clipboard mutex until
+  arboard finishes (~4 s), so a quick second read can queue; clipboard contents
+  are owned by the app while it runs (no manager fallback when the app quits);
+  Windows copy native-first path is compile-verified only;
+  `navigator.clipboard.writeText` WebKitGTK grant not directly probed
+  (native-first makes it moot).
+
+**P2 — Linux file-manager commands** (`commands/files.rs`; Linux-only
+`zbus = "5.19"`, already locked via tauri — no new packages; commands already
+registered):
+- Reveal `org.freedesktop.FileManager1.ShowItems` and open-dir `ShowFolders`
+  over the session bus via zbus blocking API; 5 s bounded detached worker;
+  fallback `xdg-open` (reveal falls back to opening the parent directory;
+  open-dir falls back to `xdg-open <dir>`); if both fail → `{success:false,
+  error}` naming both. `file://` URIs percent-encode raw bytes
+  (spaces/non-ASCII/specials), paths canonicalised; guards unchanged; Windows
+  `ShellExecuteW` paths untouched; non-Windows/non-Linux stubs re-gated.
+- Deliberate escape hatch: env var `FLEXTERM_FILEMANAGER_FORCE_XDG_OPEN`
+  (non-empty and not `0`) forces the `xdg-open` fallback (used to verify the
+  fallback live; also a manual workaround).
+- Verified (lead): `cargo test` 127 → 132 (+5: URI encoding, parent/call args,
+  force-fallback/backend selection, combined error, timeout);
+  `cargo check --all-targets` clean; live (dev + tauri-pilot):
+  `open_path_in_explorer /tmp/flexterm-p2-lead` → `{success:true}`, new Nemo
+  window `flexterm-p2-lead`; `reveal_file_in_explorer
+  '/tmp/flexterm-p2-lead/Ü dir with space/répört file.txt'` → `{success:true}`,
+  Nemo `Ü dir with space` with `répört file.txt` selected (screenshot; status
+  bar "selected (18 bytes)"); guards (`… is not a directory`, `cannot stat …`);
+  fallback exercised live with the env var. Worker also verified the `xdg-open`
+  fallback live.
+- Known edges: without FileManager1 (or no session bus) reveal silently
+  degrades to opening the parent folder without selecting the item (no user
+  indication); `xdg-open` is spawn-only, so a missing handler (not missing
+  binary) is not detected; a 5 s D-Bus timeout can still complete later and open
+  a second window after the fallback opened one; `run_with_timeout` is duplicated
+  in `files.rs` and `clipboard.rs` (small cleanup candidate).
+
+**P3 — platform-appropriate labels** (`platform/explorerPath.js` + tests,
+`TerminalComponent.jsx`, `StatusBar.jsx`, `EditorComponent.jsx`):
+- New pure helpers `fileManagerName(platform)`, `openCurrentPathLabel(platform)`,
+  `revealFileLabel(filePath, platform)` using the existing `currentPlatform()` /
+  `__APP_PLATFORM__` mechanism. Windows keeps the exact prior strings (`Open
+  current path in Explorer`, `Reveal <path> in Explorer`); Linux/other
+  non-Windows now shows `Open in File Manager` (terminal context menu +
+  status-bar folder icon title/aria-label) and `Reveal <path> in File Manager`
+  (editor F15 tooltip). `Open File location` was already neutral and is
+  unchanged. Gating/callbacks/command names untouched.
+- Verified (lead): `npm test` 352 → 358 (+6 helper tests); live snapshot:
+  status-bar button "Open in File Manager", terminal context menu item "Open in
+  File Manager", zero "Explorer" occurrences in `document.body.innerText` /
+  snapshot. Editor tooltip verified by unit tests + code only (not live).
+
+**Build / cross-platform:** lead ran the full `npm run build` (Tauri release):
+exit 0 → release binary + `FlexClaude Terminal_1.0.0_amd64.deb` (9.41 MiB).
+Final totals after P3: `cargo test` **132 passed**, `npm test` **358 passed**,
+`cargo check --all-targets` clean. Windows pre-check
+(`cargo check --target x86_64-pc-windows-msvc`) still stops at the documented
+missing `llvm-rc` (tauri-winres build script); a P1 scratch copy with only that
+step skipped passed `--all-targets`. Linux-only deps are target-gated. Windows
+read path untouched; copy is now native-first via the new Win32 write
+(compile-audited only, no Windows run here; P2's Windows diff is comments/stub
+gating only).
+
 ## 2026-12-25 — Storage cleanup + dev profile `debug = 0` (ad-hoc, not a board issue)
 
 **Audit:** workspace was 13 GiB, almost all `src-tauri/target/` (debug

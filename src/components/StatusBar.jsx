@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import '../scss/status-bar.scss';
-import { isExplorerOpenablePath, parentDirectoryPath } from '../platform/explorerPath';
+import { isExplorerOpenablePath, openCurrentPathLabel, parentDirectoryPath } from '../platform/explorerPath';
 import { formatDisplayPath } from '../platform/displayPath';
 // Bug 12: the dirty-dot decision (pure, unit-tested) — see the module note.
 import { statusBarDirtyFor } from '../platform/statusBar';
@@ -115,14 +115,15 @@ const StatusBar = ({ model, dirtyTick, isEditorDirty, layoutRevision }) => {
     try {
       const res = await window.electronAPI.openPathInExplorer(target);
       if (res?.success === false) {
-        console.warn('Status bar: open in Explorer failed:', res.error);
+        console.warn('Status bar: open in file manager failed:', res.error);
       }
     } catch (err) {
-      console.warn('Status bar: open in Explorer failed:', err);
+      console.warn('Status bar: open in file manager failed:', err);
     }
   };
 
-  // Open the focused component's current directory in Explorer, re-read
+  // Open the focused component's current directory in the file manager,
+  // re-read
   // at click time rather than trusting the last 500 ms poll. A terminal
   // falls back to the displayed path only when the re-read itself fails;
   // a successful re-read that reports no openable cwd (WSL path, cwd
@@ -160,8 +161,8 @@ const StatusBar = ({ model, dirtyTick, isEditorDirty, layoutRevision }) => {
         <button
           type="button"
           className="status-bar__open"
-          title="Open current path in Explorer"
-          aria-label="Open current path in Explorer"
+          title={openCurrentPathLabel()}
+          aria-label={openCurrentPathLabel()}
           onClick={handleOpenInExplorer}
         >
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">

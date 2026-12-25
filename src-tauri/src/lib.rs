@@ -485,6 +485,7 @@ pub fn run() {
             commands::history::load_terminal_history,
             commands::history::delete_terminal_history,
             commands::clipboard::read_clipboard_text,
+            commands::clipboard::write_clipboard_text,
             commands::files::read_text_file,
             commands::files::write_text_file,
             commands::files::reveal_file_in_explorer,
