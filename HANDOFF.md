@@ -11,7 +11,7 @@ state; see `AGENTS.md` § Board workflow for how to pick up work.
   are white with white text (`bug` + `linux`), **#34** Feature — allow disabling
   default detected shells (`enhancement`, general); both Backlog.
 - **#25, #26 and #27 are Done** — accepted and committed on `feature/linux-port`
-  (`be450a2`, `91e0f6d`, `<hash>`; not merged to `main` per the branch rule).
+  (`be450a2`, `91e0f6d`, `8381baa`; not merged to `main` per the branch rule).
   #27 delivered: Linux shells (bash/zsh/fish/sh defaults, `$SHELL` detected
   first, `/etc/shells` extras, pure PATH exec-bit scan), `/proc/<pid>/cwd` for
   every shell (no OSC 7 hooks on Unix), POSIX cwd gate, Electron config
