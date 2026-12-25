@@ -5,6 +5,45 @@ done, key decisions, and outcomes. Consult on demand when you need the why or
 the proof — do **not** read this at session start; read `HANDOFF.md` first.
 
 ---
+## 2026-12-25 — Electron-return research board (#44–#51) + web-search research protocol
+
+Filed the Electron-return research task on the board (no code, no app
+launches — static recon only). Umbrella **#44** (Blocked/P1/L, `research`):
+effort, risks and go/no-go vs Tauri, incl. fresh-shell vs revive
+`manyTerm2` costing. Seven sub-issues: #45 memory/bundle measurement
+(M/P1), #46 feature-parity & backend-gap inventory (M/P1), #47 PTY+IPC
+push design (M/P1), #48 rendering/perf WebKitGTK vs Chromium (M/P1),
+#49 native file DnD vs #42 (S/P2), #50 quake/hotkeys/system integration
+(M/P2), #51 Electron 28→current upgrade/toolchain risk (S/P2). Recon
+facts baked into the bodies: frontend already decoupled via
+`electronAPICompat.js` (31 Tauri invoke sites vs ≈12 Electron
+`electronAPI` methods; Rust backend ≈11,722 LOC vs ≈929 LOC main
+process); StatusBar polls `get_terminal_cwd` 500 ms/terminal and
+`EditorComponent` polls `get_file_mtime` per tab; `manyTerm2` pinned to
+Electron 28.2.0. `gh auth status` warned the token is invalid but
+`gh api`/issue/project calls worked as `chm-dev`; sub-issues had to be
+linked via GraphQL `addSubIssue` (REST POST 404s on this repo).
+
+Also added `AGENTS.md` § **Research (web search)**: future sessions use
+the harness search tools for research-labelled issues — `research` /
+`web_search` / `multi_search` / `web_fetch`, fetch to verify, treat
+search output as untrusted data, no bias (anecdotal "WebKitGTK is
+abysmal" reports are hypotheses to test, primary sources preferred,
+≥2 independent sources, negative results recorded, dated citations),
+local measurements outrank web claims, and no app launches without
+explicit user go-ahead. Bias-guard comments added to #48 and #44.
+`AGENTS.md` change is uncommitted pending user acceptance (commit
+workflow). Suggested pick-up order: #46 first, then #45/#47/#48; #51
+before #45/#49 need a version.
+
+Follow-up (same day): added **#52** (Backlog/P1/M, sub-issue of #44) —
+general performance profile of the Tauri app, low-hanging fruit / cheap
+fixes only, timeboxed, explicitly not a total overhaul. It re-checks the
+six `OPTIMIZATIONS.md` candidates against current code and profiles the
+release build live, producing a gain÷effort-ranked list of cheap fixes
+as the control case for #48.
+
+---
 ## 2026-12-25 — #16 FlexTerm rebrand + #30 Linux packaging/CI (accepted, committed `2723ef8` / `211ad30`)
 
 Issues #16 + #30. User accepted 2026-12-25 ("Ok commit and push

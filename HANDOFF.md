@@ -67,12 +67,13 @@ state; see `AGENTS.md` § Board workflow for how to pick up work.
   also 141 under Rust 1.95.0; `npm test` **358 passed, 25 files**;
   `cargo check --all-targets` clean; `npm run build` exit 0 (both
   bundles). Windows compile audit only (below).
-- **Next step:** finish **#43**'s remaining items — check the CI-built
-  artifacts, the clean-machine/glibc check, and the Windows build from
-  this branch. Per #23 exit criteria (user condition), the Windows build
-  must be run from this branch before merging to `main`; merge only when
-  the user asks. Then #42 (native file drop) when the user chooses, then
-  #33/#35, then #34.
+- **Next step:** finish **#43**'s remaining items (CI artifacts,
+  clean-machine/glibc check, Windows build from this branch — required
+  before merging to `main`, only when the user asks), then #42, then
+  #33/#35, then #34. Electron-return research umbrella **#44** (Blocked,
+  sub-issues #45–#51) is filed; pick up #46 first. Web research via
+  harness search tools (`AGENTS.md` § Research); no app launches until
+  the user clears the current instance. `AGENTS.md` edit uncommitted.
 - **Environment:** Linux Mint 27 (Ubuntu 26.04), glibc 2.43, X11/Cinnamon,
   NVIDIA 620.73.04; only bash/sh/dash — no zsh/fish. Live config now
   `~/.config/com.flexterm.app/config.json` (Windows:
