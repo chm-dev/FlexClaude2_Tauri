@@ -5,6 +5,25 @@ done, key decisions, and outcomes. Consult on demand when you need the why or
 the proof — do **not** read this at session start; read `HANDOFF.md` first.
 
 ---
+## 2026-12-25 (late) — #44 accepted; resume Linux port; new perf issue #55
+
+User **accepted the #44 recommendation** (stay on Tauri, no Electron return)
+and asked to record it. After the handover they reviewed the GTK 3 WebKitGTK
+~60 fps cap (WebKit bugs 199376 / 330539 explain Tauri's 62 fps vs Electron's
+144 fps) and Electron's Wayland-native support, and chose not to reopen —
+Wayland stays out of scope. `DECISION.md` updated with the acceptance;
+**#44 and #45–#52 closed Done**; **#23 and #43 moved In progress** (user will
+build Windows from `feature/linux-port` to confirm usable); research branch
+`research/electron-return-44` remains **unmerged** as evidence.
+
+Created **#55** (`enhancement`, `linux`; Backlog, Size M, P1): *Tauri perf:
+push-based cwd and file-mtime tracking (remove polling IPC)*. Baseline
+171–180 req/min idle (cwd 117/min focused terminal only; mtime 54–63/min for
+three file-backed editors); design in research branch `47-ipc.md` /
+`52-performance.md`; estimate 1.5–2.5 dev-days, target ≥90 % fewer steady-state
+requests. Order after Windows check: #55, then #42 DnD race fix.
+
+---
 ## 2026-12-25 (late) — #44 research decision: NO-GO / stay Tauri; handover docs
 
 **Delivered.** `feature/linux-port` @ `c273890`: `docs/research/electron-return/FINAL_REPORT.md`,

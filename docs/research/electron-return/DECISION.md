@@ -1,10 +1,11 @@
 # #44 decision record — do not return to Electron
 
-Date: **2026-12-25**. Owner: tauri-profiler (research synthesis); decision
-awaits user acceptance. Full evidence and reasoning: `FINAL_REPORT.md` (this
+Date: **2026-12-25**. Owner: tauri-profiler (research synthesis). **Accepted
+by the user on 2026-12-25 — stay on Tauri; no Electron migration.** Full
+evidence and reasoning: `FINAL_REPORT.md` (this
 branch) and the sub-docs on research branch `research/electron-return-44`
 (tree `dd530c9`, **not merged**). Raw evidence stays on the research branch and
-on the GitHub issues (#45–#52, all In review).
+on the GitHub issues (#45–#52, closed Done).
 
 ## Decision
 
@@ -14,6 +15,17 @@ user-session GPU-contention check. No Electron implementation is proposed
 unless the user overrides the recommendation; in that case a **fresh Electron
 shell** (not revive-`manyTerm2`) is the only variant worth considering, and the
 Windows/ConPTY + packaged/`asarUnpack` gate must be closed first.
+
+## Acceptance and post-decision note
+
+**Accepted 2026-12-25.** After handover the user reviewed the GTK 3 WebKitGTK
+~60 fps cap (WebKit bugs 199376 / 330539; Tauri measured 62 fps vs Electron
+144 fps on the 144 Hz panel) and Electron's Wayland-native support, and chose
+to keep the no-go recommendation — high-refresh/Wayland was not judged worth
+reopening. #44–#52 close Done; #23 and #43 resume (Windows build from
+`feature/linux-port` first), then Tauri performance: push-based cwd and
+file-mtime tracking (#55), then the #42 DnD race fix. The research branch stays
+unmerged as evidence.
 
 ## Criteria — pre-registered thresholds and result
 
@@ -60,23 +72,24 @@ test fails**, so the recommendation is a plain no-go, not conditional.
 
 ## Conditions / next steps
 
-1. **User accepts this recommendation** (or overrides it explicitly).
+1. **User accepted this recommendation** on 2026-12-25 — done.
 2. **Keep `research/electron-return-44` unmerged**; raw evidence and sub-docs
    stay there. These three docs (`FINAL_REPORT.md`, `DECISION.md`,
    `comments/44.md`) are the durable record on `feature/linux-port`.
 3. **User-session GPU-contention check first** (normal launch, with/without
    the local LLM loaded); if the sluggishness reproduces, capture rAF/IPC/CPU
    before any engine conclusion.
-4. **Tauri work:** #42 DnD race fix (≤ 2 days; re-trial Nemo drops); IPC push
-   refactor (1.5–2.5 days; removes 171–180 req/min); fix stale `docs/linux.md`
-   sentence (shortcut failure fatal only on Windows); Windows-only #6 only if
-   custom shells matter; then stop (no further perf/rendering work).
-5. **Post the #44 synthesis comment** (`comments/44.md`) and keep #44–#52
-   records in review until user acceptance; no code migration.
+4. **Tauri work after the Windows build check:** IPC push refactor (#55,
+   1.5–2.5 days; removes 171–180 req/min) first; then #42 DnD race fix (≤ 2
+   days; re-trial Nemo drops); fix stale `docs/linux.md` sentence (shortcut
+   failure fatal only on Windows); Windows-only #6 only if custom shells
+   matter; then stop (no further perf/rendering work).
+5. **#44–#52 are closed Done** on acceptance; synthesis comment posted
+   (`comments/44.md`); no code migration.
 
 ## Open user decisions
 
-- Accept the no-go / stay on Tauri, or override in favour of Electron.
+- **#44 is decided:** accepted — stay on Tauri. No open decision here.
 - **Windows x64 parity** stays in scope by default; a **Linux-only** return
   would be an explicit user scope decision (not priced here).
 - **Wayland** stance (app refuses native Wayland; Electron would need
