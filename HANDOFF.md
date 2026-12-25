@@ -24,8 +24,7 @@ Last updated: 2026-12-25. Health snapshot only — the board (https://github.com
 **§A deb PASS** (user-confirmed; `dpkg -V` clean, installed binary `GLIBC_2.39`); **§B clean-startup PASS** (fresh-dir migration verified: log lines, `migratedFrom`, 6 history files, old dirs untouched; fresh-install defaults also PASS (no old dirs, defaults,
   bounds-only `config.json`, no migration lines); backups in
 `~/flexterm-backups/`). Clean-machine check done (user: deb + AppImage good).
-**Remaining — user only:** Windows build (§G; required before
-merging to `main`). Fresh-install default-config change → **#53** (Backlog, minor).
+**Remaining — user only:** Windows build (§G; required before merging to `main`). Fresh-install default-config change → **#53** (Backlog, minor).
   **#42** root cause found 2026-12-25 (async read before drag-start
   race in `App.jsx`); fix deferred to its own task (PROGRESS.md).
   `docs/ci.md` edit committed in `1130895`.
