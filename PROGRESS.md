@@ -5,11 +5,11 @@ done, key decisions, and outcomes. Consult on demand when you need the why or
 the proof — do **not** read this at session start; read `HANDOFF.md` first.
 
 ---
-## 2026-12-25 — #16 FlexTerm rebrand + #30 Linux packaging/CI (accepted, committed `<hash16>` / `<hash30>`)
+## 2026-12-25 — #16 FlexTerm rebrand + #30 Linux packaging/CI (accepted, committed `2723ef8` / `211ad30`)
 
 Issues #16 + #30. User accepted 2026-12-25 ("Ok commit and push
-everything"); committed and pushed on `feature/linux-port` as `<hash16>`
-(#16) and `<hash30>` (#30); not merged to `main` per the branch rule.
+everything"); committed and pushed on `feature/linux-port` as `2723ef8`
+(#16) and `211ad30` (#30); not merged to `main` per the branch rule.
 Issues closed, board Done. Delivered in five delegated implementation
 pieces + handover docs, each verified by the lead.
 

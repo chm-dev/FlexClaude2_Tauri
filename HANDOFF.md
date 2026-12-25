@@ -5,7 +5,7 @@ Last updated: 2026-12-25. Health snapshot only — the board
 state; see `AGENTS.md` § Board workflow for how to pick up work.
 
 - **Branch `feature/linux-port`** — #16 + #30 accepted and committed on
-  this branch as `<hash16>` / `<hash30>` (pushed; not merged to `main`
+  this branch as `2723ef8` / `211ad30` (pushed; not merged to `main`
   per the branch rule; board Done). Prior work is committed here and
   Done: #25–#29, #36 (instant Linux quake toggle) and the WebGL dev
   opt-in (`e42c264`). Umbrella #23 "Linux port: full implementation" is
@@ -19,7 +19,7 @@ state; see `AGENTS.md` § Board workflow for how to pick up work.
   and point to it.** Bug **#42** (native file drop from Nemo → layout
   flaky, ~1 in 10–15; logs attached) was found while testing and is filed
   under #23; independent of #16/#30, not yet investigated.
-- **#16 FlexTerm rebrand (committed `<hash16>`).** Full cross-platform rename — this
+- **#16 FlexTerm rebrand (committed `2723ef8`).** Full cross-platform rename — this
   changed Windows identity too, it is not Windows-unchanged: `productName`
   FlexTerm, identifier `com.flexterm.app`, Cargo/`package.json` name
   `flexterm`, window title / tray tooltip / startup-error text / Wayland
@@ -39,7 +39,7 @@ state; see `AGENTS.md` § Board workflow for how to pick up work.
   `~/.config/com.flexterm.app` received the old config + 6 history files,
   old dir byte-identical, `--toggle` hides/shows one process. Old config
   state is disposable per the user — migration is a convenience.
-- **#30 Linux packaging + CI (committed `<hash30>`).** `tauri.linux.conf.json`
+- **#30 Linux packaging + CI (committed `211ad30`).** `tauri.linux.conf.json`
   now builds `["deb", "appimage"]` (Linux-only icon list incl. new
   `icons/512x512.png`, `bundle.linux.deb.desktopTemplate:
   "linux/flexterm.desktop"`); main `tauri.conf.json` untouched by
