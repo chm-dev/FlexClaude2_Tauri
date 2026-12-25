@@ -1,0 +1,28 @@
+launch pid=363256
+window=69206019
+1. startup: map=IsViewable active=69206019 tray=1 quake=1
+2. Alt+` #1 (visible+focused -> hide): map=IsUnMapped
+3. Alt+` #2 (hidden -> show): map=IsViewable active=69206019 window=69206019
+4. rapid double Alt+` (debounce 250 ms; expect hidden): map=IsUnMapped
+5. Alt+` again (expect visible): map=IsViewable
+6a. focus competitor=0x03a0003e active=60817470
+6b. Alt+` (visible+unfocused -> focus): map=IsViewable active=69206019 window=69206019
+7a. after Alt+` hide: map=IsUnMapped
+7b. second launch --toggle (expect visible): map=IsViewable
+7c. second-instance log: 2026-12-25T21:21:41.408Z single-instance: second launch argv=["/home/chm/Dev/FlexTerm/experiments/electron-return/app/node_modules/electron/dist/electron","--config-dir=/tmp/flexterm-electron-spike/hotkey","--toggle","--allow-file-access-from-files","--ozone-platform=x11","--disable-features=CalculateNativeWinOcclusion","."]
+8. plain second launch (expect still visible+focused): map=IsViewable active=69206019 window=69206019
+9a. setQuakeShortcut ctrl+alt+grave: "{\"success\":false,\"error\":\"could not register 'ctrl+alt+grave': Error processing argument at index 0, conversion failure from Control+Alt+Grave\"}"
+9b. old Alt+` after rebind (expect no change, visible): IsUnMapped
+9c. new ctrl+alt+grave (expect hidden): IsUnMapped
+9d. rebind back: "{\"success\":true,\"shortcut\":\"alt+`\"}" map=IsUnMapped
+10. adjustQuakeHeight(+10) from 50: "{\"success\":true,\"quakeHeightPercent\":60}" geometry: WIDTH=2592 HEIGHT=762 
+10b. config bounds: {'x': 0, 'y': 0, 'width': 2560, 'height': 720, 'scaleFactor': 1} settings.quakeHeightPercent=60
+11. clipboard write+read round-trip: 
+12a. openPathInExplorer(/tmp/flexterm-electron-spike): "{\"success\":true}"
+12b. Nemo windows now: 1
+12c. revealFileInExplorer(alpha.txt): "{\"success\":true}"
+13. relaunch --hidden pid=365107
+13a. --hidden startup: map=IsUnMapped geometry=WIDTH=2592 HEIGHT=762 
+13b. Alt+` on hidden start (expect visible, bounds restored): map=IsViewable geometry=WIDTH=2592 HEIGHT=906 
+14. conflict: A pid=365561 holds Alt+`; B pid=365989 (--hidden, different config) window=100663299 map=IsViewable B-log: 2026-12-25T21:22:05.279Z WARN: could not register alt+`: registration failed (in use by another app?) 
+DONE

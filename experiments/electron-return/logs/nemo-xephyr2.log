@@ -1,0 +1,6 @@
+
+(nemo:314269): Nemo-WARNING **: 21:53:54.087: Current gtk theme is not known to have nemo support (Yaru) - checking...
+
+(nemo:314269): Nemo-WARNING **: 21:53:54.213: The theme appears to have no nemo support.  Adding some...
+CinnamonDesktop-Message: 21:53:56.550: Ignoring thumbnailer with missing binary: '/usr/bin/gdk-pixbuf-thumbnailer'
+CinnamonDesktop-Message: 21:53:56.579: Ignoring thumbnailer with missing binary: '/usr/bin/gdk-pixbuf-thumbnailer'

@@ -1,0 +1,23 @@
+PID: 343439
+Root PID: 343439
+Root command: /home/chm/Dev/FlexTerm/experiments/electron-return/app/node_modules/electron/dist/electron --config-dir=/tmp/flexterm-electron-spike/mem-stressed-2 --remote-debugging-port=9335 --remote-allow-origins=* --no-quake .
+Processes in tree (including root): 16
+---
+  PID 343439 (parent 343435)  169.01 MB  /home/chm/Dev/FlexTerm/experiments/electron-return/app/node_modules/electron/dist/electron --config-dir=/tmp/flexterm-electron-spike/mem-stressed-2 --remote-debugging-port=9335 --remote-allow-origins=* --no-quake .
+  PID 343453 (parent 343439)   58.50 MB  /home/chm/Dev/FlexTerm/experiments/electron-return/app/node_modules/electron/dist/electron --type=zygote --no-zygote-sandbox
+  PID 343568 (parent 343439)    8.58 MB  /usr/bin/bash
+  PID 343619 (parent 343439)    8.62 MB  /usr/bin/bash
+  PID 343454 (parent 343439)   59.30 MB  /home/chm/Dev/FlexTerm/experiments/electron-return/app/node_modules/electron/dist/electron --type=zygote
+  PID 343626 (parent 343439)    8.55 MB  /usr/bin/bash
+  PID 343599 (parent 343439)    8.57 MB  /usr/bin/bash
+  PID 343577 (parent 343439)    8.61 MB  /usr/bin/bash
+  PID 343589 (parent 343439)    8.57 MB  /usr/bin/bash
+  PID 343493 (parent 343439)   82.90 MB  /home/chm/Dev/FlexTerm/experiments/electron-return/app/node_modules/electron/dist/electron --type=utility --utility-sub-type=network.mojom.NetworkService --lang=en-US --service-sandbox-type=none --enable-crash-reporter=e2c4c9d6-8e4f-41cb-9c6d-8ea680373d46,no_channel --user-data-dir=/tmp/flexterm-electron-spike/mem-stressed-2 --shared-files=v8_context_snapshot_data:100 --field-trial-handle=3,i,2805623339030986697,2680100544860911605,262144 --enable-features=GlobalShortcutsPortalPreferredTrigger,PdfUseShowSaveFilePicker --disable-features=CalculateNativeWinOcclusion,DropInputEventsWhilePaintHolding,LocalNetworkAccessChecks,ScreenAIOCREnabled,SpareRendererForSitePerProcess,TraceSiteInstanceGetProcessCreation --variations-seed-version --pseudonymization-salt-handle=7,i,2764671787357385165,6744396825652029673,4 --trace-process-track-uuid=3190708989122997041
+  PID 343580 (parent 343439)    8.57 MB  /usr/bin/bash
+  PID 343609 (parent 343439)    8.62 MB  /usr/bin/bash
+  PID 343491 (parent 343453)  306.73 MB  /home/chm/Dev/FlexTerm/experiments/electron-return/app/node_modules/electron/dist/electron --type=gpu-process --gpu-recent-crash-count=0 --ozone-platform=x11 --enable-crash-reporter=e2c4c9d6-8e4f-41cb-9c6d-8ea680373d46,no_channel --user-data-dir=/tmp/flexterm-electron-spike/mem-stressed-2 --gpu-preferences=YAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAASAAAAAAAAAABAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAAAEAAAAAAAAACAAAAAAAAAAMAAAAAQAAAAAAAAAAAAAACAAAAAAAAAAIAAAAAAAAAA== --shared-files --field-trial-handle=3,i,2805623339030986697,2680100544860911605,262144 --enable-features=GlobalShortcutsPortalPreferredTrigger,PdfUseShowSaveFilePicker --disable-features=CalculateNativeWinOcclusion,DropInputEventsWhilePaintHolding,LocalNetworkAccessChecks,ScreenAIOCREnabled,SpareRendererForSitePerProcess,TraceSiteInstanceGetProcessCreation --variations-seed-version --pseudonymization-salt-handle=7,i,2764671787357385165,6744396825652029673,4 --trace-process-track-uuid=3190708988185955192
+  PID 343457 (parent 343454)   14.27 MB  /home/chm/Dev/FlexTerm/experiments/electron-return/app/node_modules/electron/dist/electron --type=zygote
+  PID 343533 (parent 343491)   33.34 MB  /home/chm/Dev/FlexTerm/experiments/electron-return/app/node_modules/electron/dist/electron --type=broker
+  PID 343500 (parent 343457)  196.03 MB  /home/chm/Dev/FlexTerm/experiments/electron-return/app/node_modules/electron/dist/electron --type=renderer --enable-crash-reporter=e2c4c9d6-8e4f-41cb-9c6d-8ea680373d46,no_channel --user-data-dir=/tmp/flexterm-electron-spike/mem-stressed-2 --app-path=/home/chm/Dev/FlexTerm/experiments/electron-return/app --enable-sandbox --allow-file-access-from-files --remote-debugging-port=9335 --ozone-platform=x11 --lang=en-US --num-raster-threads=4 --enable-main-frame-before-activation --renderer-client-id=4 --launch-time-ticks=21294755922 --shared-files=v8_context_snapshot_data:100 --field-trial-handle=3,i,2805623339030986697,2680100544860911605,262144 --enable-features=GlobalShortcutsPortalPreferredTrigger,PdfUseShowSaveFilePicker --disable-features=CalculateNativeWinOcclusion,DropInputEventsWhilePaintHolding,LocalNetworkAccessChecks,ScreenAIOCREnabled,SpareRendererForSitePerProcess,TraceSiteInstanceGetProcessCreation --variations-seed-version --pseudonymization-salt-handle=7,i,2764671787357385165,6744396825652029673,4 --trace-process-track-uuid=3190708990060038890
+---
+Total memory (RSS): 988.77 MB

@@ -1,0 +1,20 @@
+
+DevTools listening on ws://127.0.0.1:9335/devtools/browser/24380eb5-0ac0-4560-bb80-87f15ad96d3f
+2026-12-25T20:46:18.933Z quake: registration skipped (--no-quake)
+2026-12-25T20:46:18.934Z WARN: could not register alt+`: disabled by --no-quake (measurement run)
+2026-12-25T20:46:18.934Z session: XDG_SESSION_TYPE=x11 WAYLAND_DISPLAY=
+2026-12-25T20:46:18.934Z startup: args=[".","--config-dir=/tmp/flexterm-electron-spike/dnd2","--remote-debugging-port=9335","--remote-allow-origins=*","--no-quake"] hidden=false config=/tmp/flexterm-electron-spike/dnd2
+(electron) 'console-message' arguments are deprecated and will be removed. Please use Event<WebContentsConsoleMessageEventParams> object instead.
+[210848:1225/214618.997184:ERROR:dbus/object_proxy.cc:589] Failed to call method: org.freedesktop.DBus.Properties.Get: object_path= /org/freedesktop/portal/desktop: org.freedesktop.DBus.Error.InvalidArgs: No such interface “org.freedesktop.portal.FileChooser”
+2026-12-25T20:46:19.025Z window: loaded /home/chm/Dev/FlexTerm/experiments/electron-return/build/index.html
+2026-12-25T20:46:19.033Z window: shown
+2026-12-25T20:46:19.034Z tray: created
+MESA-LOADER: failed to open dri: /usr/lib/x86_64-linux-gnu/gbm/dri_gbm.so: cannot open shared object file: Permission denied (search paths /usr/lib/x86_64-linux-gnu/gbm, suffix _gbm)
+2026-12-25T20:46:19.897Z terminal: spawned terminal-1 /usr/bin/bash pid=210952 cwd=/home/chm
+2026-12-25T20:46:19.902Z terminal: spawned terminal-2 /usr/bin/bash pid=210955 cwd=/home/chm
+2026-12-25T20:46:19.906Z terminal: spawned terminal-3 /usr/bin/bash pid=210960 cwd=/home/chm
+2026-12-25T20:46:19.912Z terminal: spawned terminal-4 /usr/bin/bash pid=210966 cwd=/home/chm
+2026-12-25T20:48:11.194Z terminal: exit terminal-4 code=0 closing=false
+2026-12-25T20:48:11.194Z terminal: exit terminal-3 code=0 closing=false
+2026-12-25T20:48:11.194Z terminal: exit terminal-2 code=0 closing=false
+2026-12-25T20:48:11.194Z terminal: exit terminal-1 code=0 closing=false

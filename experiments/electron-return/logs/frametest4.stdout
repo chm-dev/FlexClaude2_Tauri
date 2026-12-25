@@ -1,0 +1,21 @@
+
+DevTools listening on ws://127.0.0.1:9340/devtools/browser/cf2d4621-6f4f-454e-b97c-3846b6e80b3a
+2026-12-25T21:05:16.262Z quake: registration skipped (--no-quake)
+2026-12-25T21:05:16.263Z WARN: could not register alt+`: disabled by --no-quake (measurement run)
+2026-12-25T21:05:16.263Z session: XDG_SESSION_TYPE=x11 WAYLAND_DISPLAY=
+2026-12-25T21:05:16.263Z startup: args=[".","--config-dir=/tmp/flexterm-electron-spike/frametest4","--remote-debugging-port=9340","--remote-allow-origins=*","--no-quake"] hidden=false config=/tmp/flexterm-electron-spike/frametest4
+(electron) 'console-message' arguments are deprecated and will be removed. Please use Event<WebContentsConsoleMessageEventParams> object instead.
+[333108:1225/220516.293113:ERROR:dbus/object_proxy.cc:589] Failed to call method: org.freedesktop.DBus.Properties.Get: object_path= /org/freedesktop/portal/desktop: org.freedesktop.DBus.Error.InvalidArgs: No such interface “org.freedesktop.portal.FileChooser”
+2026-12-25T21:05:16.305Z window: loaded /home/chm/Dev/FlexTerm/experiments/electron-return/build/index.html
+2026-12-25T21:05:16.306Z window: shown
+2026-12-25T21:05:16.306Z tray: created
+MESA-LOADER: failed to open dri: /usr/lib/x86_64-linux-gnu/gbm/dri_gbm.so: cannot open shared object file: Permission denied (search paths /usr/lib/x86_64-linux-gnu/gbm, suffix _gbm)
+2026-12-25T21:05:17.040Z terminal: spawned terminal-1 /usr/bin/bash pid=333212 cwd=/home/chm
+2026-12-25T21:05:17.043Z terminal: spawned terminal-2 /usr/bin/bash pid=333216 cwd=/home/chm
+2026-12-25T21:05:17.046Z terminal: spawned terminal-3 /usr/bin/bash pid=333221 cwd=/home/chm
+2026-12-25T21:05:17.049Z terminal: spawned terminal-4 /usr/bin/bash pid=333229 cwd=/home/chm
+2026-12-25T21:06:07.086Z terminal: exit terminal-4 code=0 closing=false
+2026-12-25T21:06:07.086Z terminal: exit terminal-2 code=0 closing=false
+2026-12-25T21:06:07.086Z terminal: exit terminal-3 code=0 closing=false
+2026-12-25T21:06:07.086Z terminal: exit terminal-1 code=0 closing=false
+2026-12-25T21:06:07.086Z config: write failed: ENOENT: no such file or directory, rename '/tmp/flexterm-electron-spike/frametest4/config.json.tmp' -> '/tmp/flexterm-electron-spike/frametest4/config.json'

@@ -1,0 +1,14 @@
+
+DevTools listening on ws://127.0.0.1:9336/devtools/browser/b1eee6b3-dcd9-44ad-bce2-b7aece9726b0
+2026-12-25T21:21:52.046Z quake: register 'alt+`' as 'Alt+`' -> true
+2026-12-25T21:21:52.047Z session: XDG_SESSION_TYPE=x11 WAYLAND_DISPLAY=
+2026-12-25T21:21:52.048Z startup: args=[".","--config-dir=/tmp/flexterm-electron-spike/hotkey","--remote-debugging-port=9336","--remote-allow-origins=*","--hidden"] hidden=true config=/tmp/flexterm-electron-spike/hotkey
+(electron) 'console-message' arguments are deprecated and will be removed. Please use Event<WebContentsConsoleMessageEventParams> object instead.
+[365107:1225/222152.079626:ERROR:dbus/object_proxy.cc:589] Failed to call method: org.freedesktop.DBus.Properties.Get: object_path= /org/freedesktop/portal/desktop: org.freedesktop.DBus.Error.InvalidArgs: No such interface “org.freedesktop.portal.FileChooser”
+2026-12-25T21:21:52.089Z window: loaded /home/chm/Dev/FlexTerm/experiments/electron-return/build/index.html
+2026-12-25T21:21:52.089Z window: hidden start
+2026-12-25T21:21:52.090Z tray: created
+MESA-LOADER: failed to open dri: /usr/lib/x86_64-linux-gnu/gbm/dri_gbm.so: cannot open shared object file: Permission denied (search paths /usr/lib/x86_64-linux-gnu/gbm, suffix _gbm)
+2026-12-25T21:21:52.265Z terminal: spawned terminal-1 /usr/bin/bash pid=365196 cwd=/home/chm
+2026-12-25T21:21:55.236Z quake: show {"x":0,"y":0,"width":2560,"height":864}
+2026-12-25T21:21:56.124Z terminal: exit terminal-1 code=0 closing=false

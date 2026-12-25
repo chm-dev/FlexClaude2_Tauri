@@ -1,0 +1,31 @@
+=== basic rep 1 ===
+main_pid=334568
+mounted: {x:4,m:3,s:1,c:8,h:false,v:visible}
+echo-file: TYPED_ECHO_OK_basic_1
+--- basic rep 1 done ---
+=== basic rep 2 ===
+main_pid=336464
+mounted: {x:4,m:3,s:1,c:8,h:false,v:visible}
+echo-file: TYPED_ECHO_OK_basic_2
+--- basic rep 2 done ---
+=== basic rep 3 ===
+main_pid=338299
+mounted: {x:4,m:3,s:1,c:8,h:false,v:visible}
+echo-file: TYPED_ECHO_OK_basic_3
+--- basic rep 3 done ---
+=== stressed rep 1 ===
+main_pid=340283
+mounted: {x:8,m:3,s:1,c:16,h:false,v:visible}
+echo-file: TYPED_ECHO_OK_stressed_1
+--- stressed rep 1 done ---
+=== stressed rep 2 ===
+main_pid=343439
+mounted: {x:8,m:3,s:1,c:16,h:false,v:visible}
+echo-file: TYPED_ECHO_OK_stressed_2
+--- stressed rep 2 done ---
+=== stressed rep 3 ===
+main_pid=346718
+mounted: {x:8,m:3,s:1,c:16,h:false,v:visible}
+echo-file: TYPED_ECHO_OK_stressed_3
+--- stressed rep 3 done ---
+BATCH_DONE

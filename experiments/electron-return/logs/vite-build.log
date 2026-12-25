@@ -1,0 +1,121 @@
+vite v5.4.21 building for production...
+transforming...
+✓ 1579 modules transformed.
+rendering chunks...
+computing gzip size...
+experiments/electron-return/build/index.html                                    0.91 kB │ gzip:     0.53 kB
+experiments/electron-return/build/assets/codicon-MIjLT6Vj.ttf                 154.52 kB
+experiments/electron-return/build/assets/json.worker-C04ki_ZR.js              444.68 kB
+experiments/electron-return/build/assets/html.worker-zCo_pmB2.js              750.59 kB
+experiments/electron-return/build/assets/css.worker-WQtCIRT4.js             1,091.78 kB
+experiments/electron-return/build/assets/ts.worker-g9NBbaWi.js              7,075.15 kB
+experiments/electron-return/build/assets/StatusBar-MVyO4-AP.css                 0.80 kB │ gzip:     0.40 kB
+experiments/electron-return/build/assets/TopBar-DxmDvx7w.css                    0.85 kB │ gzip:     0.45 kB
+experiments/electron-return/build/assets/TerminalComponent-LZoznX6r.css         4.08 kB │ gzip:     1.67 kB
+experiments/electron-return/build/assets/index-BsBYN6Qy.css                    39.91 kB │ gzip:     6.58 kB
+experiments/electron-return/build/assets/SpreadsheetComponent-4zfA6_yO.css     50.58 kB │ gzip:     8.51 kB
+experiments/electron-return/build/assets/EditorComponent-Z3MumMHy.css         180.17 kB │ gzip:    28.17 kB
+experiments/electron-return/build/assets/azcli-Y6nb8tq_.js                      0.71 kB │ gzip:     0.28 kB
+experiments/electron-return/build/assets/javascript-CO2_YWu2.js                 0.88 kB │ gzip:     0.48 kB
+experiments/electron-return/build/assets/ini-CWGZJIwx.js                        0.96 kB │ gzip:     0.50 kB
+experiments/electron-return/build/assets/themes-UNsRBHyV.js                     1.14 kB │ gzip:     0.54 kB
+experiments/electron-return/build/assets/explorerPath-VtnyuJYA.js               1.17 kB │ gzip:     0.60 kB
+experiments/electron-return/build/assets/workers-B1Xb5G4W.js                    1.24 kB │ gzip:     0.57 kB
+experiments/electron-return/build/assets/csp-D-4FJmMZ.js                        1.28 kB │ gzip:     0.49 kB
+experiments/electron-return/build/assets/pla-DSh2-awV.js                        1.55 kB │ gzip:     0.61 kB
+experiments/electron-return/build/assets/scheme-BPhDTwHR.js                     1.63 kB │ gzip:     0.78 kB
+experiments/electron-return/build/assets/flow9-BeJ5waoc.js                      1.67 kB │ gzip:     0.81 kB
+experiments/electron-return/build/assets/sb-BBc9UKZt.js                         1.69 kB │ gzip:     0.79 kB
+experiments/electron-return/build/assets/bat-BwHxbl9M.js                        1.71 kB │ gzip:     0.83 kB
+experiments/electron-return/build/assets/CommandPalette-BCwxPRCN.js             1.72 kB │ gzip:     0.84 kB
+experiments/electron-return/build/assets/dockerfile-BG73LgW2.js                 1.73 kB │ gzip:     0.63 kB
+experiments/electron-return/build/assets/pascaligo-DtZ0uQbO.js                  1.86 kB │ gzip:     0.87 kB
+experiments/electron-return/build/assets/TopBar-BqK4Wqae.js                     1.97 kB │ gzip:     0.89 kB
+experiments/electron-return/build/assets/lua-Cyyb5UIc.js                        1.99 kB │ gzip:     0.89 kB
+experiments/electron-return/build/assets/xml-DffDWmbP.js                        2.00 kB │ gzip:     0.78 kB
+experiments/electron-return/build/assets/cameligo-Bf6VGUru.js                   2.05 kB │ gzip:     0.92 kB
+experiments/electron-return/build/assets/graphql-BxJiqAUM.js                    2.12 kB │ gzip:     0.99 kB
+experiments/electron-return/build/assets/objective-c-BDtDVThU.js                2.26 kB │ gzip:     1.02 kB
+experiments/electron-return/build/assets/lexon-OrD6JF1K.js                      2.30 kB │ gzip:     0.89 kB
+experiments/electron-return/build/assets/bicep-CFznDFnq.js                      2.40 kB │ gzip:     0.93 kB
+experiments/electron-return/build/assets/sparql-CJmd_6j2.js                     2.41 kB │ gzip:     1.12 kB
+experiments/electron-return/build/assets/mips-CiqrrVzr.js                       2.44 kB │ gzip:     1.03 kB
+experiments/electron-return/build/assets/StatusBar-CRF1jGRg.js                  2.48 kB │ gzip:     1.19 kB
+experiments/electron-return/build/assets/go-acbASCJo.js                         2.52 kB │ gzip:     1.11 kB
+experiments/electron-return/build/assets/sophia-CnS9iZB_.js                     2.63 kB │ gzip:     1.17 kB
+experiments/electron-return/build/assets/typespec-Btyra-wh.js                   2.66 kB │ gzip:     1.05 kB
+experiments/electron-return/build/assets/m3-B8OfTtLu.js                         2.68 kB │ gzip:     1.28 kB
+experiments/electron-return/build/assets/fsharp-PahG7c26.js                     2.85 kB │ gzip:     1.28 kB
+experiments/electron-return/build/assets/pascal-vHIfCaH5.js                     2.86 kB │ gzip:     1.36 kB
+experiments/electron-return/build/assets/shell-DiJ1NA_G.js                      2.94 kB │ gzip:     1.16 kB
+experiments/electron-return/build/assets/r-j7ic8hl3.js                          2.99 kB │ gzip:     1.24 kB
+experiments/electron-return/build/assets/qsharp-Bw9ernYp.js                     3.05 kB │ gzip:     1.37 kB
+experiments/electron-return/build/assets/java-CXBNlu9o.js                       3.08 kB │ gzip:     1.36 kB
+experiments/electron-return/build/assets/powershell-COWaemsV.js                 3.13 kB │ gzip:     1.34 kB
+experiments/electron-return/build/assets/cssMode-wWRp6l-E.js                    3.14 kB │ gzip:     1.20 kB
+experiments/electron-return/build/assets/cypher-cTPe9QuQ.js                     3.25 kB │ gzip:     1.40 kB
+experiments/electron-return/build/assets/kotlin-s7OhZKlX.js                     3.26 kB │ gzip:     1.43 kB
+experiments/electron-return/build/assets/redis-Bu5POkcn.js                      3.42 kB │ gzip:     1.44 kB
+experiments/electron-return/build/assets/tcl-Dm6ycUr_.js                        3.43 kB │ gzip:     1.33 kB
+experiments/electron-return/build/assets/coffee-Bd8akH9Z.js                     3.45 kB │ gzip:     1.26 kB
+experiments/electron-return/build/assets/hcl-DtV1sZF8.js                        3.45 kB │ gzip:     1.45 kB
+experiments/electron-return/build/assets/liquid-BZKoQz6X.js                     3.55 kB │ gzip:     1.47 kB
+experiments/electron-return/build/assets/htmlMode-K-e1h3xJ.js                   3.60 kB │ gzip:     1.31 kB
+experiments/electron-return/build/assets/yaml-CLpoI4Ry.js                       3.61 kB │ gzip:     1.33 kB
+experiments/electron-return/build/assets/markdown-BFxVWTOG.js                   3.65 kB │ gzip:     1.35 kB
+experiments/electron-return/build/assets/restructuredtext-CqXO7rUv.js           3.75 kB │ gzip:     1.33 kB
+experiments/electron-return/build/assets/less-9HpZscsL.js                       3.76 kB │ gzip:     1.38 kB
+experiments/electron-return/build/assets/python-CJwDhrts.js                     3.79 kB │ gzip:     1.50 kB
+experiments/electron-return/build/assets/apex-DNDY2TF8.js                       3.82 kB │ gzip:     1.73 kB
+experiments/electron-return/build/assets/rust-BzKRNQWT.js                       4.02 kB │ gzip:     1.79 kB
+experiments/electron-return/build/assets/dart-BOtBlQCF.js                       4.11 kB │ gzip:     1.61 kB
+experiments/electron-return/build/assets/css-DdJfP1eB.js                        4.37 kB │ gzip:     1.34 kB
+experiments/electron-return/build/assets/csharp-Co3qMtFm.js                     4.39 kB │ gzip:     1.69 kB
+experiments/electron-return/build/assets/mdx-BRylLBNv.js                        4.39 kB │ gzip:     1.26 kB
+experiments/electron-return/build/assets/html-Ylda-XAw.js                       4.60 kB │ gzip:     1.21 kB
+experiments/electron-return/build/assets/pug-8SOpv6rk.js                        4.69 kB │ gzip:     1.61 kB
+experiments/electron-return/build/assets/msdax-DmeGPVcC.js                      4.77 kB │ gzip:     1.91 kB
+experiments/electron-return/build/assets/typescript-C4ltjgJF.js                 4.98 kB │ gzip:     1.99 kB
+experiments/electron-return/build/assets/swift-Bqt4WxQ4.js                      5.03 kB │ gzip:     2.06 kB
+experiments/electron-return/build/assets/cpp-BbWJElDN.js                        5.16 kB │ gzip:     2.06 kB
+experiments/electron-return/build/assets/ecl-BEgZUVRK.js                        5.20 kB │ gzip:     2.19 kB
+experiments/electron-return/build/assets/vb-Db0cS2oM.js                         5.65 kB │ gzip:     2.02 kB
+experiments/electron-return/build/assets/twig-Csy3S7wG.js                       5.84 kB │ gzip:     1.49 kB
+experiments/electron-return/build/assets/scss-CBJaRo0y.js                       6.27 kB │ gzip:     1.71 kB
+experiments/electron-return/build/assets/handlebars-CVIReMyd.js                 6.36 kB │ gzip:     1.42 kB
+experiments/electron-return/build/assets/julia-cl7-CwDS.js                      6.96 kB │ gzip:     2.62 kB
+experiments/electron-return/build/assets/scala-D9hQfWCl.js                      7.18 kB │ gzip:     2.06 kB
+experiments/electron-return/build/assets/wgsl-BTesnYfV.js                       7.21 kB │ gzip:     2.72 kB
+experiments/electron-return/build/assets/st-CHwy0fLd.js                         7.26 kB │ gzip:     2.21 kB
+experiments/electron-return/build/assets/systemverilog-Bs9z6M-B.js              7.47 kB │ gzip:     2.72 kB
+experiments/electron-return/build/assets/postiats-CocnycG-.js                   7.72 kB │ gzip:     2.40 kB
+experiments/electron-return/build/assets/php-BBUBE1dy.js                        7.89 kB │ gzip:     2.04 kB
+experiments/electron-return/build/assets/perl-Ub6l9XKa.js                       8.12 kB │ gzip:     3.10 kB
+experiments/electron-return/build/assets/ruby-zBfavPgS.js                       8.37 kB │ gzip:     2.54 kB
+experiments/electron-return/build/assets/razor-gnVI4aGO.js                      8.37 kB │ gzip:     2.11 kB
+experiments/electron-return/build/assets/protobuf-Brw8urJB.js                   8.91 kB │ gzip:     2.04 kB
+experiments/electron-return/build/assets/clojure-Dnu-v4kV.js                    9.51 kB │ gzip:     3.57 kB
+experiments/electron-return/build/assets/sql-ClhHkBeG.js                       10.16 kB │ gzip:     3.79 kB
+experiments/electron-return/build/assets/elixir-B99a8Jiy.js                    10.22 kB │ gzip:     2.53 kB
+experiments/electron-return/build/assets/mysql-C_tMU-Nz.js                     11.14 kB │ gzip:     4.01 kB
+experiments/electron-return/build/assets/redshift-Bs9aos_-.js                  11.66 kB │ gzip:     4.30 kB
+experiments/electron-return/build/assets/SettingsModal-DH6Wdz6k.js             11.91 kB │ gzip:     3.39 kB
+experiments/electron-return/build/assets/jsonMode-BzD6O9Gd.js                  12.52 kB │ gzip:     4.62 kB
+experiments/electron-return/build/assets/pgsql-BlNEE0v7.js                     13.33 kB │ gzip:     4.46 kB
+experiments/electron-return/build/assets/abap-DLDM7-KI.js                      14.03 kB │ gzip:     5.27 kB
+experiments/electron-return/build/assets/freemarker2-CeuV1Zny.js               15.67 kB │ gzip:     3.96 kB
+experiments/electron-return/build/assets/powerquery-tScXyioY.js                16.80 kB │ gzip:     4.81 kB
+experiments/electron-return/build/assets/solidity-Db0IVjzk.js                  18.46 kB │ gzip:     4.41 kB
+experiments/electron-return/build/assets/tsMode-D75sulqN.js                    22.09 kB │ gzip:     6.29 kB
+experiments/electron-return/build/assets/lspLanguageFeatures-C9vmkHD0.js       28.69 kB │ gzip:     7.74 kB
+experiments/electron-return/build/assets/index-zvjnkQbS.js                    301.80 kB │ gzip:    88.50 kB
+experiments/electron-return/build/assets/TerminalComponent-COtLNryk.js        421.49 kB │ gzip:   106.59 kB
+experiments/electron-return/build/assets/SpreadsheetComponent-D96k748t.js   2,393.92 kB │ gzip:   597.61 kB
+experiments/electron-return/build/assets/EditorComponent-CGnn4pV-.js        4,211.86 kB │ gzip: 1,085.99 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 17.42s
+exit=0

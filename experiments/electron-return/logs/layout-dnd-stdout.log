@@ -1,0 +1,15 @@
+
+DevTools listening on ws://127.0.0.1:9338/devtools/browser/8d6ab567-6de4-4e74-bd0c-cd6b427fdeb5
+2026-12-25T20:52:45.073Z quake: registration skipped (--no-quake)
+2026-12-25T20:52:45.075Z WARN: could not register alt+`: disabled by --no-quake (measurement run)
+2026-12-25T20:52:45.075Z session: XDG_SESSION_TYPE=x11 WAYLAND_DISPLAY=
+2026-12-25T20:52:45.076Z startup: args=[".","--config-dir=/tmp/flexterm-electron-spike/layout-dnd","--remote-debugging-port=9338","--remote-allow-origins=*","--no-quake"] hidden=false config=/tmp/flexterm-electron-spike/layout-dnd
+(electron) 'console-message' arguments are deprecated and will be removed. Please use Event<WebContentsConsoleMessageEventParams> object instead.
+[310702:1225/215245.108088:ERROR:dbus/object_proxy.cc:589] Failed to call method: org.freedesktop.DBus.Properties.Get: object_path= /org/freedesktop/portal/desktop: org.freedesktop.DBus.Error.InvalidArgs: No such interface “org.freedesktop.portal.FileChooser”
+2026-12-25T20:52:45.134Z window: loaded /home/chm/Dev/FlexTerm/experiments/electron-return/build/index.html
+2026-12-25T20:52:45.135Z window: shown
+2026-12-25T20:52:45.135Z tray: created
+[310740:1225/215245.227447:ERROR:gpu/command_buffer/service/context_group.cc:148] ContextResult::kFatalFailure: WebGL2 blocklisted
+2026-12-25T20:52:45.256Z terminal: spawned terminal-1 /usr/bin/bash pid=311423 cwd=/home/chm
+[310740:1225/215329.660458:ERROR:ui/gfx/x/connection.cc:64] X connection error received.
+[310740:1225/215329.660472:ERROR:ui/gfx/x/connection.cc:64] X connection error received.

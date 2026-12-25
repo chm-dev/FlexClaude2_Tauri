@@ -1,0 +1,31 @@
+=== tauri basic rep 1 ===
+main_pid=349824
+mounted: {x:4,m:3,s:1}
+echo-file: MISSING
+--- tauri basic rep 1 done ---
+=== tauri basic rep 2 ===
+main_pid=351394
+mounted: {x:4,m:3,s:1}
+echo-file: MISSING
+--- tauri basic rep 2 done ---
+=== tauri basic rep 3 ===
+main_pid=352984
+mounted: {x:4,m:3,s:1}
+echo-file: MISSING
+--- tauri basic rep 3 done ---
+=== tauri stressed rep 1 ===
+main_pid=354631
+mounted: {x:8,m:3,s:1}
+echo-file: MISSING
+--- tauri stressed rep 1 done ---
+=== tauri stressed rep 2 ===
+main_pid=357611
+mounted: {x:8,m:3,s:1}
+echo-file: TYPED_ECHO_OK_stressed_2
+--- tauri stressed rep 2 done ---
+=== tauri stressed rep 3 ===
+main_pid=360394
+mounted: {x:8,m:3,s:1}
+echo-file: MISSING
+--- tauri stressed rep 3 done ---
+TAURI_BATCH_DONE

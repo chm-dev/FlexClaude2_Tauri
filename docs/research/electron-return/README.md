@@ -81,3 +81,13 @@ RSS and say so.
   big effort on it — use the working Electron 28.3.3 for the spike, record the
   upgrade breakage as migration cost, label the version, and treat results as
   provisional (we may return to measurement).
+- 2026-12-25 22:28 (user note, **GPU-contention confound**): every live
+  measurement above ran while the local llama-server serving Glimmer
+  (Muse-Glimmer-1.5-30B-INT4, **17.7 GiB VRAM**; RTX 3090 24 GiB, only
+  **5.9 GiB free**, 0 % GPU at idle sample) was loaded. Treat the Tauri
+  default-env zero-rAF/no-paint, the Electron multi-WebGL rAF collapse (~1 Hz)
+  and all performance numbers as **provisional/confounded** until the suite is
+  repeated with the model unloaded. Memory/bundle/static evidence is far less
+  GPU-sensitive but must still record the GPU state. The repeat will be run
+  before the #48/#44 synthesis; do not cite the affected figures as settled
+  engine behaviour.

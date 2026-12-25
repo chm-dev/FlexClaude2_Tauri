@@ -1,0 +1,48 @@
+{
+  "bounds": {
+    "x": 0,
+    "y": 0,
+    "width": 1600,
+    "height": 450,
+    "scaleFactor": 1
+  },
+  "layout": {
+    "global": {
+      "tabEnableClose": true,
+      "tabEnableRename": true,
+      "tabSetEnableClose": false,
+      "tabSetEnableDrop": true,
+      "tabSetEnableDrag": true,
+      "tabSetEnableRename": false,
+      "borderEnableDrop": true
+    },
+    "borders": [],
+    "layout": {
+      "type": "row",
+      "id": "#7cf93113-e7ca-48d6-9e41-640f98e884e0",
+      "children": [
+        {
+          "type": "tabset",
+          "id": "#73aa1294-4ad4-4939-b4fc-0580007d5419",
+          "weight": 70,
+          "selected": 1,
+          "children": [
+            {
+              "type": "tab",
+              "id": "terminal-1",
+              "name": "Terminal",
+              "component": "terminal"
+            },
+            {
+              "type": "tab",
+              "id": "editor-1",
+              "name": "Editor",
+              "component": "editor"
+            }
+          ],
+          "active": true
+        }
+      ]
+    }
+  }
+}

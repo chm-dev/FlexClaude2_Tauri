@@ -1,0 +1,10 @@
+{
+  "name": "flexterm-electron-spike",
+  "private": true,
+  "version": "0.0.1",
+  "main": "main.js",
+  "dependencies": {
+    "@lydell/node-pty": "1.1.0",
+    "electron": "45.8.2"
+  }
+}

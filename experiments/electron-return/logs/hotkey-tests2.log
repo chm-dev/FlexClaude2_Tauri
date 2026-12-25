@@ -1,0 +1,11 @@
+pid=366490 window= map=
+height +10 while visible: "{\"success\":true,\"quakeHeightPercent\":60}" geometry=
+bounds saved: {'x': 0, 'y': 0, 'width': 2560, 'height': 864, 'scaleFactor': 1} 60
+setQuakeShortcut(ctrl+alt+grave): "{\"success\":true,\"shortcut\":\"ctrl+alt+grave\"}"
+old Alt+` after successful rebind (expect no change: IsViewable): 
+new ctrl+alt+grave (expect hidden): 
+new ctrl+alt+grave again (expect visible): 
+rebind back alt+`: "{\"success\":true,\"shortcut\":\"alt+`\"}"
+clipboard write+read: 
+relaunch visible: map= geometry=
+DONE

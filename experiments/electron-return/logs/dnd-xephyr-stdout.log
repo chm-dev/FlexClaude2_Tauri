@@ -1,0 +1,42 @@
+
+DevTools listening on ws://127.0.0.1:9337/devtools/browser/1dc8c582-f9c5-4acf-ba38-b705c519aa1b
+2026-12-25T20:49:28.465Z quake: registration skipped (--no-quake)
+2026-12-25T20:49:28.467Z WARN: could not register alt+`: disabled by --no-quake (measurement run)
+2026-12-25T20:49:28.467Z session: XDG_SESSION_TYPE=x11 WAYLAND_DISPLAY=
+2026-12-25T20:49:28.467Z startup: args=[".","--config-dir=/tmp/flexterm-electron-spike/dnd-xephyr","--remote-debugging-port=9337","--remote-allow-origins=*","--no-quake"] hidden=false config=/tmp/flexterm-electron-spike/dnd-xephyr
+(electron) 'console-message' arguments are deprecated and will be removed. Please use Event<WebContentsConsoleMessageEventParams> object instead.
+[217130:1225/214928.496178:ERROR:dbus/object_proxy.cc:589] Failed to call method: org.freedesktop.DBus.Properties.Get: object_path= /org/freedesktop/portal/desktop: org.freedesktop.DBus.Error.InvalidArgs: No such interface “org.freedesktop.portal.FileChooser”
+2026-12-25T20:49:28.510Z window: loaded /home/chm/Dev/FlexTerm/experiments/electron-return/build/index.html
+2026-12-25T20:49:28.511Z window: shown
+2026-12-25T20:49:28.512Z tray: created
+[217169:1225/214928.580545:ERROR:gpu/command_buffer/service/context_group.cc:148] ContextResult::kFatalFailure: WebGL2 blocklisted
+[217178:1225/214928.602506:ERROR:cc/raster/one_copy_raster_buffer_provider.cc:285] Creation of StagingBuffer's SharedImage failed.
+[217178:1225/214928.602616:ERROR:cc/raster/one_copy_raster_buffer_provider.cc:285] Creation of StagingBuffer's SharedImage failed.
+[217178:1225/214928.602478:ERROR:cc/raster/one_copy_raster_buffer_provider.cc:285] Creation of StagingBuffer's SharedImage failed.
+[217178:1225/214928.602493:ERROR:cc/raster/one_copy_raster_buffer_provider.cc:285] Creation of StagingBuffer's SharedImage failed.
+[217178:1225/214928.602721:ERROR:cc/raster/one_copy_raster_buffer_provider.cc:285] Creation of StagingBuffer's SharedImage failed.
+[217178:1225/214928.602729:ERROR:cc/raster/one_copy_raster_buffer_provider.cc:285] Creation of StagingBuffer's SharedImage failed.
+[217178:1225/214928.602724:ERROR:cc/raster/one_copy_raster_buffer_provider.cc:285] Creation of StagingBuffer's SharedImage failed.
+[217178:1225/214928.602735:ERROR:cc/raster/one_copy_raster_buffer_provider.cc:285] Creation of StagingBuffer's SharedImage failed.
+[217178:1225/214928.602787:ERROR:cc/raster/one_copy_raster_buffer_provider.cc:285] Creation of StagingBuffer's SharedImage failed.
+[217178:1225/214928.602794:ERROR:cc/raster/one_copy_raster_buffer_provider.cc:285] Creation of StagingBuffer's SharedImage failed.
+[217178:1225/214928.602807:ERROR:cc/raster/one_copy_raster_buffer_provider.cc:285] Creation of StagingBuffer's SharedImage failed.
+[217178:1225/214928.602814:ERROR:cc/raster/one_copy_raster_buffer_provider.cc:285] Creation of StagingBuffer's SharedImage failed.
+[217178:1225/214928.602843:ERROR:cc/raster/one_copy_raster_buffer_provider.cc:285] Creation of StagingBuffer's SharedImage failed.
+[217178:1225/214928.602861:ERROR:cc/raster/one_copy_raster_buffer_provider.cc:285] Creation of StagingBuffer's SharedImage failed.
+[217178:1225/214928.608460:ERROR:cc/raster/one_copy_raster_buffer_provider.cc:285] Creation of StagingBuffer's SharedImage failed.
+[217178:1225/214928.608463:ERROR:cc/raster/one_copy_raster_buffer_provider.cc:285] Creation of StagingBuffer's SharedImage failed.
+[217178:1225/214928.608709:ERROR:cc/raster/one_copy_raster_buffer_provider.cc:285] Creation of StagingBuffer's SharedImage failed.
+[217178:1225/214928.608739:ERROR:cc/raster/one_copy_raster_buffer_provider.cc:285] Creation of StagingBuffer's SharedImage failed.
+[217178:1225/214928.608764:ERROR:cc/raster/one_copy_raster_buffer_provider.cc:285] Creation of StagingBuffer's SharedImage failed.
+[217178:1225/214928.608736:ERROR:cc/raster/one_copy_raster_buffer_provider.cc:285] Creation of StagingBuffer's SharedImage failed.
+[217178:1225/214928.608838:ERROR:cc/raster/one_copy_raster_buffer_provider.cc:285] Creation of StagingBuffer's SharedImage failed.
+[217178:1225/214928.608846:ERROR:cc/raster/one_copy_raster_buffer_provider.cc:285] Creation of StagingBuffer's SharedImage failed.
+[217178:1225/214928.608867:ERROR:cc/raster/one_copy_raster_buffer_provider.cc:285] Creation of StagingBuffer's SharedImage failed.
+[217178:1225/214928.608847:ERROR:cc/raster/one_copy_raster_buffer_provider.cc:285] Creation of StagingBuffer's SharedImage failed.
+2026-12-25T20:49:28.608Z terminal: spawned terminal-1 /usr/bin/bash pid=217680 cwd=/home/chm
+[217130:1225/215005.857942:ERROR:ui/gfx/x/atom_cache.cc:236] Add application/vnd.portal.filetransfer to kAtomsToCache
+[217130:1225/215005.857990:ERROR:ui/gfx/x/atom_cache.cc:236] Add application/vnd.portal.files to kAtomsToCache
+[217130:1225/215005.858626:ERROR:ui/gfx/x/atom_cache.cc:236] Add chromium/x-drag-id to kAtomsToCache
+2026-12-25T20:52:42.895Z terminal: exit terminal-1 code=0 closing=false
+2026-12-25T20:52:42.895Z config: write failed: ENOENT: no such file or directory, rename '/tmp/flexterm-electron-spike/dnd-xephyr/config.json.tmp' -> '/tmp/flexterm-electron-spike/dnd-xephyr/config.json'

@@ -1,0 +1,1 @@
+mounted: {x:4,m:3,s:1,c:8,h:false,v:visible}

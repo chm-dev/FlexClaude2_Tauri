@@ -1,0 +1,11 @@
+2026-12-25T21:21:59.271Z quake: register 'alt+`' as 'Alt+`' -> true
+2026-12-25T21:21:59.272Z session: XDG_SESSION_TYPE=x11 WAYLAND_DISPLAY=
+2026-12-25T21:21:59.273Z startup: args=[".","--config-dir=/tmp/flexterm-electron-spike/hotkey-confA"] hidden=false config=/tmp/flexterm-electron-spike/hotkey-confA
+(electron) 'console-message' arguments are deprecated and will be removed. Please use Event<WebContentsConsoleMessageEventParams> object instead.
+[365561:1225/222159.299101:ERROR:dbus/object_proxy.cc:589] Failed to call method: org.freedesktop.DBus.Properties.Get: object_path= /org/freedesktop/portal/desktop: org.freedesktop.DBus.Error.InvalidArgs: No such interface “org.freedesktop.portal.FileChooser”
+2026-12-25T21:21:59.314Z window: loaded /home/chm/Dev/FlexTerm/experiments/electron-return/build/index.html
+2026-12-25T21:21:59.314Z window: shown
+2026-12-25T21:21:59.315Z tray: created
+MESA-LOADER: failed to open dri: /usr/lib/x86_64-linux-gnu/gbm/dri_gbm.so: cannot open shared object file: Permission denied (search paths /usr/lib/x86_64-linux-gnu/gbm, suffix _gbm)
+2026-12-25T21:21:59.796Z terminal: spawned terminal-1 /usr/bin/bash pid=365662 cwd=/home/chm
+2026-12-25T21:22:11.190Z terminal: exit terminal-1 code=0 closing=false

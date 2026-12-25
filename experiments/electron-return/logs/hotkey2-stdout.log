@@ -1,0 +1,14 @@
+2026-12-25T21:22:43.363Z config: unreadable, starting empty: Unexpected non-whitespace character after JSON at position 2057 (line 82 column 4)
+
+DevTools listening on ws://127.0.0.1:9336/devtools/browser/6ad5da2e-9d2a-4ba2-9329-c2bd0b875eb2
+2026-12-25T21:22:43.405Z quake: register 'alt+`' as 'Alt+`' -> true
+2026-12-25T21:22:43.406Z session: XDG_SESSION_TYPE=x11 WAYLAND_DISPLAY=
+2026-12-25T21:22:43.406Z startup: args=[".","--config-dir=/tmp/flexterm-electron-spike/hotkey2","--remote-debugging-port=9336","--remote-allow-origins=*"] hidden=false config=/tmp/flexterm-electron-spike/hotkey2
+(electron) 'console-message' arguments are deprecated and will be removed. Please use Event<WebContentsConsoleMessageEventParams> object instead.
+[367075:1225/222243.434794:ERROR:dbus/object_proxy.cc:589] Failed to call method: org.freedesktop.DBus.Properties.Get: object_path= /org/freedesktop/portal/desktop: org.freedesktop.DBus.Error.InvalidArgs: No such interface “org.freedesktop.portal.FileChooser”
+2026-12-25T21:22:43.448Z window: loaded /home/chm/Dev/FlexTerm/experiments/electron-return/build/index.html
+2026-12-25T21:22:43.448Z window: shown
+2026-12-25T21:22:43.449Z tray: created
+MESA-LOADER: failed to open dri: /usr/lib/x86_64-linux-gnu/gbm/dri_gbm.so: cannot open shared object file: Permission denied (search paths /usr/lib/x86_64-linux-gnu/gbm, suffix _gbm)
+2026-12-25T21:22:43.645Z terminal: spawned terminal-1 /usr/bin/bash pid=367162 cwd=/home/chm
+2026-12-25T21:22:46.639Z terminal: exit terminal-1 code=0 closing=false

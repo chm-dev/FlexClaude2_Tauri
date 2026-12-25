@@ -1,0 +1,23 @@
+PID: 346718
+Root PID: 346718
+Root command: /home/chm/Dev/FlexTerm/experiments/electron-return/app/node_modules/electron/dist/electron --config-dir=/tmp/flexterm-electron-spike/mem-stressed-3 --remote-debugging-port=9335 --remote-allow-origins=* --no-quake .
+Processes in tree (including root): 16
+---
+  PID 346718 (parent 346714)  168.86 MB  /home/chm/Dev/FlexTerm/experiments/electron-return/app/node_modules/electron/dist/electron --config-dir=/tmp/flexterm-electron-spike/mem-stressed-3 --remote-debugging-port=9335 --remote-allow-origins=* --no-quake .
+  PID 346772 (parent 346718)   82.92 MB  /home/chm/Dev/FlexTerm/experiments/electron-return/app/node_modules/electron/dist/electron --type=utility --utility-sub-type=network.mojom.NetworkService --lang=en-US --service-sandbox-type=none --enable-crash-reporter=f0113aae-4324-4625-b736-92680d5ce08c,no_channel --user-data-dir=/tmp/flexterm-electron-spike/mem-stressed-3 --shared-files=v8_context_snapshot_data:100 --field-trial-handle=3,i,2505040354492938186,17866090200759428316,262144 --enable-features=GlobalShortcutsPortalPreferredTrigger,PdfUseShowSaveFilePicker --disable-features=CalculateNativeWinOcclusion,DropInputEventsWhilePaintHolding,LocalNetworkAccessChecks,ScreenAIOCREnabled,SpareRendererForSitePerProcess,TraceSiteInstanceGetProcessCreation --variations-seed-version --pseudonymization-salt-handle=7,i,13375357120377667944,14942363290036451064,4 --trace-process-track-uuid=3190708989122997041
+  PID 346857 (parent 346718)    8.61 MB  /usr/bin/bash
+  PID 346888 (parent 346718)    8.58 MB  /usr/bin/bash
+  PID 346733 (parent 346718)   56.70 MB  /home/chm/Dev/FlexTerm/experiments/electron-return/app/node_modules/electron/dist/electron --type=zygote
+  PID 346871 (parent 346718)    8.62 MB  /usr/bin/bash
+  PID 346848 (parent 346718)    8.57 MB  /usr/bin/bash
+  PID 346862 (parent 346718)    8.58 MB  /usr/bin/bash
+  PID 346898 (parent 346718)    8.57 MB  /usr/bin/bash
+  PID 346907 (parent 346718)    8.56 MB  /usr/bin/bash
+  PID 346880 (parent 346718)    8.56 MB  /usr/bin/bash
+  PID 346732 (parent 346718)   56.30 MB  /home/chm/Dev/FlexTerm/experiments/electron-return/app/node_modules/electron/dist/electron --type=zygote --no-zygote-sandbox
+  PID 346736 (parent 346733)   14.24 MB  /home/chm/Dev/FlexTerm/experiments/electron-return/app/node_modules/electron/dist/electron --type=zygote
+  PID 346770 (parent 346732)  306.20 MB  /home/chm/Dev/FlexTerm/experiments/electron-return/app/node_modules/electron/dist/electron --type=gpu-process --gpu-recent-crash-count=0 --ozone-platform=x11 --enable-crash-reporter=f0113aae-4324-4625-b736-92680d5ce08c,no_channel --user-data-dir=/tmp/flexterm-electron-spike/mem-stressed-3 --gpu-preferences=YAAAAAAAAAAgAQAEAAAAAAAAAAAAAGAASAAAAAAAAAABAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAMAAAAAAAAAAwAAAAAAAAAAEAAAAAAAAACAAAAAAAAAAMAAAAAQAAAAAAAAAAAAAACAAAAAAAAAAIAAAAAAAAAA== --shared-files --field-trial-handle=3,i,2505040354492938186,17866090200759428316,262144 --enable-features=GlobalShortcutsPortalPreferredTrigger,PdfUseShowSaveFilePicker --disable-features=CalculateNativeWinOcclusion,DropInputEventsWhilePaintHolding,LocalNetworkAccessChecks,ScreenAIOCREnabled,SpareRendererForSitePerProcess,TraceSiteInstanceGetProcessCreation --variations-seed-version --pseudonymization-salt-handle=7,i,13375357120377667944,14942363290036451064,4 --trace-process-track-uuid=3190708988185955192
+  PID 346778 (parent 346736)  195.79 MB  /home/chm/Dev/FlexTerm/experiments/electron-return/app/node_modules/electron/dist/electron --type=renderer --enable-crash-reporter=f0113aae-4324-4625-b736-92680d5ce08c,no_channel --user-data-dir=/tmp/flexterm-electron-spike/mem-stressed-3 --app-path=/home/chm/Dev/FlexTerm/experiments/electron-return/app --enable-sandbox --allow-file-access-from-files --remote-debugging-port=9335 --ozone-platform=x11 --lang=en-US --num-raster-threads=4 --enable-main-frame-before-activation --renderer-client-id=4 --launch-time-ticks=21369567116 --shared-files=v8_context_snapshot_data:100 --field-trial-handle=3,i,2505040354492938186,17866090200759428316,262144 --enable-features=GlobalShortcutsPortalPreferredTrigger,PdfUseShowSaveFilePicker --disable-features=CalculateNativeWinOcclusion,DropInputEventsWhilePaintHolding,LocalNetworkAccessChecks,ScreenAIOCREnabled,SpareRendererForSitePerProcess,TraceSiteInstanceGetProcessCreation --variations-seed-version --pseudonymization-salt-handle=7,i,13375357120377667944,14942363290036451064,4 --trace-process-track-uuid=3190708990060038890
+  PID 346813 (parent 346770)   33.52 MB  /home/chm/Dev/FlexTerm/experiments/electron-return/app/node_modules/electron/dist/electron --type=broker
+---
+Total memory (RSS): 983.18 MB

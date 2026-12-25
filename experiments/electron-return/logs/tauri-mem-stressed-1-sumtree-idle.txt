@@ -1,0 +1,18 @@
+PID: 354631
+Root PID: 354631
+Root command: /home/chm/Dev/FlexTerm/src-tauri/target/release/flexterm
+Processes in tree (including root): 11
+---
+  PID 354631 (parent 354626)  198.73 MB  /home/chm/Dev/FlexTerm/src-tauri/target/release/flexterm
+  PID 354933 (parent 354631)    8.55 MB  bash
+  PID 354661 (parent 354631)  438.18 MB  /usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess 4 27
+  PID 354859 (parent 354631)    8.57 MB  bash
+  PID 354867 (parent 354631)    8.58 MB  bash
+  PID 354917 (parent 354631)    8.57 MB  bash
+  PID 354951 (parent 354631)    8.55 MB  bash
+  PID 354880 (parent 354631)    8.55 MB  bash
+  PID 354902 (parent 354631)    8.61 MB  bash
+  PID 354891 (parent 354631)    8.61 MB  bash
+  PID 354656 (parent 354631)   53.16 MB  /usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess 1 21
+---
+Total memory (RSS): 758.68 MB
