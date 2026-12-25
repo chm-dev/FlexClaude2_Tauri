@@ -129,7 +129,13 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
         .icon(Image::from_bytes(include_bytes!("../icons/32x32.png"))?)
         .tooltip("FlexClaude Terminal")
         .menu(&menu)
-        // Menu on right click only, so a left click can toggle the window.
+        // libappindicator semantics: menu on right click only, so a left
+        // click can toggle the window. Under the Linux `linux-ksni`
+        // backend (see Cargo.toml) this flag does not decide the click:
+        // the desktop's StatusNotifier host decides whether a left click
+        // activates (Activate -> `TrayIconEvent::Click`, toggled by the
+        // handler below) or opens the menu. The "Show / Hide Window"
+        // menu item therefore stays as the guaranteed toggle path.
         .show_menu_on_left_click(false)
         .on_menu_event(|handle, event| {
             match event.id().as_ref() {
@@ -165,7 +171,67 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Linux (issue #28): the app is X11-only for now — the tray and
+/// global-shortcut paths assume Xorg — so a Wayland session is refused
+/// before the Tauri builder starts anything. Pure decision, injected so
+/// tests need no env mutation: unset/empty/non-Wayland values pass through.
+#[cfg(target_os = "linux")]
+fn wayland_session(session_type: Option<&str>) -> bool {
+    session_type.is_some_and(|value| value.trim().eq_ignore_ascii_case("wayland"))
+}
+
+/// Linux (issue #28): refuse to start in a Wayland session. The stderr
+/// message is the primary notice (menu launches may have no console, hence
+/// the best-effort `app.log` copy too); exit 1, like the other fatal
+/// startup paths. X11 / unset / empty `XDG_SESSION_TYPE` returns at once.
+#[cfg(target_os = "linux")]
+fn refuse_wayland_session() {
+    if !wayland_session(std::env::var("XDG_SESSION_TYPE").ok().as_deref()) {
+        return;
+    }
+    eprintln!(
+        "FlexClaude Terminal (FlexTerm) does not support Wayland sessions yet.\n\
+         Please log into / run an X11 (Xorg) session and start FlexClaude Terminal again."
+    );
+    if let Some(config_dir) = pre_tauri_config_dir() {
+        let _ = std::fs::create_dir_all(&config_dir);
+        log::line(
+            &config_dir,
+            "FATAL: refusing to start in a Wayland session; X11 (Xorg) is required",
+        );
+    }
+    std::process::exit(1);
+}
+
+/// App config dir before Tauri exists: `$XDG_CONFIG_HOME` when non-empty and
+/// absolute, else `$HOME/.config`, plus the `tauri.conf.json` identifier.
+/// Only used by the Wayland refusal's log copy; `log::line` is best-effort,
+/// so `None` just drops that copy.
+#[cfg(target_os = "linux")]
+fn pre_tauri_config_dir() -> Option<std::path::PathBuf> {
+    fn usable(value: Option<std::ffi::OsString>) -> Option<std::path::PathBuf> {
+        let path = std::path::PathBuf::from(value.filter(|v| !v.is_empty())?);
+        if path.is_absolute() {
+            Some(path)
+        } else {
+            None
+        }
+    }
+    let base = match usable(std::env::var_os("XDG_CONFIG_HOME")) {
+        Some(xdg) => xdg,
+        None => usable(std::env::var_os("HOME"))?.join(".config"),
+    };
+    Some(base.join("com.example.flexclaude-terminal"))
+}
+
 pub fn run() {
+    // Linux (issue #28): refuse Wayland sessions before the builder (and
+    // with it every plugin, window, shortcut and tray) starts anything.
+    #[cfg(target_os = "linux")]
+    {
+        refuse_wayland_session();
+    }
+
     let builder = tauri::Builder::default()
         // Single instance (roadmap F7, closes D17). Registered first on
         // purpose: plugins init in add-order, so a second launch is detected
@@ -396,7 +462,14 @@ pub fn run() {
             // Tray creation is non-fatal (the job-object pattern above): log
             // and carry on. The quake shortcut still guarantees reachability.
             match build_tray(app) {
-                Ok(()) => log::line(&config_dir, "tray: created"),
+                Ok(()) => log::line(
+                    &config_dir,
+                    if cfg!(target_os = "linux") {
+                        "tray: created (linux-ksni)"
+                    } else {
+                        "tray: created"
+                    },
+                ),
                 Err(e) => log::line(&config_dir, &format!("tray: FAILED to create: {e}")),
             }
 
@@ -515,4 +588,25 @@ pub fn run() {
                 _ => {}
             }
         });
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wayland_session_detects_wayland_case_insensitively() {
+        assert!(wayland_session(Some("wayland")));
+        assert!(wayland_session(Some("Wayland")));
+        assert!(wayland_session(Some("WAYLAND")));
+        assert!(wayland_session(Some("  wayland  ")));
+    }
+
+    #[test]
+    fn wayland_session_passes_other_sessions() {
+        assert!(!wayland_session(Some("x11")));
+        assert!(!wayland_session(Some("tty")));
+        assert!(!wayland_session(Some("")));
+        assert!(!wayland_session(None));
+    }
 }

@@ -5,6 +5,102 @@ done, key decisions, and outcomes. Consult on demand when you need the why or
 the proof — do **not** read this at session start; read `HANDOFF.md` first.
 
 ---
+## 2026-12-25 (Linux port) — #28 Wayland refusal + linux-ksni tray + X11 verification (accepted, committed `<hash>`)
+
+**Delegation:** #28 picked up on a new evaluation branch
+`feature/linux-port-muse-glimmer`, created from `feature/linux-port` (HEAD
+`e9d3397`), so the user can judge a small model (muse-glimmer, effort xhigh)
+doing the work.
+Work was done one piece at a time by muse-glimmer subagents — Wayland gate,
+ksni tray, X11 live verification, tray live verification, docs — with the
+lead verifying each piece (lead re-ran tests/check, reproduced the Wayland
+refusal and the Muffin slide clamp, and physically clicked the tray icon).
+User accepted 2026-12-25; merged back into `feature/linux-port` (fast-forward)
+and committed as `<hash>`; the evaluation branch was deleted.
+
+**What changed (3 code files):**
+- `src-tauri/src/lib.rs` — Linux-only Wayland refusal at the very top of
+  `run()`, before the Tauri builder: if `XDG_SESSION_TYPE` trims/case-insensitively
+  equals `wayland`, print a clear stderr message (FlexClaude Terminal/FlexTerm
+  does not support Wayland sessions yet; log into/run an X11 (Xorg) session),
+  best-effort `FATAL: refusing to start in a Wayland session; X11 (Xorg) is
+  required` into `app.log` (via `pre_tauri_config_dir()`: `$XDG_CONFIG_HOME`
+  absolute non-empty else `$HOME/.config` + `com.example.flexclaude-terminal`),
+  then `exit(1)`. Pure `wayland_session(Option<&str>)` with 2 unit tests
+  (wayland variants; x11/tty/empty/None). X11 / unset / empty unchanged;
+  Windows cfg'd out.
+- `src-tauri/src/lib.rs` — tray startup log now `tray: created (linux-ksni)`;
+  the `show_menu_on_left_click(false)` comment now says that flag is
+  libappindicator semantics and under ksni the desktop's StatusNotifier host
+  decides left click (Activate emits `TrayIconEvent::Click` Left/Up) vs menu;
+  the "Show / Hide Window" menu item stays as the guaranteed path. Menu/click
+  handlers unchanged.
+- `src-tauri/Cargo.toml` — under `[target.'cfg(target_os = "linux")'.dependencies]`
+  added `tauri = { version = "2.13.1", features = ["linux-ksni"] }` (declared
+  only there, not on the main tauri entry, so Windows never enables it; Cargo
+  unions features per target). `src-tauri/Cargo.lock` adds `ksni 0.3.9` +
+  transitive `arc-swap`, `crossbeam-queue`, `pastey`, `task-local`; no version
+  bumps. Windows not built here (no toolchain); ksni is target-gated.
+
+**Tests/build:** `cargo check --all-targets` clean (0 warnings); `cargo test`
+**123 passed** (2 new Wayland tests over 121); `npm run build` exit 0 →
+release binary + `FlexClaude Terminal_1.0.0_amd64.deb` (9.33 MiB). User config
+never used in tests (fresh temp `XDG_CONFIG_HOME`).
+
+**Live verification (release binary, isolated temp config; no app left
+running; user config untouched):**
+- Wayland refusal: `XDG_SESSION_TYPE=wayland` → exit 1, stderr message,
+  `FATAL: ...` in `app.log`, no window.
+- Tray (ksni): app registers `org.kde.StatusNotifierItem-<pid>-1` /
+  `/StatusNotifierItem` with `org.kde.StatusNotifierWatcher` (xapp-sn-watcher);
+  panel icon visible (the blue `>` glyph of `icons/32x32.png` — easy to mistake
+  for an overflow chevron, but it is the app's icon). A real XTEST left-click
+  on that panel icon toggled the quake window hidden→shown→hidden and the
+  shown window became `_NET_ACTIVE_WINDOW`; D-Bus `Activate(0,0)` gave the same
+  toggle; D-BusMenu `GetLayout` on `/MenuBar`: ids 1 = "Show / Hide Window",
+  2 = "Settings", 3 = "Quit"; Show/Hide and Quit events worked, Quit exited
+  cleanly and deregistered the SNI item. (`show_menu_on_left_click(false)` is
+  ignored by ksni; the host decides.)
+- Hidden start / `--toggle`: `--hidden` starts unmapped (a 10×10 InputOnly
+  placeholder exists; the real 2560×720 window is realized on first show); a
+  second launch with `--toggle` shows it at default quake bounds; `--toggle`
+  again hides it; bounds `{x:0,y:0,width:2560,height:720,scaleFactor:1.0}`
+  persisted in config after show and after hide; clean quit + relaunch
+  `--hidden` + `--toggle` landed at the saved bounds. Defaults: edge top,
+  height 50%, monitor 2560×1440.
+- Frameless/behaviour: `_MOTIF_WM_HINTS` decorations 0, no
+  `_NET_FRAME_EXTENTS`, `_NET_WM_STATE_SKIP_TASKBAR`+`SKIP_PAGER`, fixed
+  WM_NORMAL_HINTS, no `data-tauri-drag-region`/`startDragging` in `src/`;
+  `.decorations(false)` / `.skip_taskbar(true)` / `.resizable(false)` in
+  `src-tauri/src/lib.rs` (~L395-409).
+
+**Slide animation finding (important):** `window::quake::slide` calls
+`set_position` 9×/150 ms, but **Muffin clamps managed windows to the work
+area**, so Y stayed 0 throughout show and hide (sampled with `xwininfo`
+~10–25 ms; hide still unmaps after the loop, so the ~150 ms delay remains).
+Control Xlib tests: a managed window asked for y=-200/-720 lands at y=0 and
+y=1440 at the work-area bottom; same for dock/utility/notification/desktop
+types; only an override-redirect window can move off-screen. So the #28
+assumption "`set_position` works on X11" does not hold on Muffin (matches the
+Electron slide not working for the user). Per user decision (2026-12-25:
+minor, mid priority — don't implement now; defer or abandon) this is
+**deferred to new issue #36** ("Linux: quake slide animation is clamped by
+Muffin on X11 (slide does not animate)"), labels enhancement+linux, Backlog,
+Size M, linked as a sub-issue of #23. #28 still delivers the working toggle;
+#28 exit criteria no longer block on the slide. **Do not claim the slide
+works.**
+
+**Outcome:** accepted by the user 2026-12-25; committed and pushed on
+`feature/linux-port` as `<hash>` (merged from the evaluation branch
+`feature/linux-port-muse-glimmer`, deleted; not merged to `main` per the
+branch rule); #28 closed, board **Done**. Next: #29 clipboard/file-manager →
+#30 packaging (needs rebrand #16); #33/#35 Linux UI bugs; #34 TBD; #36 slide
+deferred. Known edges updated: powerline prompt glyphs rendering as
+missing-font boxes in xterm is **expected** (the user's prompt and default
+font settings, user-confirmed 2026-12-25), not a bug. GNOME still needs an
+AppIndicator/KStatusNotifier extension for the tray (non-fatal by design).
+
+---
 ## 2026-12-25 (Linux port) — backlog additions from the #27 retest; Windows-target pre-check
 
 **Backlog (user requests; all captured on the board as Backlog):** **#33** Bug: Linux dropdowns are white with white text (`bug`, `linux`); **#34** Feature: allow disabling default detected shells (`enhancement`, general); **#35** Bug: Linux font size setting draws native number spinners (`bug`, `linux`). #33 and #35 were then linked as sub-issues of the Linux umbrella **#23** (they were the only `bug`+`linux` issues); #34 stays standalone. A comment on **#29** records that Linux file-manager entry points — "Open current path in Explorer" (`open_path_in_explorer`) and the editor's F15 "Open File location" (`reveal_file_in_explorer`) — plus platform-appropriate label wording ("Open in File Manager" / "Open Location") are already in #29's scope; no duplicate task.

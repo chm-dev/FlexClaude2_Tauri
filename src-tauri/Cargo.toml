@@ -52,6 +52,15 @@ libc = "0.2"
 gtk = "0.19"
 gdkx11 = "0.19"
 x11rb = "0.13"
+# Linux tray backend (issue #28): `linux-ksni` switches tray-icon's Linux
+# impl from libappindicator (which never emits `TrayIconEvent`, so a
+# left/middle click is dead) to ksni/StatusNotifierItem, whose host sends
+# Activate/SecondaryActivate as `TrayIconEvent::Click` (button_state Up)
+# that `build_tray`'s handler toggles on. Declared only here, not on the
+# main `tauri` entry above, so Windows builds never enable it (Cargo
+# unions features per target; this entry is inert off Linux). Pinned to
+# the main entry's version so both resolve to the same `tauri` build.
+tauri = { version = "2.13.1", features = ["linux-ksni"] }
 
 [target.'cfg(windows)'.dependencies]
 # Win+Up maximize blocking (`window::no_maximize`). Pinned to the same `windows`
