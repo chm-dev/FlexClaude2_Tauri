@@ -43,9 +43,10 @@ import { editorConfigForLayout, editorStateForLayout } from './platform/editorLa
 // when a file is opened (Open dialog / native drag-drop) so the tab mounts
 // with it and `buildLayoutJson` can persist it.
 import { languageForFileName } from './platform/editorLanguage';
-// File-drop (drag a text file from Explorer onto the layout opens it in an
-// editor): the native Tauri drag-drop handler supplies the real path; these
-// helpers classify a read failure and derive the tab name (pure, unit-tested).
+// File-drop (drag a text file from the OS file manager onto the layout opens
+// it in an editor): the native Tauri drag-drop handler supplies the real
+// path; these helpers classify a read failure and derive the tab name (pure,
+// unit-tested).
 import { classifyReadError, fileBaseName } from './platform/fileDrop';
 // F22: editor context-menu global actions (Open / Minimap) — the registry the
 // context-menu commands read from; per-tab callbacks are registered by
@@ -238,7 +239,11 @@ const App = () => {
   const [exitToasts, setExitToasts] = useState([]);
   const exitToastSeq = useRef(0);
 
-  // Default layout configuration
+  // Default layout configuration. The seed terminal tab deliberately carries
+  // no `shellId`: the backend picks the platform default when it is absent
+  // (the detected $SHELL on Linux, cmd on Windows), so the same default
+  // layout works on both. `settings.defaultShell` still overrides at
+  // creation time in the new-tab paths below.
   const defaultJson = {
     global: { ...DEFAULT_GLOBAL_OPTIONS },
       borders: [],
@@ -254,10 +259,7 @@ const App = () => {
                  type: 'tab',
                  name: 'Terminal',
                  component: 'terminal',
-                 id: 'terminal-1',
-                 config: {
-                   shellId: 'cmd'
-                 }
+                 id: 'terminal-1'
                }
             ]
           },
@@ -367,7 +369,7 @@ const App = () => {
           if (!isNaN(num) && num > maxEdit) maxEdit = num;
 
         } else if (node.component === 'terminal') {
-          // Terminal tab names are shell-based ("cmd", "cmd 2",
+          // Terminal tab names are shell-based ("cmd", "bash 2",
           // "windows powershell"), so the load-time counter must come
           // from the tab id (`terminal-<n>`), not parseInt on the
           // name (P5 guard — ids, not names, stay numeric).
@@ -513,10 +515,10 @@ const App = () => {
   // effect below: the effect's dep array evaluates this binding during
   // render (a later `const` would be a TDZ ReferenceError), and the dep
   // on `terminalCounter` keeps the counter fresh for the shortcut path.
-  // F1: cwd of the terminal in the active tabset (OSC 7 reporting), for
-  // splits/new tabs to inherit. null when unknown (cmd.exe/wsl never report)
-  // or the active tab is not a terminal — the new terminal then spawns in
-  // home, the pre-F1 behaviour.
+  // F1: cwd of the terminal in the active tabset (backend-reported: /proc on
+  // Linux, OSC 7 / PEB on Windows), for splits/new tabs to inherit. null when
+  // unknown (the shell has not reported yet) or the active tab is not a
+  // terminal — the new terminal then spawns in home, the pre-F1 behaviour.
   const getTerminalCwd = async (terminalId) => {
     try {
       const res = await window.electronAPI.getTerminalCwd(terminalId);
@@ -549,8 +551,8 @@ const App = () => {
 
   // Shell-based base name ("cmd", "windows powershell", a custom profile's
   // lowercased name, …); append " 2", " 3", … with the first free suffix only
-  // when the base is taken. Unknown/absent shellId (backend picks the first
-  // shell) falls back to "Terminal" — see platform/tabNaming.
+  // when the base is taken. Unknown/absent shellId (the backend picks the
+  // platform default shell) falls back to "Terminal" — see platform/tabNaming.
   const nextTerminalTabName = (shellId) => {
     const base = terminalTabBaseName(shellId, shellsNamesRef.current);
     return nextFreeSuffixedName(base, getComponentTabNames('terminal'));

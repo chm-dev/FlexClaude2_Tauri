@@ -12,14 +12,21 @@
 //   ("terminal", "editor 2"); `capitalizeGenericTabName` restores them on
 //   load without touching user-renamed tabs.
 
-// Built-in shell ids → tab base names. `powershell` is pwsh 7+, `wps` is
-// Windows PowerShell 5.1 → shown as "windows powershell" to keep the two
-// distinguishable.
+// Built-in shell ids → tab base names. Windows: `powershell` is pwsh 7+,
+// `wps` is Windows PowerShell 5.1 → shown as "windows powershell" to keep the
+// two distinguishable. Linux: `bash`, `zsh`, `fish` and the POSIX `sh` keep
+// their own names. Any other Linux shell detected from `$SHELL` /
+// `/etc/shells` (and custom F11 profiles) is not in this map; it takes the
+// lowercased profile-name path in `terminalTabBaseName`.
 export const SHELL_TAB_NAMES = {
   cmd: 'cmd',
   powershell: 'powershell',
   wps: 'windows powershell',
   wsl: 'wsl',
+  bash: 'bash',
+  zsh: 'zsh',
+  fish: 'fish',
+  sh: 'sh',
 };
 
 // Exact generic-lowercase tab names eligible for load-time capitalization.

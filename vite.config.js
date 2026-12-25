@@ -2,6 +2,14 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
 export default defineConfig(({ mode }) => ({
+  // Platform the bundle is built for, baked in as a string literal:
+  // `platform/explorerPath.js` uses it to gate Windows- vs POSIX-shaped
+  // paths without sniffing the webview user agent (WebKitGTK's UA is not a
+  // contract). The Vite config runs on the target machine, so
+  // `process.platform` is the app's OS. Vitest config mirrors this.
+  define: {
+    __APP_PLATFORM__: JSON.stringify(process.platform),
+  },
   plugins: [react()],
   base: './',
   clearScreen: false,

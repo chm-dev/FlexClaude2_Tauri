@@ -337,12 +337,13 @@ pub struct Terminal {
     /// F1: working directory reported by the shell via OSC 7 (see
     /// [`Osc7Scanner`]), updated by the reader thread. `None` until the
     /// shell reports one — split/new-tab then inherits nothing and spawns
-    /// in home, the pre-F1 behaviour.
+    /// in home, the pre-F1 behaviour. On Unix (issue #27) no hooks are
+    /// injected, so this is only a fallback if a shell emits OSC 7 itself.
     cwd: Arc<Mutex<Option<String>>>,
-    /// PEB fallback (see [`super::peb_cwd`]): for `cmd` and `bash.exe`
-    /// custom shells the cwd comes from the child process's PEB on demand
-    /// instead of the OSC 7 tracker, which Clink / an unhooked bash never
-    /// feeds. Computed once at spawn from the shell id / executable.
+    /// Primary cwd source (see [`super::peb_cwd`]): on Windows the PEB for
+    /// `cmd` and `bash.exe` custom shells (Clink / an unhooked bash never
+    /// feed the OSC 7 tracker); on Unix every shell, via `/proc/<pid>/cwd`.
+    /// Computed once at spawn from the shell id / executable.
     peb_eligible: bool,
 }
 
@@ -412,11 +413,15 @@ impl Terminal {
     /// F1: the shell's current working directory. Read by
     /// `get_terminal_cwd` so a split can inherit it.
     ///
-    /// PEB-eligible shells (`cmd`, `bash.exe` custom shells) are queried
-    /// live from the child process's PEB — `cd` is visible on the next
-    /// call and Clink / rc-file interference cannot hide it. If the PEB
-    /// read fails, fall back to the OSC 7 tracker; all other shells use
+    /// Windows: PEB-eligible shells (`cmd`, `bash.exe` custom shells) are
+    /// queried live from the child process's PEB — `cd` is visible on the
+    /// next call and Clink / rc-file interference cannot hide it. If the
+    /// PEB read fails, fall back to the OSC 7 tracker; all other shells use
     /// the tracker alone (PowerShell's PEB never tracks `Set-Location`).
+    ///
+    /// Unix (issue #27): every shell is eligible and the cwd comes from
+    /// `/proc/<pid>/cwd`; the OSC 7 tracker remains the fallback when the
+    /// process is gone or the proc entry is unreadable.
     pub fn cwd(&self) -> Option<String> {
         if self.peb_eligible {
             if let Some(cwd) = super::peb_cwd::query_process_cwd(self.pid) {
@@ -487,22 +492,25 @@ pub fn spawn(
     // `CommandBuilder` starts from the process environment, so this only adds
     // or overrides. `TERM` is set by hand because, unlike node-pty, there is no
     // `name` option to derive it from (plan §2.3, R6). This is the interactive
-    // non-login shell (no `-l`; matching Electron Linux `args: []` — the Linux
-    // shell list itself is #27), so `TERM`/`COLORTERM` advertise a 256-colour
-    // truecolor terminal before any `shell.env` overrides.
-    // PEB fallback eligibility (cmd / bash.exe): decided on the un-hooked
-    // shell — `with_cwd_hook` only rewrites args, never id or executable.
+    // non-login shell (no `-l`; matching Electron Linux `args: []`), so
+    // `TERM`/`COLORTERM` advertise a 256-colour truecolor terminal before any
+    // `shell.env` overrides.
+    // PEB/proc eligibility (Windows cmd / bash.exe, every Unix shell): decided
+    // on the un-hooked shell — `with_cwd_hook` never rewrites id or executable.
     let peb_eligible = super::peb_cwd::peb_cwd_eligible(&shell.id, &shell.executable);
-    // F1/F16: each built-in shell gets an OSC 7 cwd hook so splits can inherit
-    // the directory; `inherited_cwd` (a split's source dir) is baked into the
-    // WSL hook as a `cd`. Custom shells are used verbatim (no hook, F11).
+    // F1/F16: on Windows each built-in shell gets an OSC 7 cwd hook so splits
+    // can inherit the directory; `inherited_cwd` (a split's source dir) is
+    // baked into the WSL hook as a `cd`. Custom shells are used verbatim (no
+    // hook, F11). Unix (#27): no hook is added — cwd is read from /proc.
     let shell = shells::with_cwd_hook(shell, cwd);
     let mut cmd = CommandBuilder::new(&shell.executable);
     cmd.args(&shell.args);
-    // F16: a Linux cwd (WSL inheritance) is not a valid CreateProcess cwd —
-    // `with_cwd_hook` already baked it into the hook as a `cd`, so skip
-    // `cmd.cwd` and let the shell default apply.
+    // F16 (Windows): a Linux cwd (WSL inheritance) is not a valid CreateProcess
+    // cwd — `with_cwd_hook` already baked it into the hook as a `cd`, so skip
+    // `cmd.cwd` and let the shell default apply. Unix (#27): an inherited cwd
+    // is an ordinary absolute path and is passed straight to `cmd.cwd`.
     let cwd = match cwd {
+        #[cfg(windows)]
         Some(c) if c.starts_with('/') => None,
         Some(c) => Some(c.to_owned()),
         None => {
@@ -515,6 +523,16 @@ pub fn spawn(
     }
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
+    // Issue #27: advertise the selected shell to the shell (and its children)
+    // as `SHELL`, resolved to an absolute path (bare executables through
+    // PATH). Set before `shell.env`, so a profile can still override it.
+    #[cfg(not(windows))]
+    {
+        let selected = shells::resolve_executable(&shell.executable);
+        if !selected.is_empty() {
+            cmd.env("SHELL", selected);
+        }
+    }
     for (key, value) in &shell.env {
         cmd.env(key, value);
     }
@@ -1629,9 +1647,6 @@ mod tests {
     #[cfg(not(windows))]
     impl PtyHarness {
         fn launch(script: &str, with_job: bool) -> Self {
-            let job = if with_job { Some(Job::create().expect("Job::create")) } else { None };
-            let manager = Manager::new();
-            let generation = manager.next_generation();
             let shell = ShellDef {
                 id: "bash-test".to_owned(),
                 name: "Bash".to_owned(),
@@ -1641,6 +1656,15 @@ mod tests {
                 env: Default::default(),
                 icon: "bash".to_owned(),
             };
+            Self::launch_shell(&shell, None, with_job)
+        }
+
+        /// Launch an arbitrary shell definition / explicit cwd through the
+        /// real `spawn` path (issue #27 tests).
+        fn launch_shell(shell: &ShellDef, cwd: Option<&str>, with_job: bool) -> Self {
+            let job = if with_job { Some(Job::create().expect("Job::create")) } else { None };
+            let manager = Manager::new();
+            let generation = manager.next_generation();
             let (tx, rx) = mpsc::channel::<TestEvent>();
             let data_tx = tx.clone();
             let data = Channel::new(move |body| {
@@ -1669,8 +1693,8 @@ mod tests {
             let terminal = spawn(
                 format!("unix-lifecycle-{}-{}", std::process::id(), now_ms()),
                 generation,
-                &shell,
-                None,
+                shell,
+                cwd,
                 holder,
                 size(),
                 manager,
@@ -2105,6 +2129,149 @@ mod tests {
         assert!(
             wait_until(|| !pid_alive(pid), Duration::from_secs(5)),
             "fallback killer did not stop shell {pid}"
+        );
+    }
+
+    // ── issue #27: Unix spawn cwd (inherited / HOME) + SHELL env ──────────
+
+    #[cfg(not(windows))]
+    fn unique_test_dir(tag: &str) -> std::path::PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "fct-session-{tag}-{}-{nanos}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[cfg(not(windows))]
+    fn bash_shell(args: Vec<String>) -> ShellDef {
+        ShellDef {
+            id: "bash-test".to_owned(),
+            name: "Bash".to_owned(),
+            executable: "bash".to_owned(),
+            args,
+            cwd: "${HOMEPATH}".to_owned(),
+            env: Default::default(),
+            icon: "bash".to_owned(),
+        }
+    }
+
+    /// Issue #27: an inherited absolute cwd reaches `cmd.cwd` on Unix (no WSL
+    /// `/` special-case), and `SHELL` is exported as the selected shell's
+    /// absolute path (a bare `bash` resolved through PATH).
+    #[cfg(not(windows))]
+    #[test]
+    fn unix_spawn_uses_inherited_cwd_and_sets_shell_env() {
+        let dir = unique_test_dir("cwd-env");
+        let canonical = std::fs::canonicalize(&dir).unwrap();
+        let dir_str = canonical.to_string_lossy().into_owned();
+        let shell = bash_shell(vec![
+            "-c".to_owned(),
+            "pwd; echo SHELL=$SHELL; exit".to_owned(),
+        ]);
+
+        let mut h = PtyHarness::launch_shell(&shell, Some(&dir_str), true);
+        assert!(
+            h.wait_exit(Duration::from_secs(10)),
+            "bash never exited; output: {:?}",
+            String::from_utf8_lossy(&h.output)
+        );
+        assert_eq!(h.exit_code, Some(0), "bash should exit cleanly");
+        let before = h.before_exit.clone().expect("exit recorded a snapshot");
+        let text = String::from_utf8_lossy(&before).into_owned();
+        let lines: Vec<&str> = text.lines().map(str::trim).collect();
+        assert!(
+            lines.contains(&dir_str.as_str()),
+            "pwd did not report the inherited cwd {dir_str:?}; output: {text:?}"
+        );
+        let shell_line = lines
+            .iter()
+            .find(|line| line.starts_with("SHELL="))
+            .unwrap_or_else(|| panic!("SHELL= line missing; output: {text:?}"));
+        let shell_value = &shell_line["SHELL=".len()..];
+        assert!(
+            shell_value.starts_with('/') && shell_value.ends_with("/bash"),
+            "SHELL should be an absolute bash path, got {shell_value:?}"
+        );
+        assert_eq!(
+            shell_value,
+            shells::resolve_executable("bash"),
+            "SHELL should be the selected shell resolved through PATH"
+        );
+        h.close();
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Issue #27: an interactive bash's `cd` is visible through
+    /// `Terminal::cwd()` — the `/proc/<pid>/cwd` path used by splits and
+    /// restart retention.
+    #[cfg(not(windows))]
+    #[test]
+    fn unix_interactive_shell_cwd_follows_cd_via_proc() {
+        let dir = unique_test_dir("cwd-live");
+        let canonical = std::fs::canonicalize(&dir).unwrap();
+        let dir_str = canonical.to_string_lossy().into_owned();
+        let shell = bash_shell(Vec::new());
+
+        let mut h = PtyHarness::launch_shell(&shell, None, true);
+        h.terminal
+            .write(format!("cd -- '{dir_str}'\n").into_bytes());
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut reported = h.terminal.cwd();
+        while reported.as_deref() != Some(dir_str.as_str()) && Instant::now() < deadline {
+            h.pump(Duration::from_millis(20));
+            reported = h.terminal.cwd();
+        }
+        assert_eq!(
+            reported.as_deref(),
+            Some(dir_str.as_str()),
+            "Terminal::cwd() never followed `cd`; output tail: {:?}",
+            String::from_utf8_lossy(&h.output[h.output.len().saturating_sub(400)..])
+        );
+        h.close();
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Issue #27: with no explicit cwd the shell starts in `$HOME`
+    /// (`${HOMEPATH}` resolves to HOME on Unix). Returns early if HOME is
+    /// unset/empty or not a directory.
+    #[cfg(not(windows))]
+    #[test]
+    fn unix_spawn_without_cwd_starts_in_home() {
+        let Some(home) = std::env::var_os("HOME") else {
+            return;
+        };
+        if home.is_empty() {
+            return;
+        }
+        let home = std::path::PathBuf::from(home);
+        if !home.is_dir() {
+            return;
+        }
+        let home_str = home.to_string_lossy().into_owned();
+        let canonical = std::fs::canonicalize(&home)
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_else(|_| home_str.clone());
+        let shell = bash_shell(vec!["-c".to_owned(), "pwd; exit".to_owned()]);
+
+        let mut h = PtyHarness::launch_shell(&shell, None, true);
+        assert!(
+            h.wait_exit(Duration::from_secs(10)),
+            "bash never exited; output: {:?}",
+            String::from_utf8_lossy(&h.output)
+        );
+        let before = h.before_exit.clone().expect("exit recorded a snapshot");
+        let text = String::from_utf8_lossy(&before).into_owned();
+        let lines: Vec<&str> = text.lines().map(str::trim).collect();
+        assert!(
+            lines.contains(&home_str.as_str()) || lines.contains(&canonical.as_str()),
+            "expected HOME {home_str:?} (or canonical {canonical:?}), output: {text:?}"
         );
     }
 }

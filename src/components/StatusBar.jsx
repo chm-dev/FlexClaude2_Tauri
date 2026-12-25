@@ -29,19 +29,20 @@ import { statusBarDirtyFor } from '../platform/statusBar';
 // dot behind (the old code set `isDirty` only in the editor branch, and the
 // dot persisted after focus moved to a terminal).
 //
-// A folder icon precedes the path when the path's directory is a
-// Windows-local directory Explorer can open: for a terminal, the cwd
-// itself; for an editor, the file's containing directory. Clicking it
-// re-reads the current path at click time (a `cd` / Save As that just
-// landed opens the new location, not the last polled one) and opens it
-// in Explorer. WSL terminals report a Linux path, which Explorer cannot
-// open, so the icon stays hidden for them (platform/explorerPath.js).
+// A folder icon precedes the path when the path's directory is a local
+// directory the OS file manager can open: for a terminal, the cwd itself;
+// for an editor, the file's containing directory. The gate is platform-
+// aware (Windows drive/UNC paths, POSIX absolute paths elsewhere), so WSL
+// terminals on Windows stay hidden while Linux terminals get the icon
+// (platform/explorerPath.js). Clicking it re-reads the current path at click
+// time (a `cd` / Save As that just landed opens the new location, not the
+// last polled one) and opens it in the file manager (Explorer on Windows).
 const POLL_INTERVAL_MS = 500;
 
 const StatusBar = ({ model, dirtyTick, isEditorDirty, layoutRevision }) => {
   // Raw path (cwd or filePath) — the display form is derived at render
   // time (platform/displayPath.js), and the raw form is what the
-  // Explorer gate / click handler consume.
+  // file-manager gate / click handler consume.
   const [path, setPath] = useState('');
   const [kind, setKind] = useState(null); // 'terminal' | 'editor' | null
   const [isDirty, setIsDirty] = useState(false);

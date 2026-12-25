@@ -215,13 +215,14 @@ const TerminalComponent = ({ terminalId, shellId, initialCwd, splitDisabled, onR
   const [contextMenu, setContextMenu] = useState(null);
   const contextMenuRef = useRef(null);
 
-  // "Open current path in Explorer": fetch this terminal's cwd (OSC 7 /
-  // PEB, same source as the status bar) and open it in Explorer when it is
-  // a Windows-local directory. A WSL terminal's Linux cwd or a shell that
-  // has reported nothing yet yields no openable path — the caller then
-  // shows the item disabled / skips silently. The fetch runs on menu open
-  // (to gate the item) and again on click (the path may have moved in
-  // between); only the click result opens anything.
+  // "Open current path in Explorer": fetch this terminal's cwd (the
+  // backend-reported cwd, same source as the status bar) and open it in the
+  // OS file manager when it is a local directory for this platform. A cwd
+  // from another OS (WSL on Windows) or a shell that has reported nothing
+  // yet yields no openable path — the caller then shows the item disabled /
+  // skips silently. The fetch runs on menu open (to gate the item) and
+  // again on click (the path may have moved in between); only the click
+  // result opens anything.
   const fetchExplorerPath = async () => {
     try {
       const res = await window.electronAPI?.getTerminalCwd(terminalId);
@@ -1095,7 +1096,7 @@ const TerminalComponent = ({ terminalId, shellId, initialCwd, splitDisabled, onR
           <div className="terminal-context-menu-separator" />
           <button type="button" role="menuitem" className="terminal-context-menu-item"
             disabled={!contextMenu.canOpenInExplorer}
-            title={contextMenu.canOpenInExplorer ? undefined : 'Current path is not available in Windows Explorer'}
+            title={contextMenu.canOpenInExplorer ? undefined : 'Current path is not available in the file manager'}
             onClick={() => { closeContextMenu(); openCurrentPathInExplorer(); }}>
             Open current path in Explorer
           </button>

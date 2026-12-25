@@ -1,5 +1,9 @@
-//! `%APPDATA%\<identifier>\config.json`: one opaque JSON document, debounced
-//! atomic writes, and a one-time migration from the Electron app (plan §2.5).
+//! Config document: one opaque JSON document, debounced atomic writes, and a
+//! one-time migration from the Electron app (plan §2.5). On Windows the file
+//! lives at `%APPDATA%\<identifier>\config.json`; on Unix the app's config dir
+//! (`$XDG_CONFIG_HOME/<identifier>` / `~/.config/<identifier>`) holds it
+//! (issue #27), while the migration source is the Electron directory
+//! `flexclaude-terminal` in the XDG config dir.
 //!
 //! The document is held as a `serde_json::Map` and mutated key by key, so
 //! fields written by a future version survive a rewrite.
@@ -104,6 +108,15 @@ impl Config {
     /// Reads the document, migrating from the Electron app on first run.
     /// Never fails: an unreadable or unwritable config degrades to in-memory.
     pub fn load(config_dir: &Path) -> Self {
+        let electron_source = electron_config_path();
+        Self::load_with_source(config_dir, electron_source.as_deref())
+    }
+
+    /// The body of [`Config::load`] with the Electron migration source passed
+    /// in, so tests stay hermetic: they pass `None` or a temp source file and
+    /// never read the real user config (issue #27). Production resolves the
+    /// source from the environment in [`electron_config_path`].
+    fn load_with_source(config_dir: &Path, electron_source: Option<&Path>) -> Self {
         let path = config_dir.join(FILE_NAME);
         let _ = fs::create_dir_all(config_dir);
 
@@ -111,14 +124,28 @@ impl Config {
         let (mut doc, source) = load_document(&path);
         crate::log::line(config_dir, &format!("config: loaded from {source}"));
 
+        // Issue #27: one-time Electron migration, only while the marker is
+        // absent. The merge is pure apart from reading the source file.
+        let mut migrated_from: Option<PathBuf> = None;
         if !doc.contains_key(MIGRATION_MARKER) {
-            migrate_from_electron(&mut doc);
+            if let Some(old) = electron_source {
+                if migrate_from_path(&mut doc, old) {
+                    migrated_from = Some(old.to_path_buf());
+                }
+            }
+        }
+        if let Some(old) = &migrated_from {
+            crate::log::line(
+                config_dir,
+                &format!("config: migrated layout/shells from {}", old.display()),
+            );
         }
 
         let inner = Arc::new(Inner {
             doc: Mutex::new(doc),
             path,
-            dirty: AtomicBool::new(false),
+            // A migration must reach disk without waiting for a later edit.
+            dirty: AtomicBool::new(migrated_from.is_some()),
             write_lock: Mutex::new(()),
             writes: AtomicUsize::new(0),
             backup_done: AtomicBool::new(false),
@@ -129,6 +156,12 @@ impl Config {
         let _ = std::thread::Builder::new()
             .name("config-writer".to_owned())
             .spawn(move || writer_thread(writer, rx));
+
+        // Wake the writer immediately: marker + layout/shells are persisted on
+        // the first run even if the user changes nothing else (issue #27).
+        if migrated_from.is_some() {
+            let _ = tx.send(());
+        }
 
         Self { inner, tx }
     }
@@ -294,13 +327,18 @@ impl Config {
         self.mark_dirty();
     }
 
-    /// Forced write, for window hide and process exit. Bypasses the debounce;
-    /// `write_lock` keeps it from interleaving with the writer thread.
+    /// Forced write, for window hide and process exit. Bypasses the debounce.
+    ///
+    /// `write_lock` is taken **before** claiming `dirty`, exactly like the
+    /// writer thread: if the writer already claimed a change and is writing,
+    /// waiting for the lock means that write has completed; only then is the
+    /// `dirty` check conclusive. A completed `flush()` therefore guarantees
+    /// every change made before the call is on disk (issue #27 review).
     pub fn flush(&self) {
+        let _guard = self.inner.write_lock.lock().unwrap();
         if !self.inner.dirty.swap(false, Ordering::SeqCst) {
             return;
         }
-        let _guard = self.inner.write_lock.lock().unwrap();
         backup_once(&self.inner.path, &self.inner.backup_done);
         let value = self.serialize();
         match write_atomic(&self.inner.path, &value) {
@@ -342,9 +380,19 @@ fn writer_thread(inner: Arc<Inner>, rx: mpsc::Receiver<()>) {
         // signals, so writing on signal would make a rewrite storm (an editor
         // keystroke, a spreadsheet op) write once per rewrite. The rate limit
         // below is what enforces the debounce (M2 criterion 7).
-        let _ = rx.recv_timeout(WRITE_INTERVAL);
+        //
+        // A disconnected channel means every `Config` handle is gone: write
+        // out any final dirty document (a dropped handle's pending change is
+        // still persisted) and stop, instead of spinning forever.
+        let disconnected = matches!(
+            rx.recv_timeout(WRITE_INTERVAL),
+            Err(mpsc::RecvTimeoutError::Disconnected)
+        );
 
         if !inner.dirty.load(Ordering::SeqCst) {
+            if disconnected {
+                break;
+            }
             continue;
         }
 
@@ -357,24 +405,38 @@ fn writer_thread(inner: Arc<Inner>, rx: mpsc::Receiver<()>) {
             }
         }
 
-        if inner.dirty.swap(false, Ordering::SeqCst) {
-            // `write_lock` first, then `doc`, matching `flush`'s order — a
-            // consistent lock order is what keeps the two write paths from
-            // deadlocking. The value is serialised under the lock so a flush
-            // cannot slip a newer document in between.
+        // `write_lock` first, then `dirty`, then `backup_once`/`doc`: the same
+        // lock order as `flush`, so a concurrent flush can never observe
+        // `dirty == false` while this thread has claimed a change it has not
+        // written yet. The claim + write must be atomic under the lock.
+        let wrote = {
             let _guard = inner.write_lock.lock().unwrap();
-            backup_once(&inner.path, &inner.backup_done);
-            let value = {
-                let doc = inner.doc.lock().unwrap();
-                Value::Object(doc.clone())
-            };
-            match write_atomic(&inner.path, &value) {
-                Ok(()) => {
-                    inner.writes.fetch_add(1, Ordering::SeqCst);
+            if inner.dirty.swap(false, Ordering::SeqCst) {
+                backup_once(&inner.path, &inner.backup_done);
+                let value = {
+                    let doc = inner.doc.lock().unwrap();
+                    Value::Object(doc.clone())
+                };
+                match write_atomic(&inner.path, &value) {
+                    Ok(()) => {
+                        inner.writes.fetch_add(1, Ordering::SeqCst);
+                    }
+                    Err(e) => eprintln!("config write failed: {e}"),
                 }
-                Err(e) => eprintln!("config write failed: {e}"),
+                true
+            } else {
+                false
             }
+        };
+        // A flush may have taken the lock first and written this change while
+        // we waited; only a write this thread actually performed counts as
+        // the last write for the debounce interval.
+        if wrote {
             last_write = Some(Instant::now());
+        }
+
+        if disconnected {
+            break;
         }
     }
 }
@@ -434,23 +496,68 @@ fn write_atomic(path: &Path, value: &Value) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Copies the user's existing layout across so M2 finds it on first run.
+/// Where the Electron app keeps its config.
 ///
-/// `bounds` is deliberately **not** migrated: Electron stores device-independent
-/// pixels (`windowUtils.js:13-38`) while this app stores physical pixels plus a
-/// scale factor, so importing them verbatim would put the window at the wrong
-/// size on a scaled display. M3 does that conversion properly.
-fn migrate_from_electron(doc: &mut Map<String, Value>) {
-    let Some(appdata) = std::env::var_os("APPDATA") else {
-        return;
-    };
-    let old = Path::new(&appdata).join(ELECTRON_DIR).join(FILE_NAME);
+/// Windows: `%APPDATA%\flexclaude-terminal\config.json` (unchanged). `None`
+/// when `APPDATA` is absent.
+#[cfg(windows)]
+fn electron_config_path() -> Option<PathBuf> {
+    let appdata = std::env::var_os("APPDATA")?;
+    Some(PathBuf::from(appdata).join(ELECTRON_DIR).join(FILE_NAME))
+}
 
-    let Ok(bytes) = fs::read(&old) else {
-        return;
+/// Unix (issue #27): `$XDG_CONFIG_HOME/flexclaude-terminal/config.json` when
+/// `XDG_CONFIG_HOME` is set and non-empty, else
+/// `$HOME/.config/flexclaude-terminal/config.json`. No `APPDATA` needed.
+#[cfg(not(windows))]
+fn electron_config_path() -> Option<PathBuf> {
+    let xdg = std::env::var_os("XDG_CONFIG_HOME");
+    let home = std::env::var_os("HOME");
+    electron_config_path_in(xdg.as_deref(), home.as_deref())
+}
+
+/// Unix: an XDG/HOME directory is usable only when non-empty and absolute —
+/// the XDG spec says a relative value must be treated as unset.
+#[cfg(not(windows))]
+fn usable_env_dir(value: Option<&std::ffi::OsStr>) -> Option<&Path> {
+    let value = value.filter(|value| !value.is_empty())?;
+    let path = Path::new(value);
+    if path.is_absolute() { Some(path) } else { None }
+}
+
+/// Pure Unix XDG/HOME resolution for the Electron config source; the caller
+/// injects the environment values so tests need no env mutation. A relative
+/// `XDG_CONFIG_HOME` falls back to `$HOME/.config`; a relative `HOME` (or
+/// none) yields `None` unless XDG is usable.
+#[cfg(not(windows))]
+fn electron_config_path_in(
+    xdg_config_home: Option<&std::ffi::OsStr>,
+    home: Option<&std::ffi::OsStr>,
+) -> Option<PathBuf> {
+    let base = match usable_env_dir(xdg_config_home) {
+        Some(xdg) => xdg.to_path_buf(),
+        None => usable_env_dir(home)?.join(".config"),
+    };
+    Some(base.join(ELECTRON_DIR).join(FILE_NAME))
+}
+
+/// Copies the user's existing Electron `layout`/`shells` across so M2 finds
+/// them on first run (plan §2.5, issue #27).
+///
+/// Only `layout` and `shells` are copied, and only when the Electron file has
+/// them; every unrelated key already in `doc` survives. `bounds` is
+/// deliberately **not** migrated: Electron stores device-independent pixels
+/// (`windowUtils.js:13-38`) while this app stores physical pixels plus a scale
+/// factor, so importing them verbatim would put the window at the wrong size
+/// on a scaled display. M3 does that conversion properly. On success the
+/// `migratedFrom` marker is set (once present it prevents any re-migration);
+/// `false` (missing/unreadable/non-object source) leaves `doc` untouched.
+fn migrate_from_path(doc: &mut Map<String, Value>, source: &Path) -> bool {
+    let Ok(bytes) = fs::read(source) else {
+        return false;
     };
     let Ok(Value::Object(old_doc)) = serde_json::from_slice::<Value>(&bytes) else {
-        return;
+        return false;
     };
 
     for key in ["layout", "shells"] {
@@ -462,17 +569,19 @@ fn migrate_from_electron(doc: &mut Map<String, Value>) {
         MIGRATION_MARKER.to_owned(),
         Value::String(ELECTRON_DIR.to_owned()),
     );
+    true
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// `flush()` is best-effort: the writer thread may have already consumed
-    /// the dirty flag and be mid-`write_atomic`, so a flush→read sequence
-    /// races the temp-file rename (the documented race behind the flaky
-    /// settings/presets tests — PROGRESS.md 2026-12-13). Poll for the file
-    /// instead, up to ~3 s; a genuinely lost write still fails loudly.
+    /// Poll for a file to appear (up to ~3 s). `flush()` is now durable
+    /// (write_lock covers the dirty claim + write in both paths), so this is
+    /// only needed for files written asynchronously by the writer thread or
+    /// the backup; tests that read a file pre-seeded in the temp dir use
+    /// [`wait_for_json`] with an expected-content predicate instead, because
+    /// mere existence would accept the stale seed.
     fn wait_for_file(path: &Path) -> Vec<u8> {
         for _ in 0..300 {
             if let Ok(bytes) = fs::read(path) {
@@ -481,6 +590,56 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         fs::read(path).unwrap_or_else(|e| panic!("{} never appeared: {e}", path.display()))
+    }
+
+    /// Issue #27: pre-seed the migration marker so a `Config::load` in a temp
+    /// dir is hermetic — it can never fall through to the real user Electron
+    /// config at `~/.config/flexclaude-terminal/config.json` / `%APPDATA%`.
+    fn seed_migration_marker(dir: &Path) {
+        fs::create_dir_all(dir).unwrap();
+        fs::write(
+            dir.join(FILE_NAME),
+            serde_json::to_vec_pretty(&serde_json::json!({ MIGRATION_MARKER: ELECTRON_DIR }))
+                .unwrap(),
+        )
+        .unwrap();
+    }
+
+    /// Poll a JSON document until `pred` accepts it (up to ~3 s) and return
+    /// the accepted value. Used to observe the writer thread without `flush`
+    /// and, after a `flush`, to match the expected content rather than mere
+    /// file existence (a seeded `config.json` may already exist).
+    fn wait_for_json(path: &Path, pred: impl Fn(&Value) -> bool) -> Value {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            if let Ok(bytes) = fs::read(path) {
+                if let Ok(value) = serde_json::from_slice::<Value>(&bytes) {
+                    if pred(&value) {
+                        return value;
+                    }
+                }
+            }
+            assert!(
+                Instant::now() < deadline,
+                "{} never reached the expected document",
+                path.display()
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn unique_test_dir(tag: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "fct-config-{tag}-{}-{nanos}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
     }
 
     /// M1 criterion 7: renaming over an existing file must succeed and leave
@@ -515,7 +674,7 @@ mod tests {
     fn rewrite_storms_coalesce_and_never_truncate_the_file() {
         let dir = std::env::temp_dir().join(format!("fct-debounce-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        seed_migration_marker(&dir);
 
         let config = Config::load(&dir);
         let path = dir.join(FILE_NAME);
@@ -589,8 +748,7 @@ mod tests {
             "the reader thread never saw the file"
         );
 
-        let final_bytes = wait_for_file(&path);
-        let final_doc: Value = serde_json::from_slice(&final_bytes).unwrap();
+        let final_doc = wait_for_json(&path, |doc| doc.get("layout") == Some(&last));
         assert_eq!(final_doc["layout"], last, "the final write lost the last rewrite");
 
         fs::remove_dir_all(&dir).ok();
@@ -603,7 +761,7 @@ mod tests {
     fn layout_round_trips_verbatim_under_the_electron_key_name() {
         let dir = std::env::temp_dir().join(format!("fct-layout-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        seed_migration_marker(&dir);
 
         let config = Config::load(&dir);
 
@@ -673,7 +831,7 @@ mod tests {
     fn presets_round_trip_and_overwrite_on_duplicate_name() {
         let dir = std::env::temp_dir().join(format!("fct-presets-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        seed_migration_marker(&dir);
 
         let config = Config::load(&dir);
         assert!(config.get_presets().is_empty());
@@ -699,8 +857,9 @@ mod tests {
         // The debounced writer plus flush lands it on disk under `presets`,
         // and a fresh load (app restart) sees the same map.
         config.flush();
-        let bytes = wait_for_file(&dir.join(FILE_NAME));
-        let doc: Value = serde_json::from_slice(&bytes).unwrap();
+        let doc = wait_for_json(&dir.join(FILE_NAME), |doc| {
+            doc.get(PRESETS_KEY).and_then(|p| p.get("home")).is_some()
+        });
         assert_eq!(doc[PRESETS_KEY]["home"], serde_json::json!({ "global": {} }));
         let reopened = Config::load(&dir);
         assert_eq!(reopened.get_presets().len(), 1);
@@ -715,7 +874,7 @@ mod tests {
     fn settings_round_trip_and_leave_other_keys_alone() {
         let dir = std::env::temp_dir().join(format!("fct-settings-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        seed_migration_marker(&dir);
 
         let config = Config::load(&dir);
 
@@ -736,9 +895,15 @@ mod tests {
         assert_eq!(restored.theme, settings.theme);
 
         // The debounced writer plus flush lands it on disk under `settings`.
+        // Wait for the expected content: the pre-seeded marker file already
+        // exists, so a bare existence check could read the stale seed.
         config.flush();
-        let bytes = wait_for_file(&dir.join(FILE_NAME));
-        let doc: Value = serde_json::from_slice(&bytes).unwrap();
+        let doc = wait_for_json(&dir.join(FILE_NAME), |doc| {
+            doc.get(SETTINGS_KEY)
+                .and_then(|s| s.get("fontSize"))
+                .and_then(Value::as_u64)
+                == Some(18)
+        });
         assert_eq!(doc[SETTINGS_KEY]["fontSize"], 18);
 
         // A fresh load (app restart) sees the persisted settings.
@@ -937,8 +1102,9 @@ mod tests {
         // The debounced writer plus flush lands it on disk; a fresh load (the
         // app restart) sees the persisted cwds.
         config.flush();
-        let bytes = wait_for_file(&dir.join(FILE_NAME));
-        let doc: Value = serde_json::from_slice(&bytes).unwrap();
+        let doc = wait_for_json(&dir.join(FILE_NAME), |doc| {
+            doc.get(TERMINAL_CWDS_KEY).is_some()
+        });
         assert_eq!(doc[TERMINAL_CWDS_KEY]["terminal-1"], "C:/Users/test");
         let reopened = Config::load(&dir);
         assert_eq!(
@@ -958,5 +1124,259 @@ mod tests {
             .is_none());
 
         fs::remove_dir_all(&dir).ok();
+    }
+
+    // ── issue #27: Electron config migration (Unix XDG + pure merge) ───────
+
+    /// The merge copies `layout` and `shells` only when the Electron file has
+    /// them, never `bounds`, sets `migratedFrom`, and returns `true`.
+    #[test]
+    fn migrate_from_path_copies_layout_and_shells_without_bounds() {
+        let dir = unique_test_dir("migrate-merge");
+        let source = dir.join("electron-config.json");
+        let layout = serde_json::json!({
+            "global": {},
+            "layout": { "type": "row", "children": [] }
+        });
+        let shells = serde_json::json!([
+            { "id": "custom-1", "name": "My Shell", "executable": "/bin/sh", "args": [] }
+        ]);
+        fs::write(
+            &source,
+            serde_json::to_vec_pretty(&serde_json::json!({
+                "layout": layout,
+                "shells": shells,
+                "bounds": { "x": 0, "y": 0, "width": 2560, "height": 720, "scaleFactor": 1.0 },
+                "desktopOnly": true
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        let mut doc = Map::new();
+        assert!(migrate_from_path(&mut doc, &source));
+        assert_eq!(doc.get("layout"), Some(&layout));
+        assert_eq!(doc.get("shells"), Some(&shells));
+        assert_eq!(
+            doc.get(MIGRATION_MARKER).and_then(Value::as_str),
+            Some(ELECTRON_DIR)
+        );
+        assert!(!doc.contains_key("bounds"), "Electron bounds must not be migrated");
+        assert!(!doc.contains_key("desktopOnly"), "only layout/shells are migrated");
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Unrelated target keys survive; only fields actually present in the
+    /// Electron file are copied (no empty `layout`/`shells` is fabricated),
+    /// and a target `bounds` is not overwritten by the Electron `bounds`.
+    #[test]
+    fn migrate_from_path_preserves_unrelated_target_keys_and_only_present_fields() {
+        let dir = unique_test_dir("migrate-keys");
+        let source = dir.join("electron-config.json");
+        let shells = serde_json::json!([
+            { "id": "custom-2", "name": "Other", "executable": "/usr/bin/dash", "args": [] }
+        ]);
+        let electron_bounds = serde_json::json!({
+            "x": 10, "y": 20, "width": 1000, "height": 700, "scaleFactor": 1.0
+        });
+        fs::write(
+            &source,
+            serde_json::to_vec_pretty(&serde_json::json!({
+                "shells": shells,
+                "bounds": electron_bounds
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        let target_bounds = serde_json::json!({
+            "x": 1, "y": 2, "width": 800, "height": 600, "scaleFactor": 1.5
+        });
+        let settings = serde_json::json!({ "fontSize": 17 });
+        let presets = serde_json::json!({ "work": { "global": {} } });
+        let mut doc = Map::new();
+        doc.insert("bounds".to_owned(), target_bounds.clone());
+        doc.insert("settings".to_owned(), settings.clone());
+        doc.insert("presets".to_owned(), presets.clone());
+
+        assert!(migrate_from_path(&mut doc, &source));
+        assert_eq!(doc.get("shells"), Some(&shells));
+        assert_eq!(doc.get("bounds"), Some(&target_bounds));
+        assert_eq!(doc.get("settings"), Some(&settings));
+        assert_eq!(doc.get("presets"), Some(&presets));
+        assert!(!doc.contains_key("layout"), "absent Electron layout must not invent one");
+        assert_eq!(
+            doc.get(MIGRATION_MARKER).and_then(Value::as_str),
+            Some(ELECTRON_DIR)
+        );
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Missing, corrupt, or non-object sources fail without touching the
+    /// target document (no marker, no partial copy). A valid object without
+    /// `layout`/`shells` still marks the migration as done (Electron's file
+    /// was read; there is nothing to import).
+    #[test]
+    fn migrate_from_path_missing_or_corrupt_source_leaves_doc_unchanged() {
+        let dir = unique_test_dir("migrate-bad");
+
+        for (name, bytes) in [
+            ("corrupt.json", b"{ not json".as_slice()),
+            ("array.json", b"[1, 2, 3]".as_slice()),
+            ("string.json", b"\"not an object\"".as_slice()),
+        ] {
+            let source = dir.join(name);
+            fs::write(&source, bytes).unwrap();
+            let mut doc = Map::new();
+            doc.insert("settings".to_owned(), serde_json::json!({ "fontSize": 15 }));
+            let before = doc.clone();
+            assert!(!migrate_from_path(&mut doc, &source), "{name}");
+            assert_eq!(doc, before, "{name} must leave the document untouched");
+        }
+
+        // Missing file.
+        let mut doc = Map::new();
+        doc.insert("presets".to_owned(), serde_json::json!({ "keep": {} }));
+        let before = doc.clone();
+        assert!(!migrate_from_path(&mut doc, &dir.join("does-not-exist.json")));
+        assert_eq!(doc, before);
+        assert!(!doc.contains_key(MIGRATION_MARKER));
+
+        // Valid JSON object with neither key: marker set, true, no layout.
+        let empty_source = dir.join("empty.json");
+        fs::write(&empty_source, b"{}").unwrap();
+        let mut doc = Map::new();
+        assert!(migrate_from_path(&mut doc, &empty_source));
+        assert_eq!(
+            doc.get(MIGRATION_MARKER).and_then(Value::as_str),
+            Some(ELECTRON_DIR)
+        );
+        assert_eq!(doc.len(), 1, "only the marker should be added");
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Unix Electron source resolution: `$XDG_CONFIG_HOME` when set and
+    /// non-empty, else `$HOME/.config`; no source when neither is usable.
+    #[cfg(not(windows))]
+    #[test]
+    fn electron_config_path_in_prefers_xdg_then_home() {
+        use std::ffi::OsStr;
+
+        assert_eq!(
+            electron_config_path_in(Some(OsStr::new("/tmp/xdg")), Some(OsStr::new("/home/u"))),
+            Some(PathBuf::from("/tmp/xdg/flexclaude-terminal/config.json"))
+        );
+        assert_eq!(
+            electron_config_path_in(None, Some(OsStr::new("/home/u"))),
+            Some(PathBuf::from("/home/u/.config/flexclaude-terminal/config.json"))
+        );
+        assert_eq!(
+            electron_config_path_in(Some(OsStr::new("")), Some(OsStr::new("/home/u"))),
+            Some(PathBuf::from("/home/u/.config/flexclaude-terminal/config.json"))
+        );
+        // XDG set works even when HOME is missing.
+        assert_eq!(
+            electron_config_path_in(Some(OsStr::new("/tmp/xdg")), None),
+            Some(PathBuf::from("/tmp/xdg/flexclaude-terminal/config.json"))
+        );
+        // Per the XDG spec a relative XDG_CONFIG_HOME counts as unset: it
+        // falls back to $HOME/.config, and never yields a relative source.
+        assert_eq!(
+            electron_config_path_in(Some(OsStr::new("relative/xdg")), Some(OsStr::new("/home/u"))),
+            Some(PathBuf::from("/home/u/.config/flexclaude-terminal/config.json"))
+        );
+        assert_eq!(
+            electron_config_path_in(Some(OsStr::new("relative/xdg")), Some(OsStr::new("relative/home"))),
+            None
+        );
+        // An absolute XDG wins even when HOME is relative or absent.
+        assert_eq!(
+            electron_config_path_in(Some(OsStr::new("/tmp/xdg")), Some(OsStr::new("relative/home"))),
+            Some(PathBuf::from("/tmp/xdg/flexclaude-terminal/config.json"))
+        );
+        // No usable XDG or HOME → no migration source.
+        assert_eq!(electron_config_path_in(None, None), None);
+        assert_eq!(electron_config_path_in(Some(OsStr::new("")), None), None);
+        assert_eq!(
+            electron_config_path_in(Some(OsStr::new("")), Some(OsStr::new(""))),
+            None
+        );
+        assert_eq!(electron_config_path_in(None, Some(OsStr::new(""))), None);
+        assert_eq!(
+            electron_config_path_in(None, Some(OsStr::new("relative/home"))),
+            None
+        );
+    }
+
+    /// End to end through the injectable source: a first load migrates,
+    /// wakes the writer so the marker + layout/shells reach disk **without**
+    /// a flush, preserves unrelated target keys, and a second load with the
+    /// marker present ignores the Electron source.
+    #[test]
+    fn first_run_migration_persists_marker_and_layout_without_flush() {
+        let dir = unique_test_dir("migrate-first-run");
+        let src_dir = unique_test_dir("migrate-src");
+        let source = src_dir.join("electron-config.json");
+        let layout = serde_json::json!({ "global": {}, "generation": "electron" });
+        let shells = serde_json::json!([
+            { "id": "custom-9", "name": "X", "executable": "/bin/sh", "args": [] }
+        ]);
+        fs::write(
+            &source,
+            serde_json::to_vec_pretty(&serde_json::json!({
+                "layout": layout,
+                "shells": shells,
+                "bounds": { "x": 1, "y": 2, "width": 3, "height": 4, "scaleFactor": 1.0 }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        // Target already holds unrelated data but no migration marker.
+        let target = dir.join(FILE_NAME);
+        fs::write(
+            &target,
+            serde_json::to_vec_pretty(&serde_json::json!({
+                "settings": { "fontSize": 17 }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        let config = Config::load_with_source(&dir, Some(&source));
+        assert_eq!(config.get_layout(), Some(layout.clone()));
+        assert_eq!(config.get_custom_shells().len(), 1);
+
+        // No flush: the migration itself must have woken the writer.
+        let disk = wait_for_json(&target, |doc| doc.get(MIGRATION_MARKER).is_some());
+        assert_eq!(disk[MIGRATION_MARKER].as_str(), Some(ELECTRON_DIR));
+        assert_eq!(disk["layout"], layout);
+        assert_eq!(disk["shells"], shells);
+        assert!(disk.get("bounds").is_none(), "bounds must not be migrated");
+        assert_eq!(disk["settings"]["fontSize"], 17, "target keys must survive");
+
+        // A second load (marker now present) ignores a different source.
+        let other = src_dir.join("other.json");
+        fs::write(
+            &other,
+            serde_json::to_vec_pretty(&serde_json::json!({
+                "layout": { "generation": "second" }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let reopened = Config::load_with_source(&dir, Some(&other));
+        assert_eq!(
+            reopened.get_layout(),
+            Some(layout),
+            "an already-migrated config must not import again"
+        );
+
+        drop(reopened);
+        drop(config);
+        fs::remove_dir_all(&dir).ok();
+        fs::remove_dir_all(&src_dir).ok();
     }
 }
