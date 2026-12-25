@@ -37,8 +37,10 @@ single source of truth.
 
 - **Status** drives the lifecycle: `Backlog` (captured) → `In progress` (being
   worked, on a branch) → `In review` (handed over, awaiting user test) → `Done`
-  (merged + accepted). `Blocked` marks gates needing a user decision or research
-  first.
+  (merged + accepted). **`Parked`** is a separate **temporary** holding column
+  used only to reorder work for a short while — not a gate or a long-term
+  state; return it to `Backlog`/`In progress` when resumed. `Blocked` marks
+  gates needing a user decision or research first.
 - **Size** is the complexity grade and sets the execution mode:
   - **XS** — trivial: commit straight to `main`.
   - **S** — small: batch candidate; work on a shared `batch/<slug>` branch, hand
@@ -48,7 +50,8 @@ single source of truth.
     (return to `In progress` with a comment).
 - **Lifecycle:** capture as an issue (`Backlog`) → pick up (`In progress` +
   branch) → hand over (`In review`) → on acceptance commit `fixes #N`, merge,
-  close (`Done`); on rejection return to `In progress` with a comment.
+  close (`Done`); on rejection return to `In progress` with a comment. Use
+  `Parked` only briefly to change priority/order; do not let items sit there.
 - Commit only after the user accepts the handover (unchanged — see Rules).
 
 ## Research (web search)

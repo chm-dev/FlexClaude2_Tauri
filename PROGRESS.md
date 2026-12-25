@@ -5,6 +5,23 @@ done, key decisions, and outcomes. Consult on demand when you need the why or
 the proof — do **not** read this at session start; read `HANDOFF.md` first.
 
 ---
+## 2026-12-25 (late) — Finish Linux port first; #55 CWD back to Backlog; new Parked column
+
+User changed course: finish the **Linux port first** (#23 In progress), fix
+the remaining minor Linux bugs, and do the CWD/file-mtime performance work
+(#55) **after** the port. **#55 is back in Backlog**; **#43 acceptance tests
+are temporarily Parked** (Windows build/run remains open under #43). Known
+Backlog loose ends: #42 DnD race, #33 Linux dropdowns, #35 native spinners,
+#53 fresh-install defaults; the board is authoritative.
+
+Board workflow clarified: **`In review` stays** (handed over, awaiting user
+test). **`Parked` is a new separate column** used only for short-term
+reordering — not a gate, not a long-term state; return items to
+Backlog/In progress when resumed. Docs updated: `AGENTS.md` § Board workflow,
+`HANDOFF.md`, `DECISION.md` plan update. #44 remains accepted (stay on Tauri;
+research branch unmerged as evidence). No code changed.
+
+---
 ## 2026-12-25 (late) — #44 accepted; resume Linux port; new perf issue #55
 
 User **accepted the #44 recommendation** (stay on Tauri, no Electron return)

@@ -27,6 +27,14 @@ reopening. #44–#52 close Done; #23 and #43 resume (Windows build from
 file-mtime tracking (#55), then the #42 DnD race fix. The research branch stays
 unmerged as evidence.
 
+**Plan update (2026-12-25, later).** The user changed the order: **finish the
+Linux port first** (minor Linux bugs remain; #42 is one of them); #55 (cwd and
+file-mtime push) is back in **Backlog** and comes after the port. #43
+(acceptance tests) is temporarily **Parked**. A new **Parked** board column
+sits alongside `In review` and is only for short-term reordering — not a gate;
+`In review` remains the handover/awaiting-test stage. The #44 decision itself
+is unchanged and stays accepted.
+
 ## Criteria — pre-registered thresholds and result
 
 Thresholds were recorded before measurement (`README.md`, 2026-12-25). The
@@ -79,11 +87,13 @@ test fails**, so the recommendation is a plain no-go, not conditional.
 3. **User-session GPU-contention check first** (normal launch, with/without
    the local LLM loaded); if the sluggishness reproduces, capture rAF/IPC/CPU
    before any engine conclusion.
-4. **Tauri work after the Windows build check:** IPC push refactor (#55,
-   1.5–2.5 days; removes 171–180 req/min) first; then #42 DnD race fix (≤ 2
-   days; re-trial Nemo drops); fix stale `docs/linux.md` sentence (shortcut
-   failure fatal only on Windows); Windows-only #6 only if custom shells
-   matter; then stop (no further perf/rendering work).
+4. **Current order (changed 2026-12-25, later):** finish the Linux port first
+   — remaining minor Linux bugs, including #42 DnD race fix (≤ 2 days; re-trial
+   Nemo drops); #43 acceptance is Parked temporarily. Then Tauri performance:
+   #55 IPC push refactor (1.5–2.5 days; removes 171–180 req/min), cwd approach
+   to investigate/decide at task start. Fix stale `docs/linux.md` sentence
+   (shortcut failure fatal only on Windows); Windows-only #6 only if custom
+   shells matter; then stop (no further perf/rendering work).
 5. **#44–#52 are closed Done** on acceptance; synthesis comment posted
    (`comments/44.md`); no code migration.
 

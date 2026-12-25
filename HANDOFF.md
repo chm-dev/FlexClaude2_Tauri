@@ -3,42 +3,46 @@
 Last updated: 2026-12-25 (late). Health snapshot only — the board (https://github.com/users/chm-dev/projects/3) is the source of truth; see `AGENTS.md` § Board workflow for how to pick up work.
 
 - **#44 ACCEPTED — stay on Tauri (no Electron return).** User accepted
-  2026-12-25 after also reviewing the GTK 3 WebKitGTK ~60 fps cap and
-  Electron's Wayland angle; not reopening. Final docs on `feature/linux-port`:
+  2026-12-25; final docs on `feature/linux-port`:
   `docs/research/electron-return/{FINAL_REPORT.md,DECISION.md}`; synthesis:
   https://github.com/chm-dev/FlexTerm/issues/44#issuecomment-8077487147.
   **#44 and #45–#52 are closed Done.** Research branch
   `research/electron-return-44` (tree `dd530c9`) is pushed and **UNMERGED** —
   raw evidence and sub-docs stay there; do not merge.
-- **Next task — Windows build check (#43 §G / #23 exit criteria).** User will
-  build Windows from `feature/linux-port` to confirm the app remains usable.
-  #23 and #43 are **In progress**; do not start Linux performance work until
-  that is settled. (CI already builds/tests Windows; local Windows build/run
-  is the open item.)
-- **Then — Tauri performance, issue #55 (Backlog, M, P1):** replace polling
-  with push-based cwd and file-mtime tracking. Baseline idle **171–180
-  req/min** (cwd 117/min — one focused terminal at 500 ms, not per terminal;
-  mtime 54–63/min — 3 file-backed editors at 3 s). Refactor **1.5–2.5
-  dev-days**; target ≥90% fewer steady-state requests. Design/evidence on the
-  research branch: `47-ipc.md`, `52-performance.md`; profile runner
+- **Current focus — finish the Linux port first (#23 In progress).** User
+  changed course on 2026-12-25: remaining minor Linux bugs come before any
+  performance work; **CWD/perf (#55) comes after the port**. #43 acceptance
+  tests are temporarily **Parked** (the Windows build/run check is still open
+  under #43). Known Backlog loose ends: #42 DnD race, #33 Linux dropdowns,
+  #35 native spinners; #53 fresh-install defaults. The board is authoritative
+  for the exact remaining set.
+- **After the port — #55 (Backlog, M, P1):** Tauri perf — push-based cwd and
+  file-mtime tracking. Baseline idle **171–180 req/min** (cwd 117/min, one
+  focused terminal at 500 ms; mtime 54–63/min, three file-backed editors at
+  3 s). Refactor **1.5–2.5 dev-days**; target ≥90% fewer steady-state requests.
+  **cwd mechanism is not pre-selected:** investigate/decide at task start
+  between backend watcher for all shells (user's lean, if measured clean/free)
+  vs OSC 7 hooks for bash/zsh/fish with watcher fallback vs hybrid. File-mtime
+  uses a backend registry / change-only push. Design/evidence on research
+  branch: `47-ipc.md`, `52-performance.md`; profile runner
   `experiments/tauri-profile/tools/session_profile.py`. Watch stale/closed
   terminal ids, the own-save vs external-change race, and event coalescing.
-- **After #55 — #42 DnD race fix:** `App.jsx` async read-before-drag-start and
-  drop/layout race; scoped 1.5–2 dev-days; re-run real Nemo drops. Housekeeping:
-  stale `docs/linux.md` "the new one exits with code 1" is wrong — shortcut
-  registration failure is fatal only on Windows.
-- **Board:** #44–#52 Done/closed; #23/#43 In progress; #55 Backlog; #42
-  Backlog; #53 Backlog; #6/#17 Blocked; other tasks unchanged.
-- **Post-decision note:** GTK 3 WebKitGTK is capped at ~60 fps (WebKit bugs
-  199376 / 330539; NVIDIA vblank fallback is a fixed 60 Hz timer), so Tauri
-  measured 62 fps vs Electron 144 fps on the 144 Hz panel. Electron is
+- **Board:** #23 In progress; #43 Parked; #44–#52 Done; #55, #42, #33, #35,
+  #53 in Backlog; #6/#17 Blocked; other tasks unchanged. **`In review` stays**
+  (handed over, awaiting user test). **New `Parked` column:** temporary
+  short-term reordering only, not a gate — return items to Backlog/In progress
+  when resumed; `Blocked` remains the gate column. `AGENTS.md` § Board workflow
+  updated.
+- **#44 decision context:** GTK 3 WebKitGTK ~60 fps cap (WebKit bugs 199376 /
+  330539; Tauri 62 fps vs Electron 144 fps on the 144 Hz panel); Electron is
   Wayland-native since 38.2. User chose not to reopen; Wayland remains out of
   scope (app refuses it; #28). Earlier zero-rAF/1 Hz collapses were a local
   llama-server GPU-contention confound and are withdrawn; memory is a
-  tie-breaker only. See DECISION.md.
-- **Optional first check from the decision:** user-session GPU-contention
-  check (normal launch, with/without the local LLM loaded) if sluggishness
-  recurs; not required before #55.
+  tie-breaker only. Full detail in DECISION.md / research branch.
+- **Housekeeping for later:** fix stale `docs/linux.md` "the new one exits with
+  code 1" — shortcut registration failure is fatal only on Windows; keep #6
+  Windows-only `where` in backlog; optional normal-session GPU-contention
+  check if sluggishness recurs.
 - **Current app facts (unchanged):** #16 + #30 accepted (`2723ef8` /
   `211ad30`, not merged to `main`); `cargo test` 141 passed, `npm test` 358
   passed / 25 files; `npm run build` OK; CI green on both OSes at `08827cf`;
@@ -59,4 +63,5 @@ Last updated: 2026-12-25 (late). Health snapshot only — the board (https://git
   evidence lives only on `research/electron-return-44`.
 - **Open user decisions elsewhere:** Wayland stance (refused; native Wayland
   would be new scope), updater/signing (parked), fresh-install defaults (TBD
-  in #53). Windows x64 parity remains in scope.
+  in #53), Windows build/run acceptance (#43, parked for now). Windows x64
+  parity remains in scope.
