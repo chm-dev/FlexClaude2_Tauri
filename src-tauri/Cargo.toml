@@ -35,6 +35,13 @@ serde_json = "1.0.157"
 base64 = "0.22"
 portable-pty = "0.9.0"
 
+[target.'cfg(unix)'.dependencies]
+# Unix SessionReaper (`job.rs`, issue #26): `libc::kill(pid, SIGKILL)` and the
+# `pid_t` type for the cooperative /proc sweep. Already locked at 0.2.191
+# transitively; declaring it directly keeps the reaper independent of which
+# other crate happens to pull libc in. Windows is untouched.
+libc = "0.2"
+
 [target.'cfg(target_os = "linux")'.dependencies]
 # Linux window activation (`window::activate`, Mint 27 / Muffin focus-stealing
 # prevention): the XID of the GTK window comes from `gtk`/`gdkx11` — the same

@@ -14,11 +14,15 @@ pub struct AppState {
     /// Mirrors `WindowEvent::Focused`; the Alt+` toggle needs it to decide
     /// between hiding and focusing (port of `globalShortcuts.js:12-13, 22-26`).
     pub focused: AtomicBool,
-    /// Process-wide job with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` (`job.rs`):
-    /// every shell is assigned to it, so a shell's detached grandchildren die
-    /// with the app (decision D22, 2026-12-13). `None` when creation failed —
-    /// behaviour degrades to the pre-job "grandchildren survive" case. On
-    /// Unix this is an inert stub (issue #25); the real reaper is #26.
+    /// Process-wide process reaper (`job.rs`). Windows: a Job Object with
+    /// `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` — every shell is assigned to it,
+    /// so a shell's detached grandchildren die with the app (decision D22,
+    /// 2026-12-13). Unix (issue #26): a cooperative SessionReaper — `assign`
+    /// records each shell's session id + `/proc` starttime, `kill_session`
+    /// SIGKILLs that session on tab close, and `kill_all` sweeps every
+    /// registered session at app exit. `None` when creation failed (Windows
+    /// only; Unix `create` always succeeds) — behaviour degrades to the
+    /// pre-job "grandchildren survive" case.
     pub job: Option<Job>,
     /// App config directory — where `app.log` lives (`log.rs`). Kept here so
     /// deep call sites (e.g. `pty::session`) can log without plumbing the

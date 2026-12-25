@@ -63,7 +63,10 @@ single source of truth.
 - Vendor into `src-tauri/vendor/portable-pty`, wire with `[patch.crates-io]`, record in `PATCHES.md`:
   - P1 `src/win/psuedocon.rs`: remove `PSUEDOCONSOLE_INHERIT_CURSOR` from the `CreatePseudoConsole` flags. Otherwise ConPTY sends `ESC[6n` and stalls until answered.
   - P2 `src/win/mod.rs`, `WinChildKiller::kill`: branches are inverted; `res != 0` is success.
-- The reader gets **no EOF when the shell exits**. Sequence: waiter thread `wait()` → drop master → drain reader to EOF → then send exit. Last output can arrive after `wait()` returns.
+- **Windows ConPTY:** the reader gets **no EOF when the shell exits**. Sequence: waiter thread `wait()` → drop master → drain reader to EOF → then send exit. Last output can arrive after `wait()` returns.
+- **Unix (#26):** the reader polls a dup of the master fd + a wakeup socket; the owner wakes it when the waiter reports exit (after `exit_code` is stored) or on close. Master EOF/EIO only stops reading — the wake is the exit trigger; never drop the reader on EIO before the wake (`exit_code` would be `None`). Post-wake drain is bounded (75 ms / 256 KiB) so a flooding survivor cannot block the exit; survivors are not killed on shell exit.
+- **Unix cleanup (#26):** `Job` is the cooperative SessionReaper (`job.rs`), not a kernel job: registry `sid (= setsid shell pid) -> /proc starttime`; `kill_session` scans `/proc/[0-9]*/stat` session field 6 (parse after the last `)`), SIGKILL with a pid-reuse guard and a bounded 4-pass rescan; `kill_all` only at app exit and entries stay until then. `Terminal::close` kills its own session through it; portable-pty's SIGHUP killer is fallback only. Limits: no `setsid`/daemonized children, no other-user (`sudo`) children, no sweep on crash/force-kill (#31).
+- Linux shells are interactive non-login (`-l` not used; mirrors Electron Linux); `TERM=xterm-256color`, `COLORTERM=truecolor`.
 - Take `clone_killer()` before moving the child into the waiter. Never hold a lock on the child across `wait()`.
 - Close = drop the master, `kill()` as backup.
 

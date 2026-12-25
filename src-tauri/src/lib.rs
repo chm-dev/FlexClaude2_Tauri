@@ -97,6 +97,22 @@ fn capture_terminal_cwds(state: &AppState) {
     state.config.set_terminal_cwds(cwds);
 }
 
+/// Unix app-exit sweep (issue #26): SIGKILL every registered shell session
+/// (cooperative `/proc` scan, `job.rs`) after the PTYs are closed. Windows
+/// needs nothing here — the Job Object with `KILL_ON_JOB_CLOSE` tears the
+/// shells and their descendants down when the process ends. Idempotent, so
+/// the several exit events a shutdown emits are safe.
+#[cfg(not(windows))]
+fn sweep_sessions(state: &AppState) {
+    if let Some(job) = state.job.as_ref() {
+        job.kill_all();
+    }
+}
+
+/// Windows: nothing to sweep by hand (see the Unix overload above).
+#[cfg(windows)]
+fn sweep_sessions(_state: &AppState) {}
+
 /// System tray (roadmap F6): the settings gear lives in the TopBar, which is
 /// hidden by default, so the tray is the always-reachable entry point. Left
 /// click toggles the window like the quake shortcut; the menu (right click)
@@ -217,22 +233,21 @@ pub fn run() {
             let hidden = argv.iter().any(|a| a == "--hidden");
             log::line(&config_dir, &format!("startup: hidden={hidden}, args={argv:?}"));
 
-            // Job Object (decision D22, 2026-12-13): shells are assigned to it
-            // in `pty::session::spawn`, and job membership is inherited, so the
-            // OS kills a shell's detached grandchildren when the app process
-            // ends — including a hard `taskkill /F`. Creation failure is
-            // non-fatal: log and carry on (back to the old behaviour). On
-            // Unix the job is an inert stub until #26 (issue #25), so the log
-            // must not claim KILL_ON_JOB_CLOSE there.
+            // Process reaper (decision D22, 2026-12-13; Unix reaper issue #26).
+            // Windows: shells are assigned to a Job Object in
+            // `pty::session::spawn`, and job membership is inherited, so the OS
+            // kills a shell's detached grandchildren when the app process ends
+            // — including a hard `taskkill /F`. Unix: the cooperative
+            // SessionReaper records each shell's session id + `/proc`
+            // starttime and sweeps them with SIGKILL on the exit paths below
+            // (cooperative limits in `job.rs`). Creation failure is non-fatal:
+            // log and carry on (back to the pre-job behaviour).
             let job = match job::Job::create() {
                 Ok(j) => {
                     #[cfg(windows)]
                     log::line(&config_dir, "job: created (KILL_ON_JOB_CLOSE)");
                     #[cfg(not(windows))]
-                    log::line(
-                        &config_dir,
-                        "job: inert Unix stub — process reaping is issue #26; detached grandchildren may outlive the app",
-                    );
+                    log::line(&config_dir, "job: Unix session reaper ready (cooperative /proc SIGKILL)");
                     Some(j)
                 }
                 Err(e) => {
@@ -459,6 +474,9 @@ pub fn run() {
                                 // alive.
                                 capture_terminal_cwds(&state);
                                 state.terminals.close_all();
+                                // #26: SIGKILL any registered session
+                                // survivors (Unix only; no-op on Windows).
+                                sweep_sessions(&state);
                                 state.config.flush();
                                 app.exit(0);
                             }
@@ -474,6 +492,9 @@ pub fn run() {
                     // already did — the guard makes the later events safe).
                     capture_terminal_cwds(&state);
                     state.terminals.close_all();
+                    // #26: after the PTYs are closed, SIGKILL registered
+                    // session survivors (Unix only; no-op on Windows).
+                    sweep_sessions(&state);
                     state.config.flush();
                 }
                 RunEvent::Exit => {
@@ -481,6 +502,14 @@ pub fn run() {
                     // here without `Destroyed`/`ExitRequested` (the guard makes
                     // it a no-op otherwise).
                     capture_terminal_cwds(&state);
+                    // Symmetry with the other exit paths: close any PTYs left
+                    // open when this arm is reached directly (idempotent —
+                    // already-closed terminals are no-ops, Windows included).
+                    state.terminals.close_all();
+                    // #26: last-chance sweep for an exit path that skipped
+                    // `ExitRequested` (Unix only; idempotent when already
+                    // swept, no-op on Windows).
+                    sweep_sessions(&state);
                     state.config.flush();
                 }
                 _ => {}

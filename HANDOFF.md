@@ -5,65 +5,76 @@ Last updated: 2026-12-25. Health snapshot only — the board
 state; see `AGENTS.md` § Board workflow for how to pick up work.
 
 - **Branch: `feature/linux-port`** — the whole Linux port lives on this branch;
-  `main` stays free of Linux work so Windows sessions on `main` stay on the
-  Windows backlog (`main` is still at `f6545db`). The board has **#23 "Linux
-  port: full implementation"** as the umbrella (In progress) with sub-issues
-  #25–#30; the research deliverable is **#32 (Done)** — audit, decisions and
-  Alt+` findings. #25 code + docs are committed up to `75b1e04`.
-- **#25 (compile gate + shortcut reachability) is Done** — user accepted the
-  post-reboot retest ("All works", 2026-12-25). Code is on `feature/linux-port`
-  as `be450a2` (not merged to `main`, per the branch rule). On Mint 27 /
-  Ubuntu 26.04: `cargo check --all-targets` clean, `cargo test` **84 passed**,
-  `npm run build` → release binary + `FlexClaude Terminal_1.0.0_amd64.deb`; app
-  starts and renders (Monaco + flexlayout). Terminal panes still show "No valid
-  shell configuration found" — expected until #27.
-- **Alt+` fix is committed on `feature/linux-port` as `be450a2`** (accepted
-  after retest). Two layers:
-  1. **Focusing** — tao's `set_focus` is denied by Muffin's focus-stealing
-     prevention after the upgrade (window maps unfocused, gets
-     `_NET_WM_STATE_DEMANDS_ATTENTION`). New Linux-only
-     `src-tauri/src/window/activate.rs` sends EWMH `_NET_ACTIVE_WINDOW`
-     (target XID in the event window field, source 2, CurrentTime) with a
-     round-trip after flush (fire-and-forget lost it). Wired into the toggle
-     show/visible-unfocused/plain paths, single-instance restore and startup
-     show (worker thread).
-  2. **Hiding (post-reboot user report: "hotkey only shows or focuses, never
-     hides")** — after an EWMH activation the GTK `WindowEvent::Focused(true)`
-     can lag seconds behind the WM or be missed while the main loop is busy;
-     `state.focused` stayed stale-false, so every press re-took the "visible
-     but unfocused → focus" branch. The toggle now decides from the WM's own
-     `_NET_ACTIVE_WINDOW` (`activate::is_active`; event state is the fallback),
-     skips the redundant end-of-slide activation when already active (it made
-     Muffin bounce focus), and the end of the slide re-checks the generation
-     before clearing `animating`/activating/hiding so a stale show thread can
-     neither re-show nor clear a newer slide's flag.
-  - Verified live (release + debug, X11): hidden→show+focus, next press hides;
-    visible/unfocused→focus, next press hides (`state_focused=false` with
-    `x_active=true` → hide); `--toggle` and normal startup focus. 84 tests,
-    `cargo check --all-targets`, `npm run build` (binary + deb) all pass.
-  - Files: `Cargo.toml`, `Cargo.lock`, `lib.rs`, `window/mod.rs`,
-    `window/quake.rs`, new `window/activate.rs` (Linux-only deps
-    `gtk`/`gdkx11` 0.19, `x11rb` 0.13, already locked via
-    wry/global-hotkey). Windows paths unchanged; Windows build not run here.
+  `main` stays free of Linux work (`main` is at `f6545db`). Board: umbrella **#23**
+  "Linux port: full implementation" (In progress), sub-issues #25–#30, research
+  **#32** (Done).
+- **#25 (compile gate + shortcut reachability) is Done** — accepted after the
+  post-reboot retest; committed on `feature/linux-port` at `be450a2` (not merged
+  to `main`). On Mint 27 / Ubuntu 26.04: `cargo check --all-targets` clean,
+  tests green, `npm run build` → release binary + `FlexClaude Terminal_1.0.0_amd64.deb`;
+  app starts and renders (Monaco + flexlayout). Terminal panes still show
+  "No valid shell configuration found" — expected until **#27**.
+- **#26 (Unix PTY lifecycle + SessionReaper) is implemented on
+  `feature/linux-port`, uncommitted, board In review — awaiting user
+  test/acceptance.** Files: `src-tauri/src/job.rs`, `lib.rs`, `state.rs`,
+  `pty/session.rs`, `Cargo.toml`, `Cargo.lock` (+ docs). What it does:
+  - Unix `Job` is a cooperative **SessionReaper** (`job.rs`): registry of shell
+    session id (setsid → pid) + `/proc/<pid>/stat` starttime; `kill_session`
+    SIGKILLs every process in the session (scans `/proc/[0-9]*/stat` field 6,
+    up to 4 rescan passes, pid-reuse guard re-checked each pass); entries are
+    removed only by `kill_all` at app exit.
+  - App exit paths (`WindowEvent::Destroyed` with no windows,
+    `ExitRequested`, `Exit`) now do cwd capture → `terminals.close_all()` →
+    `Job::kill_all()` → config flush; startup logs
+    `job: Unix session reaper ready (cooperative /proc SIGKILL)`.
+  - Unix PTY reader polls a dup of the master fd + a wakeup socket; the owner
+    wakes it when the waiter reports shell exit (`ChildExited`, sent after
+    `exit_code` is stored) or on `Close`. Master EOF/EIO only stops reading
+    the master — the **wake is the exit trigger**, so the exit event carries the
+    real code. On wake with the master still open, a bounded drain (75 ms /
+    256 KiB) delivers buffered final output, then the reader stops; a flooding
+    background survivor cannot block the exit, and survivors are not killed
+    when the shell exits.
+  - Unix `Terminal::close` kills its own session via the reaper (portable-pty
+    killer only as fallback when registration failed / no job);
+    `TERM=xterm-256color`, `COLORTERM=truecolor`; shells are interactive
+    non-login (no `-l`; Linux shell list is #27).
+  - **Verified:** `cargo check --all-targets` clean; `cargo test` **99 passed**
+    (84 baseline + 15 new; repeated 3+ times by implementers, reviewer and
+    lead; targeted reruns); no leaked test processes; `npm run build` →
+    release binary + deb (8.57 MiB); release binary `--hidden` smoke-test
+    starts alive, logs the reaper line and creates the tray (config restored).
+    Adversarial review in two read-only rounds: no blockers; the Major
+    (exit_code lost via the EIO race) and Minor findings (fork between scan and
+    kill; `Exit` arm skipped `close_all`) were fixed and re-reviewed. Windows
+    is cfg-audited only — no Windows target on this machine.
+  - **Cooperative limits (documented in `job.rs`):** cannot kill
+    setsid/daemonized children, cannot signal another user's process (`sudo`
+    child; EPERM ignored), no sweep on crash/force-kill (post-v1 #31). A tree
+    forking through all 4 passes can leave a child for the next sweep; output
+    beyond the 75 ms / 256 KiB drain budget is dropped when a survivor floods
+    the tty.
+  - **Not yet live-tested in the app UI** because terminal panes cannot spawn
+    until #27. User test for #26 = Rust suite + review; end-to-end terminal
+    test comes with #27. Commit only after acceptance (do not merge to `main`
+    without asking).
 - **Environment:** Linux Mint 27 (Ubuntu 26.04), kernel 7.0.0-56, X11/Cinnamon,
-  NVIDIA driver **620.73.04** running and matching after the reboot. The earlier
-  "Could not create GBM EGL display: EGL_NOT_INITIALIZED" was the pending
-  NVIDIA driver update (loaded module 595.112.07 vs userspace 620.73.04), not
-  the app; after reboot no `WEBKIT_DISABLE_DMABUF_RENDERER` is needed.
-- **Next step:** pick up **#26** (Unix PTY lifecycle + SessionReaper). Order:
-  #26 → #27 → (#28, #29) → #30; #30 also needs rebrand #16. Do not merge Linux
-  work to `main` until the user asks.
-- **Build prerequisites (Mint 27 / Ubuntu 26.04):** the dist-upgrade removed all
-  C `-dev` packages. Installed now: `build-essential pkg-config
-  libwebkit2gtk-4.1-dev libxkbcommon-dev libsoup-3.0-dev
-  libayatana-appindicator3-dev libxdo-dev libssl-dev librsvg2-dev patchelf`.
-  If they disappear again, reinstall that list first — `npm run build` aborts
-  with "Can't detect any appindicator library" when `ayatana-appindicator3-0.1`
-  is missing.
-- Known edges: Linux shell detection / `/proc` cwd / config migration are #27;
-  Unix PTY exit trigger + process reaping are #26 (the Unix `Job` is an inert
-  stub); tray click (`linux-ksni`) and Wayland refusal are #28; clipboard +
-  file-manager commands are #29; packaging/CI are #30. Cinnamon's
-  `<Alt>Above_Tab` switch-group is displaced while the app runs (the app grabs
-  Alt+` as the quake hotkey; it returns when the app exits).
+  NVIDIA driver 620.73.04 running and matching. Only bash/sh/dash installed —
+  no zsh/fish on this machine (tests use bash; skip or add zsh/fish when
+  available).
+- **Build prerequisites (reinstall if the dist-upgrade removes them):**
+  `build-essential pkg-config libwebkit2gtk-4.1-dev libxkbcommon-dev
+  libsoup-3.0-dev libayatana-appindicator3-dev libxdo-dev libssl-dev
+  librsvg2-dev patchelf`. A missing `ayatana-appindicator3-0.1` aborts
+  `npm run build` with "Can't detect any appindicator library".
+- **Next step:** user acceptance of #26 → commit; then **#27** (shell detection,
+  `/proc` cwd, POSIX path gates, Electron config migration) — that is what makes
+  Linux terminals spawn in the app. Then #28/#29 → #30 (#30 also needs rebrand
+  #16). Order: #27 → (#28, #29) → #30. Do not merge Linux work to `main` until
+  the user asks.
+- **Known edges:** tray click (`linux-ksni`), Wayland refusal and bounds
+  verification are #28; clipboard + file-manager commands are #29;
+  packaging/CI is #30. Cinnamon's `<Alt>Above_Tab` switch-group is displaced
+  while the app runs (the app grabs Alt+` as the quake hotkey; it returns
+  when the app exits).
 - No app instance is running; the test config was restored after verification.
