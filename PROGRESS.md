@@ -123,10 +123,8 @@ from Actions runners 2026-09-23). The worker also corrected the lead's
 glibc inference: the local Mint 27 build has `objdump -T` max
 `GLIBC_2.39`, so the floor cannot be inferred from host glibc (docs now
 say verify with `objdump`). **CI had not been executed at acceptance**
-(no commit/push allowed before); with the push, the first run exercises
-the never-before-run Windows tests + NSIS build (still unverified at
-handover) — docs state this. Expected NSIS path is assumed from the main
-config target.
+(no commit/push allowed before); the post-acceptance runs are recorded
+below.
 
 **Evidence totals.** `cargo test` (from `src-tauri`): **141 passed**
 (P1 132 → P2 +9); also **141 passed under Rust 1.95.0** (lead:
@@ -166,9 +164,9 @@ config state disposable.
 
 **Next:** watch the first CI run (incl. the first Windows tests + NSIS),
 check the CI-built artifacts, run the Windows build from this branch (user
-condition in #23), finish #43's remaining items; then #42 (native file
-drop) when the user chooses, then #33/#35, #34. Merge to `main` only when
-the user asks.
+condition in #23), finish #43's remaining items (CI artifacts, clean
+machine, local Windows build); then #42 (native file drop) when the user
+chooses, then #33/#35, #34. Merge to `main` only when the user asks.
 
 **Follow-up (2026-12-25, later):** during acceptance testing the user found
 **#42** — native file drag-and-drop from Nemo onto the layout is flaky
@@ -178,9 +176,26 @@ path). Reproduced on AppImage, `npm run dev` and the static release binary
 (not checked on the .deb); independent of #16/#30. Logs attached to the
 issue; no code research done in the reporting session. The full user
 acceptance checklist is **#43** (assigned chm-dev, board In progress) —
-next session should remind the user of its remaining post-push/CI/Windows
-items and point there. #16/#30 were accepted and committed; #43's
-remaining items still apply.
+next session should remind the user of its remaining items (CI artifacts,
+clean machine, local Windows build) and point there. #16/#30 were accepted
+and committed; #43's remaining items still apply.
+
+**CI follow-up (2026-12-25, later):** first push run 51788966625 —
+ubuntu-24.04 green; windows-latest failed at `npm test` on
+`explorerPath.test.js` (`fileManagerName(undefined)` invokes the default =
+running platform, i.e. "Explorer" on Windows; the non-string-platform list
+wrongly included `undefined`) → fixed in `f0b7d1c`. Second run 51790251323
+— ubuntu-24.04 green; windows-latest passed frontend tests then failed
+`cargo test` in `commands::clipboard::windows_tests::
+round_trips_text_through_the_win32_clipboard` (both Windows clipboard
+tests open the process-wide clipboard; run in parallel they close each
+other's handle — "Thread does not have a clipboard open") → serialized
+with a static mutex in `60d5786`. Third run 51791206245 — **green on both
+OSes**; artifacts `flexterm-linux-ubuntu-24.04` (97,803,821 bytes) and
+`flexterm-windows-nsis` (6,055,447 bytes). The collected
+`docs/redesign_inspirations/` images were committed separately as
+`aa061c1` (not part of #16/#30). #43 remains open for the artifact /
+clean-machine / local Windows checks.
 
 ## 2026-12-25 — xterm WebGL on Linux: dev gate diagnosed, opt-in added (committed `e42c264`)
 

@@ -13,12 +13,13 @@ state; see `AGENTS.md` § Board workflow for how to pick up work.
 - **User test task [#43](https://github.com/chm-dev/FlexTerm/issues/43)**
   (In progress, assigned to chm-dev) holds the acceptance checklist;
   #16/#30 were accepted on 2026-12-25 ("Ok commit and push everything")
-  and committed, but the post-push checks in #43 still apply (first CI
-  run incl. Windows tests/NSIS, CI-built artifacts, Windows build from
-  this branch). **Next session: remind the user of #43's remaining items
-  and point to it.** Bug **#42** (native file drop from Nemo → layout
-  flaky, ~1 in 10–15; logs attached) was found while testing and is filed
-  under #23; independent of #16/#30, not yet investigated.
+  and committed. **CI is green on both OSes in run 51791206245** (Linux
+  `.deb`+AppImage, Windows NSIS; two Windows-only test fixes `f0b7d1c`,
+  `60d5786`). Remaining #43 items: CI artifacts, clean-machine check
+  (Ubuntu 24.04/Mint 22.3, glibc 2.39), local Windows build — **next
+  session remind the user and point to #43.** Bug **#42** (native file
+  drop flaky, ~1 in 10–15; logs attached) is filed under #23 and
+  independent of #16/#30, not yet investigated.
 - **#16 FlexTerm rebrand (committed `2723ef8`).** Full cross-platform rename — this
   changed Windows identity too, it is not Windows-unchanged: `productName`
   FlexTerm, identifier `com.flexterm.app`, Cargo/`package.json` name
@@ -59,17 +60,19 @@ state; see `AGENTS.md` § Board workflow for how to pick up work.
   and FUSE 2 (`libfuse2`/`libfuse2t64`) to mount, or
   `--appimage-extract-and-run`. Artifacts: `FlexTerm_1.0.0_amd64.deb`
   ≈9.42 MiB, `FlexTerm_1.0.0_amd64.AppImage` ≈91.65 MiB, plain binary
-  `src-tauri/target/release/flexterm`.
+  `src-tauri/target/release/flexterm`. CI run 51791206245 is green on both
+  OSes; artifacts `flexterm-linux-ubuntu-24.04` (deb+AppImage) and
+  `flexterm-windows-nsis`.
 - **Evidence totals:** `cargo test` **141 passed** (132 → +9 migration),
   also 141 under Rust 1.95.0; `npm test` **358 passed, 25 files**;
   `cargo check --all-targets` clean; `npm run build` exit 0 (both
   bundles). Windows compile audit only (below).
-- **Next step:** finish **#43**'s remaining items — watch the **first CI
-  run** (incl. the first-ever Windows tests + NSIS build), check the
-  CI-built artifacts, and run the Windows build from this branch. Per #23
-  exit criteria (user condition), the Windows build must be run from this
-  branch before merging to `main`; merge only when the user asks. Then
-  #42 (native file drop) when the user chooses, then #33/#35, then #34.
+- **Next step:** finish **#43**'s remaining items — check the CI-built
+  artifacts, the clean-machine/glibc check, and the Windows build from
+  this branch. Per #23 exit criteria (user condition), the Windows build
+  must be run from this branch before merging to `main`; merge only when
+  the user asks. Then #42 (native file drop) when the user chooses, then
+  #33/#35, then #34.
 - **Environment:** Linux Mint 27 (Ubuntu 26.04), glibc 2.43, X11/Cinnamon,
   NVIDIA 620.73.04; only bash/sh/dash — no zsh/fish. Live config now
   `~/.config/com.flexterm.app/config.json` (Windows:
@@ -85,26 +88,21 @@ state; see `AGENTS.md` § Board workflow for how to pick up work.
   v27.0.0-alpha locally (CI uses Node 24).
 - **Dev profile:** `[profile.dev] debug = 0` — first debug build is cold;
   backtraces/`gdb` lose file:line — use `--config profile.dev.debug=1`
-  for a one-off native session. tauri-pilot is unaffected
-  (gated on `debug_assertions`).
-- **Windows pre-check (no Windows toolchain here):** scratch copy with
-  only `tauri_build::build()` skipped:
-  `cargo check --target x86_64-pc-windows-msvc --all-targets` exit 0
-  (only warnings: scratch-only unused `tauri-build` and the pre-existing
-  Windows `run_with_timeout` never-used). Direct cross-check stops at
-  `tauri-winres` `llvm-rc` (expected on a Linux host). Windows was never
-  built, linked, or tested — #16's Windows identity changes above are
-  compile-audited only.
+  for a one-off native session; tauri-pilot is unaffected.
+- **Windows status:** no Windows toolchain here (pre-check was a scratch
+  copy; `cargo check --target x86_64-pc-windows-msvc --all-targets` exit 0,
+  direct cross-check stops at `tauri-winres` `llvm-rc` on Linux). **CI run
+  51791206245 has since built + tested Windows** (tests + NSIS); a local
+  Windows run/install is still a #43 item.
 - **Build prerequisites (reinstall if a dist-upgrade removes them):**
   `build-essential pkg-config libwebkit2gtk-4.1-dev libxkbcommon-dev
   libsoup-3.0-dev libayatana-appindicator3-dev libxdo-dev libssl-dev
   librsvg2-dev patchelf`. A missing `ayatana-appindicator3-0.1` aborts
   `npm run build` with "Can't detect any appindicator library". The
   AppImage build downloads its `linuxdeploy`/`AppRun` tools (network needed).
-- **Known edges / risks:** CI was not executed before this handoff and
-  the Windows job has never run (NSIS path assumed from the main config
-  target) — the first run on push is the real test (see #43). First run
-  under the new identifier: the
+- **Known edges / risks:** CI is green (run 51791206245) after two
+  Windows-only test fixes (`f0b7d1c`, `60d5786`); the NSIS artifact path
+  assumption held. First run under the new identifier: the
   `startup:`/`job:` log lines in `setup()` run before `Config::load`
   creates the config dir, so on a genuinely fresh dir they fail with
   `app.log unwritable (<dir>/app.log): No such file or directory` on
