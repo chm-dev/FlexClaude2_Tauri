@@ -1,0 +1,22 @@
+timestamp, name, memory.total [MiB], memory.used [MiB], memory.free [MiB], utilization.gpu [%]
+2026/12/25 22:45:31.588, NVIDIA GeForce RTX 3090, 24576 MiB, 709 MiB, 23434 MiB, 51 %
+timestamp, name, memory.total [MiB], memory.used [MiB], memory.free [MiB], utilization.gpu [%]
+2026/12/25 22:47:58.801, NVIDIA GeForce RTX 3090, 24576 MiB, 667 MiB, 23476 MiB, 33 %
+timestamp, name, memory.total [MiB], memory.used [MiB], memory.free [MiB], utilization.gpu [%]
+2026/12/25 22:48:19.054, NVIDIA GeForce RTX 3090, 24576 MiB, 590 MiB, 23553 MiB, 22 %
+timestamp, name, memory.total [MiB], memory.used [MiB], memory.free [MiB], utilization.gpu [%]
+2026/12/25 22:48:24.297, NVIDIA GeForce RTX 3090, 24576 MiB, 674 MiB, 23469 MiB, 30 %
+timestamp, name, memory.total [MiB], memory.used [MiB], memory.free [MiB], utilization.gpu [%]
+2026/12/25 22:48:52.560, NVIDIA GeForce RTX 3090, 24576 MiB, 595 MiB, 23548 MiB, 23 %
+timestamp, name, memory.total [MiB], memory.used [MiB], memory.free [MiB], utilization.gpu [%]
+2026/12/25 22:48:56.021, NVIDIA GeForce RTX 3090, 24576 MiB, 677 MiB, 23465 MiB, 21 %
+timestamp, name, memory.total [MiB], memory.used [MiB], memory.free [MiB], utilization.gpu [%]
+2026/12/25 22:49:24.246, NVIDIA GeForce RTX 3090, 24576 MiB, 597 MiB, 23546 MiB, 54 %
+timestamp, name, memory.total [MiB], memory.used [MiB], memory.free [MiB], utilization.gpu [%]
+2026/12/25 22:53:38.401, NVIDIA GeForce RTX 3090, 24576 MiB, 656 MiB, 23487 MiB, 26 %
+timestamp, name, memory.total [MiB], memory.used [MiB], memory.free [MiB], utilization.gpu [%]
+2026/12/25 22:54:55.115, NVIDIA GeForce RTX 3090, 24576 MiB, 927 MiB, 23216 MiB, 28 %
+timestamp, name, memory.total [MiB], memory.used [MiB], memory.free [MiB], utilization.gpu [%]
+2026/12/25 22:55:00.393, NVIDIA GeForce RTX 3090, 24576 MiB, 1013 MiB, 23130 MiB, 28 %
+timestamp, name, memory.total [MiB], memory.used [MiB], memory.free [MiB], utilization.gpu [%]
+2026/12/25 22:55:59.875, NVIDIA GeForce RTX 3090, 24576 MiB, 993 MiB, 23150 MiB, 23 %

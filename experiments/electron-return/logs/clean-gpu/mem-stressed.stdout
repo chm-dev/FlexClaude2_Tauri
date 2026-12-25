@@ -1,0 +1,28 @@
+
+DevTools listening on ws://127.0.0.1:9347/devtools/browser/387f96c3-9589-4946-8a51-21691501ff44
+2026-12-25T21:50:33.814Z quake: registration skipped (--no-quake)
+2026-12-25T21:50:33.817Z WARN: could not register alt+`: disabled by --no-quake (measurement run)
+2026-12-25T21:50:33.817Z session: XDG_SESSION_TYPE=x11 WAYLAND_DISPLAY=
+2026-12-25T21:50:33.818Z startup: args=[".","--config-dir=/tmp/flexterm-electron-spike/cgmem-stressed","--remote-debugging-port=9347","--remote-allow-origins=*","--no-quake"] hidden=false config=/tmp/flexterm-electron-spike/cgmem-stressed
+(electron) 'console-message' arguments are deprecated and will be removed. Please use Event<WebContentsConsoleMessageEventParams> object instead.
+[391542:1225/225033.857257:ERROR:dbus/object_proxy.cc:589] Failed to call method: org.freedesktop.DBus.Properties.Get: object_path= /org/freedesktop/portal/desktop: org.freedesktop.DBus.Error.InvalidArgs: No such interface “org.freedesktop.portal.FileChooser”
+2026-12-25T21:50:33.871Z window: loaded /home/chm/Dev/FlexTerm/experiments/electron-return/build/index.html
+2026-12-25T21:50:33.871Z window: shown
+2026-12-25T21:50:33.872Z tray: created
+MESA-LOADER: failed to open dri: /usr/lib/x86_64-linux-gnu/gbm/dri_gbm.so: cannot open shared object file: Permission denied (search paths /usr/lib/x86_64-linux-gnu/gbm, suffix _gbm)
+2026-12-25T21:50:34.701Z terminal: spawned terminal-1 /usr/bin/bash pid=391672 cwd=/home/chm
+2026-12-25T21:50:34.706Z terminal: spawned terminal-2 /usr/bin/bash pid=391681 cwd=/home/chm
+2026-12-25T21:50:34.710Z terminal: spawned terminal-3 /usr/bin/bash pid=391686 cwd=/home/chm
+2026-12-25T21:50:34.714Z terminal: spawned terminal-4 /usr/bin/bash pid=391695 cwd=/home/chm
+2026-12-25T21:50:34.717Z terminal: spawned terminal-5 /usr/bin/bash pid=391703 cwd=/home/chm
+2026-12-25T21:50:34.721Z terminal: spawned terminal-6 /usr/bin/bash pid=391713 cwd=/home/chm
+2026-12-25T21:50:34.725Z terminal: spawned terminal-7 /usr/bin/bash pid=391721 cwd=/home/chm
+2026-12-25T21:50:34.728Z terminal: spawned terminal-8 /usr/bin/bash pid=391730 cwd=/home/chm
+2026-12-25T21:51:17.834Z terminal: exit terminal-7 code=0 closing=false
+2026-12-25T21:51:17.834Z terminal: exit terminal-1 code=0 closing=false
+2026-12-25T21:51:17.834Z terminal: exit terminal-2 code=0 closing=false
+2026-12-25T21:51:17.834Z terminal: exit terminal-8 code=0 closing=false
+2026-12-25T21:51:17.834Z terminal: exit terminal-6 code=0 closing=false
+2026-12-25T21:51:17.834Z terminal: exit terminal-4 code=0 closing=false
+2026-12-25T21:51:17.834Z terminal: exit terminal-5 code=0 closing=false
+2026-12-25T21:51:17.834Z terminal: exit terminal-3 code=0 closing=false

@@ -1,0 +1,2846 @@
+{
+ "pid": 377710,
+ "addr": "127.0.0.1:2999",
+ "started": 1798234841.2706828,
+ "window": {
+  "id": "92274700",
+  "x": 0,
+  "y": 0,
+  "width": 2560,
+  "height": 720
+ },
+ "app_state": {
+  "ok": true,
+  "at": 1798234840231,
+  "url": "tauri://localhost/",
+  "title": "FlexTerm",
+  "ua": "Mozilla/5.0 (X11; Ubuntu; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/60.5 Safari/605.1.15",
+  "dpr": 1,
+  "viewport": {
+   "w": 2560,
+   "h": 720
+  },
+  "dom": {
+   "xterm": 8,
+   "xtermCanvas": 16,
+   "xtermRows": 0,
+   "monaco": 3,
+   "fortune": 1,
+   "spreadsheet": 1,
+   "statusBar": 1,
+   "tabs": 12,
+   "tabsets": 12,
+   "tabButtons": 12,
+   "totalElements": 1799
+  },
+  "statusBarText": "/home/chm",
+  "webgl": {
+   "webgl2": true,
+   "vendor": "Apple Inc.",
+   "renderer": "Apple GPU",
+   "version": "WebGL 2.0"
+  },
+  "perfSupportedEntryTypes": [
+   "event",
+   "first-input",
+   "largest-contentful-paint",
+   "mark",
+   "measure",
+   "navigation",
+   "paint",
+   "resource"
+  ],
+  "hasElectronAPI": true,
+  "hasTauriInternals": true,
+  "hasTauriGlobal": "undefined",
+  "visibility": "visible",
+  "hasFocus": true
+ },
+ "terminal_count_expected": 8,
+ "editor_count_expected": 3,
+ "sheet_count_expected": 1,
+ "phases": [
+  {
+   "phase": "idle",
+   "requested_seconds": 12.0,
+   "actual_seconds": 13.12,
+   "rate_seconds": 12.0,
+   "raf": {
+    "n": 747,
+    "spanMs": 12002.000000000004,
+    "meanMs": 16.049531459170012,
+    "p50": 16,
+    "p90": 16.000000000003638,
+    "p95": 17,
+    "p99": 17.000000000003638,
+    "max": 17.000000000003638,
+    "over33": 0,
+    "over50": 0,
+    "over100": 0,
+    "effectiveFps": 62.2396267288785
+   },
+   "ipc_delta": {
+    "get_terminal_cwd": 23,
+    "get_file_mtime": 12
+   },
+   "ipc_total_delta": 35,
+   "ipc_per_min": {
+    "get_terminal_cwd": 114.98,
+    "get_file_mtime": 59.99
+   },
+   "ipc_avg_ms": {
+    "get_terminal_cwd": 1.0,
+    "get_file_mtime": 0.333
+   },
+   "ipc_max_ms_delta": {
+    "get_terminal_cwd": 0,
+    "get_file_mtime": 1.0
+   },
+   "ipc_total_per_min": 174.97,
+   "cpu": {
+    "label": "stressed-default/idle",
+    "root_pid": 377710,
+    "started_at": 1798234841.3050432,
+    "wall_seconds": 13.03,
+    "interval": 1.0,
+    "summary_cpu_pct_of_one_core": {
+     "ui(flexterm)": 0.54,
+     "other:bash": 0.0,
+     "web-process": 2.15,
+     "network-process": 0.0
+    },
+    "total_cpu_pct_of_one_core": 2.69,
+    "samples": [
+     {
+      "t": 1.0,
+      "dt": 1.003,
+      "pids": {
+       "377710": {
+        "group": "ui(flexterm)",
+        "comm": "flexterm",
+        "cpu_pct": 1.0,
+        "rss_mb": 241.0
+       },
+       "377952": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377930": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.5
+       },
+       "377917": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377906": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377892": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377877": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377866": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377861": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377741": {
+        "group": "web-process",
+        "comm": "WebKitWebProces",
+        "cpu_pct": 2.99,
+        "rss_mb": 505.8
+       },
+       "377729": {
+        "group": "network-process",
+        "comm": "WebKitNetworkPr",
+        "cpu_pct": 0.0,
+        "rss_mb": 53.1
+       }
+      }
+     },
+     {
+      "t": 2.0,
+      "dt": 1.002,
+      "pids": {
+       "377710": {
+        "group": "ui(flexterm)",
+        "comm": "flexterm",
+        "cpu_pct": 0.0,
+        "rss_mb": 241.0
+       },
+       "377952": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377930": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.5
+       },
+       "377917": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377906": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377892": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377877": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377866": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377861": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377741": {
+        "group": "web-process",
+        "comm": "WebKitWebProces",
+        "cpu_pct": 2.0,
+        "rss_mb": 504.3
+       },
+       "377729": {
+        "group": "network-process",
+        "comm": "WebKitNetworkPr",
+        "cpu_pct": 0.0,
+        "rss_mb": 53.1
+       }
+      }
+     },
+     {
+      "t": 3.01,
+      "dt": 1.002,
+      "pids": {
+       "377710": {
+        "group": "ui(flexterm)",
+        "comm": "flexterm",
+        "cpu_pct": 2.0,
+        "rss_mb": 241.0
+       },
+       "377952": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377930": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.5
+       },
+       "377917": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377906": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377892": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377877": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377866": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377861": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377741": {
+        "group": "web-process",
+        "comm": "WebKitWebProces",
+        "cpu_pct": 2.0,
+        "rss_mb": 504.3
+       },
+       "377729": {
+        "group": "network-process",
+        "comm": "WebKitNetworkPr",
+        "cpu_pct": 0.0,
+        "rss_mb": 53.1
+       }
+      }
+     },
+     {
+      "t": 4.01,
+      "dt": 1.002,
+      "pids": {
+       "377710": {
+        "group": "ui(flexterm)",
+        "comm": "flexterm",
+        "cpu_pct": 0.0,
+        "rss_mb": 241.0
+       },
+       "377952": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377930": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.5
+       },
+       "377917": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377906": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377892": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377877": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377866": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377861": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377741": {
+        "group": "web-process",
+        "comm": "WebKitWebProces",
+        "cpu_pct": 2.99,
+        "rss_mb": 504.3
+       },
+       "377729": {
+        "group": "network-process",
+        "comm": "WebKitNetworkPr",
+        "cpu_pct": 0.0,
+        "rss_mb": 53.1
+       }
+      }
+     },
+     {
+      "t": 5.01,
+      "dt": 1.002,
+      "pids": {
+       "377710": {
+        "group": "ui(flexterm)",
+        "comm": "flexterm",
+        "cpu_pct": 1.0,
+        "rss_mb": 241.0
+       },
+       "377952": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377930": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.5
+       },
+       "377917": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377906": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377892": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377877": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377866": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377861": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377741": {
+        "group": "web-process",
+        "comm": "WebKitWebProces",
+        "cpu_pct": 2.0,
+        "rss_mb": 504.3
+       },
+       "377729": {
+        "group": "network-process",
+        "comm": "WebKitNetworkPr",
+        "cpu_pct": 0.0,
+        "rss_mb": 53.1
+       }
+      }
+     },
+     {
+      "t": 6.01,
+      "dt": 1.002,
+      "pids": {
+       "377710": {
+        "group": "ui(flexterm)",
+        "comm": "flexterm",
+        "cpu_pct": 0.0,
+        "rss_mb": 241.0
+       },
+       "377952": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377930": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.5
+       },
+       "377917": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377906": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377892": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377877": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377866": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377861": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377741": {
+        "group": "web-process",
+        "comm": "WebKitWebProces",
+        "cpu_pct": 2.99,
+        "rss_mb": 504.3
+       },
+       "377729": {
+        "group": "network-process",
+        "comm": "WebKitNetworkPr",
+        "cpu_pct": 0.0,
+        "rss_mb": 53.1
+       }
+      }
+     },
+     {
+      "t": 7.02,
+      "dt": 1.002,
+      "pids": {
+       "377710": {
+        "group": "ui(flexterm)",
+        "comm": "flexterm",
+        "cpu_pct": 1.0,
+        "rss_mb": 241.0
+       },
+       "377952": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377930": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.5
+       },
+       "377917": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377906": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377892": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377877": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377866": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377861": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377741": {
+        "group": "web-process",
+        "comm": "WebKitWebProces",
+        "cpu_pct": 2.0,
+        "rss_mb": 504.3
+       },
+       "377729": {
+        "group": "network-process",
+        "comm": "WebKitNetworkPr",
+        "cpu_pct": 0.0,
+        "rss_mb": 53.1
+       }
+      }
+     },
+     {
+      "t": 8.02,
+      "dt": 1.002,
+      "pids": {
+       "377710": {
+        "group": "ui(flexterm)",
+        "comm": "flexterm",
+        "cpu_pct": 0.0,
+        "rss_mb": 241.0
+       },
+       "377952": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377930": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.5
+       },
+       "377917": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377906": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377892": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377877": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377866": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377861": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377741": {
+        "group": "web-process",
+        "comm": "WebKitWebProces",
+        "cpu_pct": 2.0,
+        "rss_mb": 504.3
+       },
+       "377729": {
+        "group": "network-process",
+        "comm": "WebKitNetworkPr",
+        "cpu_pct": 0.0,
+        "rss_mb": 53.1
+       }
+      }
+     },
+     {
+      "t": 9.02,
+      "dt": 1.002,
+      "pids": {
+       "377710": {
+        "group": "ui(flexterm)",
+        "comm": "flexterm",
+        "cpu_pct": 0.0,
+        "rss_mb": 241.0
+       },
+       "377952": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377930": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.5
+       },
+       "377917": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377906": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377892": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377877": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377866": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377861": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377741": {
+        "group": "web-process",
+        "comm": "WebKitWebProces",
+        "cpu_pct": 2.0,
+        "rss_mb": 504.4
+       },
+       "377729": {
+        "group": "network-process",
+        "comm": "WebKitNetworkPr",
+        "cpu_pct": 0.0,
+        "rss_mb": 53.1
+       }
+      }
+     },
+     {
+      "t": 10.02,
+      "dt": 1.002,
+      "pids": {
+       "377710": {
+        "group": "ui(flexterm)",
+        "comm": "flexterm",
+        "cpu_pct": 2.0,
+        "rss_mb": 241.0
+       },
+       "377952": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377930": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.5
+       },
+       "377917": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377906": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377892": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377877": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377866": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377861": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377741": {
+        "group": "web-process",
+        "comm": "WebKitWebProces",
+        "cpu_pct": 3.99,
+        "rss_mb": 490.4
+       },
+       "377729": {
+        "group": "network-process",
+        "comm": "WebKitNetworkPr",
+        "cpu_pct": 0.0,
+        "rss_mb": 53.1
+       }
+      }
+     },
+     {
+      "t": 11.02,
+      "dt": 1.002,
+      "pids": {
+       "377710": {
+        "group": "ui(flexterm)",
+        "comm": "flexterm",
+        "cpu_pct": 0.0,
+        "rss_mb": 241.0
+       },
+       "377952": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377930": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.5
+       },
+       "377917": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377906": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377892": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377877": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377866": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377861": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377741": {
+        "group": "web-process",
+        "comm": "WebKitWebProces",
+        "cpu_pct": 2.0,
+        "rss_mb": 490.4
+       },
+       "377729": {
+        "group": "network-process",
+        "comm": "WebKitNetworkPr",
+        "cpu_pct": 0.0,
+        "rss_mb": 53.1
+       }
+      }
+     },
+     {
+      "t": 12.03,
+      "dt": 1.002,
+      "pids": {
+       "377710": {
+        "group": "ui(flexterm)",
+        "comm": "flexterm",
+        "cpu_pct": 0.0,
+        "rss_mb": 241.0
+       },
+       "377952": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377930": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.5
+       },
+       "377917": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377906": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377892": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377877": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377866": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377861": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377741": {
+        "group": "web-process",
+        "comm": "WebKitWebProces",
+        "cpu_pct": 1.0,
+        "rss_mb": 490.3
+       },
+       "377729": {
+        "group": "network-process",
+        "comm": "WebKitNetworkPr",
+        "cpu_pct": 0.0,
+        "rss_mb": 53.1
+       }
+      }
+     }
+    ]
+   },
+   "ipc_counts_cumulative": {
+    "save_layout": 1,
+    "get_terminal_cwd": 26,
+    "get_file_mtime": 12
+   }
+  },
+  {
+   "phase": "active",
+   "requested_seconds": 12.0,
+   "actual_seconds": 13.12,
+   "rate_seconds": 12.59,
+   "raf": {
+    "n": 696,
+    "spanMs": 12591,
+    "meanMs": 18.076149425287355,
+    "p50": 16,
+    "p90": 17,
+    "p95": 18,
+    "p99": 55,
+    "max": 374,
+    "over33": 20,
+    "over50": 12,
+    "over100": 3,
+    "effectiveFps": 55.277579223254705
+   },
+   "ipc_delta": {
+    "get_terminal_cwd": 24,
+    "get_file_mtime": 12,
+    "write_terminal": 836,
+    "save_terminal_history": 15
+   },
+   "ipc_total_delta": 887,
+   "ipc_per_min": {
+    "get_terminal_cwd": 114.37,
+    "get_file_mtime": 57.18,
+    "write_terminal": 3983.8,
+    "save_terminal_history": 71.48
+   },
+   "ipc_avg_ms": {
+    "get_terminal_cwd": 60.333,
+    "get_file_mtime": 13.0,
+    "write_terminal": 3.323,
+    "save_terminal_history": 201.733
+   },
+   "ipc_max_ms_delta": {
+    "get_terminal_cwd": 781,
+    "get_file_mtime": 49.0,
+    "write_terminal": 535.0,
+    "save_terminal_history": 792
+   },
+   "ipc_total_per_min": 4226.83,
+   "cpu": {
+    "label": "stressed-default/active",
+    "root_pid": 377710,
+    "started_at": 1798234856.4434726,
+    "wall_seconds": 13.03,
+    "interval": 1.0,
+    "summary_cpu_pct_of_one_core": {
+     "ui(flexterm)": 12.2,
+     "other:bash": 0.15,
+     "web-process": 42.74,
+     "network-process": 0.0
+    },
+    "total_cpu_pct_of_one_core": 55.09,
+    "samples": [
+     {
+      "t": 1.0,
+      "dt": 1.003,
+      "pids": {
+       "377710": {
+        "group": "ui(flexterm)",
+        "comm": "flexterm",
+        "cpu_pct": 31.91,
+        "rss_mb": 305.0
+       },
+       "377952": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377930": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.5
+       },
+       "377917": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377906": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377892": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377877": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377866": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377861": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377741": {
+        "group": "web-process",
+        "comm": "WebKitWebProces",
+        "cpu_pct": 130.62,
+        "rss_mb": 930.5
+       },
+       "377729": {
+        "group": "network-process",
+        "comm": "WebKitNetworkPr",
+        "cpu_pct": 0.0,
+        "rss_mb": 53.1
+       }
+      }
+     },
+     {
+      "t": 2.01,
+      "dt": 1.003,
+      "pids": {
+       "377710": {
+        "group": "ui(flexterm)",
+        "comm": "flexterm",
+        "cpu_pct": 20.95,
+        "rss_mb": 305.1
+       },
+       "377952": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377930": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.5
+       },
+       "377917": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377906": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377892": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377877": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377866": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377861": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377741": {
+        "group": "web-process",
+        "comm": "WebKitWebProces",
+        "cpu_pct": 82.78,
+        "rss_mb": 837.0
+       },
+       "377729": {
+        "group": "network-process",
+        "comm": "WebKitNetworkPr",
+        "cpu_pct": 0.0,
+        "rss_mb": 53.1
+       }
+      }
+     },
+     {
+      "t": 3.01,
+      "dt": 1.002,
+      "pids": {
+       "377710": {
+        "group": "ui(flexterm)",
+        "comm": "flexterm",
+        "cpu_pct": 17.96,
+        "rss_mb": 305.1
+       },
+       "377952": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377930": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.5
+       },
+       "377917": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377906": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377892": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377877": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377866": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377861": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 1.0,
+        "rss_mb": 8.6
+       },
+       "377741": {
+        "group": "web-process",
+        "comm": "WebKitWebProces",
+        "cpu_pct": 59.86,
+        "rss_mb": 835.0
+       },
+       "377729": {
+        "group": "network-process",
+        "comm": "WebKitNetworkPr",
+        "cpu_pct": 0.0,
+        "rss_mb": 53.1
+       }
+      }
+     },
+     {
+      "t": 4.01,
+      "dt": 1.003,
+      "pids": {
+       "377710": {
+        "group": "ui(flexterm)",
+        "comm": "flexterm",
+        "cpu_pct": 16.95,
+        "rss_mb": 305.2
+       },
+       "377952": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377930": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.5
+       },
+       "377917": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377906": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377892": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377877": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377866": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377861": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377741": {
+        "group": "web-process",
+        "comm": "WebKitWebProces",
+        "cpu_pct": 61.83,
+        "rss_mb": 834.6
+       },
+       "377729": {
+        "group": "network-process",
+        "comm": "WebKitNetworkPr",
+        "cpu_pct": 0.0,
+        "rss_mb": 53.1
+       }
+      }
+     },
+     {
+      "t": 5.01,
+      "dt": 1.003,
+      "pids": {
+       "377710": {
+        "group": "ui(flexterm)",
+        "comm": "flexterm",
+        "cpu_pct": 16.95,
+        "rss_mb": 305.3
+       },
+       "377952": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377930": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.5
+       },
+       "377917": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377906": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377892": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377877": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377866": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377861": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377741": {
+        "group": "web-process",
+        "comm": "WebKitWebProces",
+        "cpu_pct": 60.83,
+        "rss_mb": 835.3
+       },
+       "377729": {
+        "group": "network-process",
+        "comm": "WebKitNetworkPr",
+        "cpu_pct": 0.0,
+        "rss_mb": 53.1
+       }
+      }
+     },
+     {
+      "t": 6.02,
+      "dt": 1.003,
+      "pids": {
+       "377710": {
+        "group": "ui(flexterm)",
+        "comm": "flexterm",
+        "cpu_pct": 16.95,
+        "rss_mb": 305.4
+       },
+       "377952": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377930": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.5
+       },
+       "377917": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377906": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377892": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377877": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377866": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377861": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 1.0,
+        "rss_mb": 8.6
+       },
+       "377741": {
+        "group": "web-process",
+        "comm": "WebKitWebProces",
+        "cpu_pct": 46.87,
+        "rss_mb": 835.6
+       },
+       "377729": {
+        "group": "network-process",
+        "comm": "WebKitNetworkPr",
+        "cpu_pct": 0.0,
+        "rss_mb": 53.1
+       }
+      }
+     },
+     {
+      "t": 7.02,
+      "dt": 1.003,
+      "pids": {
+       "377710": {
+        "group": "ui(flexterm)",
+        "comm": "flexterm",
+        "cpu_pct": 16.95,
+        "rss_mb": 305.4
+       },
+       "377952": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377930": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.5
+       },
+       "377917": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377906": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377892": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377877": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377866": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377861": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377741": {
+        "group": "web-process",
+        "comm": "WebKitWebProces",
+        "cpu_pct": 45.87,
+        "rss_mb": 835.1
+       },
+       "377729": {
+        "group": "network-process",
+        "comm": "WebKitNetworkPr",
+        "cpu_pct": 0.0,
+        "rss_mb": 53.1
+       }
+      }
+     },
+     {
+      "t": 8.02,
+      "dt": 1.002,
+      "pids": {
+       "377710": {
+        "group": "ui(flexterm)",
+        "comm": "flexterm",
+        "cpu_pct": 15.96,
+        "rss_mb": 305.5
+       },
+       "377952": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377930": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.5
+       },
+       "377917": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377906": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377892": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377877": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377866": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377861": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377741": {
+        "group": "web-process",
+        "comm": "WebKitWebProces",
+        "cpu_pct": 53.87,
+        "rss_mb": 835.7
+       },
+       "377729": {
+        "group": "network-process",
+        "comm": "WebKitNetworkPr",
+        "cpu_pct": 0.0,
+        "rss_mb": 53.1
+       }
+      }
+     },
+     {
+      "t": 9.02,
+      "dt": 1.002,
+      "pids": {
+       "377710": {
+        "group": "ui(flexterm)",
+        "comm": "flexterm",
+        "cpu_pct": 2.99,
+        "rss_mb": 305.5
+       },
+       "377952": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377930": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.5
+       },
+       "377917": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377906": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377892": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377877": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377866": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377861": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377741": {
+        "group": "web-process",
+        "comm": "WebKitWebProces",
+        "cpu_pct": 5.99,
+        "rss_mb": 834.4
+       },
+       "377729": {
+        "group": "network-process",
+        "comm": "WebKitNetworkPr",
+        "cpu_pct": 0.0,
+        "rss_mb": 53.1
+       }
+      }
+     },
+     {
+      "t": 10.03,
+      "dt": 1.002,
+      "pids": {
+       "377710": {
+        "group": "ui(flexterm)",
+        "comm": "flexterm",
+        "cpu_pct": 0.0,
+        "rss_mb": 305.4
+       },
+       "377952": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377930": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.5
+       },
+       "377917": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377906": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377892": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377877": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377866": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377861": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377741": {
+        "group": "web-process",
+        "comm": "WebKitWebProces",
+        "cpu_pct": 2.99,
+        "rss_mb": 833.8
+       },
+       "377729": {
+        "group": "network-process",
+        "comm": "WebKitNetworkPr",
+        "cpu_pct": 0.0,
+        "rss_mb": 53.1
+       }
+      }
+     },
+     {
+      "t": 11.03,
+      "dt": 1.002,
+      "pids": {
+       "377710": {
+        "group": "ui(flexterm)",
+        "comm": "flexterm",
+        "cpu_pct": 1.0,
+        "rss_mb": 305.4
+       },
+       "377952": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377930": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.5
+       },
+       "377917": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377906": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377892": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377877": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377866": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377861": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377741": {
+        "group": "web-process",
+        "comm": "WebKitWebProces",
+        "cpu_pct": 2.0,
+        "rss_mb": 821.1
+       },
+       "377729": {
+        "group": "network-process",
+        "comm": "WebKitNetworkPr",
+        "cpu_pct": 0.0,
+        "rss_mb": 53.1
+       }
+      }
+     },
+     {
+      "t": 12.03,
+      "dt": 1.003,
+      "pids": {
+       "377710": {
+        "group": "ui(flexterm)",
+        "comm": "flexterm",
+        "cpu_pct": 0.0,
+        "rss_mb": 305.4
+       },
+       "377952": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377930": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.5
+       },
+       "377917": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377906": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377892": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377877": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377866": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377861": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377741": {
+        "group": "web-process",
+        "comm": "WebKitWebProces",
+        "cpu_pct": 1.99,
+        "rss_mb": 821.1
+       },
+       "377729": {
+        "group": "network-process",
+        "comm": "WebKitNetworkPr",
+        "cpu_pct": 0.0,
+        "rss_mb": 53.1
+       }
+      }
+     }
+    ]
+   },
+   "ipc_counts_cumulative": {
+    "save_layout": 1,
+    "get_terminal_cwd": 55,
+    "get_file_mtime": 27,
+    "write_terminal": 836,
+    "save_terminal_history": 15
+   }
+  },
+  {
+   "phase": "settle",
+   "requested_seconds": 12.0,
+   "actual_seconds": 13.12,
+   "rate_seconds": 12.0,
+   "raf": {
+    "n": 747,
+    "spanMs": 12001.000000000007,
+    "meanMs": 16.045515394912996,
+    "p50": 16,
+    "p90": 16.000000000007276,
+    "p95": 17,
+    "p99": 17.000000000007276,
+    "max": 23,
+    "over33": 0,
+    "over50": 0,
+    "over100": 0,
+    "effectiveFps": 62.24481293225561
+   },
+   "ipc_delta": {
+    "get_terminal_cwd": 24,
+    "get_file_mtime": 12
+   },
+   "ipc_total_delta": 36,
+   "ipc_per_min": {
+    "get_terminal_cwd": 119.99,
+    "get_file_mtime": 60.0
+   },
+   "ipc_avg_ms": {
+    "get_terminal_cwd": 1.0,
+    "get_file_mtime": 0.333
+   },
+   "ipc_max_ms_delta": {
+    "get_terminal_cwd": 0,
+    "get_file_mtime": 0.0
+   },
+   "ipc_total_per_min": 179.99,
+   "cpu": {
+    "label": "stressed-default/settle",
+    "root_pid": 377710,
+    "started_at": 1798234870.9943,
+    "wall_seconds": 13.03,
+    "interval": 1.0,
+    "summary_cpu_pct_of_one_core": {
+     "ui(flexterm)": 0.54,
+     "other:bash": 0.0,
+     "web-process": 2.76,
+     "network-process": 0.0
+    },
+    "total_cpu_pct_of_one_core": 3.3,
+    "samples": [
+     {
+      "t": 1.0,
+      "dt": 1.002,
+      "pids": {
+       "377710": {
+        "group": "ui(flexterm)",
+        "comm": "flexterm",
+        "cpu_pct": 1.0,
+        "rss_mb": 305.4
+       },
+       "377952": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377930": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.5
+       },
+       "377917": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377906": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377892": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377877": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377866": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377861": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377741": {
+        "group": "web-process",
+        "comm": "WebKitWebProces",
+        "cpu_pct": 2.99,
+        "rss_mb": 828.2
+       },
+       "377729": {
+        "group": "network-process",
+        "comm": "WebKitNetworkPr",
+        "cpu_pct": 0.0,
+        "rss_mb": 53.1
+       }
+      }
+     },
+     {
+      "t": 2.0,
+      "dt": 1.003,
+      "pids": {
+       "377710": {
+        "group": "ui(flexterm)",
+        "comm": "flexterm",
+        "cpu_pct": 0.0,
+        "rss_mb": 305.4
+       },
+       "377952": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377930": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.5
+       },
+       "377917": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377906": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377892": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377877": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377866": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377861": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377741": {
+        "group": "web-process",
+        "comm": "WebKitWebProces",
+        "cpu_pct": 2.0,
+        "rss_mb": 828.2
+       },
+       "377729": {
+        "group": "network-process",
+        "comm": "WebKitNetworkPr",
+        "cpu_pct": 0.0,
+        "rss_mb": 53.1
+       }
+      }
+     },
+     {
+      "t": 3.01,
+      "dt": 1.003,
+      "pids": {
+       "377710": {
+        "group": "ui(flexterm)",
+        "comm": "flexterm",
+        "cpu_pct": 0.0,
+        "rss_mb": 305.4
+       },
+       "377952": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377930": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.5
+       },
+       "377917": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377906": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377892": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377877": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377866": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377861": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377741": {
+        "group": "web-process",
+        "comm": "WebKitWebProces",
+        "cpu_pct": 2.99,
+        "rss_mb": 828.2
+       },
+       "377729": {
+        "group": "network-process",
+        "comm": "WebKitNetworkPr",
+        "cpu_pct": 0.0,
+        "rss_mb": 53.1
+       }
+      }
+     },
+     {
+      "t": 4.01,
+      "dt": 1.002,
+      "pids": {
+       "377710": {
+        "group": "ui(flexterm)",
+        "comm": "flexterm",
+        "cpu_pct": 1.0,
+        "rss_mb": 304.9
+       },
+       "377952": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377930": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.5
+       },
+       "377917": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377906": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377892": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377877": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377866": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377861": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377741": {
+        "group": "web-process",
+        "comm": "WebKitWebProces",
+        "cpu_pct": 2.0,
+        "rss_mb": 827.5
+       },
+       "377729": {
+        "group": "network-process",
+        "comm": "WebKitNetworkPr",
+        "cpu_pct": 0.0,
+        "rss_mb": 53.1
+       }
+      }
+     },
+     {
+      "t": 5.01,
+      "dt": 1.003,
+      "pids": {
+       "377710": {
+        "group": "ui(flexterm)",
+        "comm": "flexterm",
+        "cpu_pct": 0.0,
+        "rss_mb": 304.7
+       },
+       "377952": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377930": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.5
+       },
+       "377917": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377906": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377892": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377877": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377866": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377861": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377741": {
+        "group": "web-process",
+        "comm": "WebKitWebProces",
+        "cpu_pct": 2.99,
+        "rss_mb": 827.3
+       },
+       "377729": {
+        "group": "network-process",
+        "comm": "WebKitNetworkPr",
+        "cpu_pct": 0.0,
+        "rss_mb": 53.1
+       }
+      }
+     },
+     {
+      "t": 6.02,
+      "dt": 1.002,
+      "pids": {
+       "377710": {
+        "group": "ui(flexterm)",
+        "comm": "flexterm",
+        "cpu_pct": 1.0,
+        "rss_mb": 304.7
+       },
+       "377952": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377930": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.5
+       },
+       "377917": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377906": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377892": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377877": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377866": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377861": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377741": {
+        "group": "web-process",
+        "comm": "WebKitWebProces",
+        "cpu_pct": 2.0,
+        "rss_mb": 827.3
+       },
+       "377729": {
+        "group": "network-process",
+        "comm": "WebKitNetworkPr",
+        "cpu_pct": 0.0,
+        "rss_mb": 53.1
+       }
+      }
+     },
+     {
+      "t": 7.02,
+      "dt": 1.002,
+      "pids": {
+       "377710": {
+        "group": "ui(flexterm)",
+        "comm": "flexterm",
+        "cpu_pct": 1.0,
+        "rss_mb": 304.7
+       },
+       "377952": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377930": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.5
+       },
+       "377917": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377906": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377892": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377877": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377866": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377861": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377741": {
+        "group": "web-process",
+        "comm": "WebKitWebProces",
+        "cpu_pct": 2.99,
+        "rss_mb": 827.3
+       },
+       "377729": {
+        "group": "network-process",
+        "comm": "WebKitNetworkPr",
+        "cpu_pct": 0.0,
+        "rss_mb": 53.1
+       }
+      }
+     },
+     {
+      "t": 8.02,
+      "dt": 1.003,
+      "pids": {
+       "377710": {
+        "group": "ui(flexterm)",
+        "comm": "flexterm",
+        "cpu_pct": 1.0,
+        "rss_mb": 304.7
+       },
+       "377952": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377930": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.5
+       },
+       "377917": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377906": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377892": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377877": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377866": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377861": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377741": {
+        "group": "web-process",
+        "comm": "WebKitWebProces",
+        "cpu_pct": 6.98,
+        "rss_mb": 822.7
+       },
+       "377729": {
+        "group": "network-process",
+        "comm": "WebKitNetworkPr",
+        "cpu_pct": 0.0,
+        "rss_mb": 53.1
+       }
+      }
+     },
+     {
+      "t": 9.02,
+      "dt": 1.002,
+      "pids": {
+       "377710": {
+        "group": "ui(flexterm)",
+        "comm": "flexterm",
+        "cpu_pct": 0.0,
+        "rss_mb": 304.7
+       },
+       "377952": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377930": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.5
+       },
+       "377917": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377906": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377892": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377877": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377866": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377861": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377741": {
+        "group": "web-process",
+        "comm": "WebKitWebProces",
+        "cpu_pct": 2.99,
+        "rss_mb": 822.6
+       },
+       "377729": {
+        "group": "network-process",
+        "comm": "WebKitNetworkPr",
+        "cpu_pct": 0.0,
+        "rss_mb": 53.1
+       }
+      }
+     },
+     {
+      "t": 10.02,
+      "dt": 1.002,
+      "pids": {
+       "377710": {
+        "group": "ui(flexterm)",
+        "comm": "flexterm",
+        "cpu_pct": 1.0,
+        "rss_mb": 304.7
+       },
+       "377952": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377930": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.5
+       },
+       "377917": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377906": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377892": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377877": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377866": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377861": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377741": {
+        "group": "web-process",
+        "comm": "WebKitWebProces",
+        "cpu_pct": 2.99,
+        "rss_mb": 822.6
+       },
+       "377729": {
+        "group": "network-process",
+        "comm": "WebKitNetworkPr",
+        "cpu_pct": 0.0,
+        "rss_mb": 53.1
+       }
+      }
+     },
+     {
+      "t": 11.03,
+      "dt": 1.002,
+      "pids": {
+       "377710": {
+        "group": "ui(flexterm)",
+        "comm": "flexterm",
+        "cpu_pct": 0.0,
+        "rss_mb": 304.7
+       },
+       "377952": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377930": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.5
+       },
+       "377917": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377906": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377892": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377877": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377866": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377861": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377741": {
+        "group": "web-process",
+        "comm": "WebKitWebProces",
+        "cpu_pct": 2.0,
+        "rss_mb": 822.6
+       },
+       "377729": {
+        "group": "network-process",
+        "comm": "WebKitNetworkPr",
+        "cpu_pct": 0.0,
+        "rss_mb": 53.1
+       }
+      }
+     },
+     {
+      "t": 12.03,
+      "dt": 1.002,
+      "pids": {
+       "377710": {
+        "group": "ui(flexterm)",
+        "comm": "flexterm",
+        "cpu_pct": 1.0,
+        "rss_mb": 304.7
+       },
+       "377952": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377930": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.5
+       },
+       "377917": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377906": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377892": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377877": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377866": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377861": {
+        "group": "other:bash",
+        "comm": "bash",
+        "cpu_pct": 0.0,
+        "rss_mb": 8.6
+       },
+       "377741": {
+        "group": "web-process",
+        "comm": "WebKitWebProces",
+        "cpu_pct": 2.99,
+        "rss_mb": 822.6
+       },
+       "377729": {
+        "group": "network-process",
+        "comm": "WebKitNetworkPr",
+        "cpu_pct": 0.0,
+        "rss_mb": 53.1
+       }
+      }
+     }
+    ]
+   },
+   "ipc_counts_cumulative": {
+    "save_layout": 1,
+    "get_terminal_cwd": 84,
+    "get_file_mtime": 42,
+    "write_terminal": 836,
+    "save_terminal_history": 15
+   }
+  }
+ ],
+ "finished": 1798234885.5107703
+}

@@ -163,3 +163,29 @@ changes the choice.
   `active_workload.mjs`, `tauri_workload.py`, `summarize_mem.py`
 - Tauri profiler cross-check: `experiments/tauri-profile/logs/shared-*/run1/cpu-*.json`
   (RSS) and `docs/research/electron-return/52-performance.md`
+
+
+## Clean-GPU correction (2026-12-25, task-11 — supersedes the rAF/paint caveats above)
+
+The earlier live measurements ran while llama-server held 17.7 GiB of the GPU
+(5.9 GiB free). On a free GPU (~23.4 GiB free, no compute app) Electron's rAF
+no longer collapses: 1T+1E, basic 4T+3E+1S and stressed 8T+3E+1S run at
+**~144 fps (p95 7 ms)** idle and 139/131 fps during the 200k-line active burst
+(display runs at 144 Hz). **Caveat 3 above — "Electron's lower active CPU/
+memory may partly be because it was not painting at 60 fps" — is withdrawn**:
+the app paints at display refresh; the ~1 Hz result was a GPU-contention
+confound (see `48-electron-clean-gpu.md`).
+
+A clean-GPU n=1 memory rerun (20 s settle, same 2M-line active burst, typing
+landed) gives PSS: basic idle 438.3 MB / active 644.6 MB; stressed idle
+466.0 MB / active 597.8 MB — **within ~2–4% of the 3-rep medians above**, so
+the PSS medians stand. CPU is higher now that it paints: idle 4.2–4.4 % (was
+1.2–1.4 %) and active 74.6 % / 138.5 % (was 50.5 % / 111.4 %) of one core.
+The Tauri side of the same clean-GPU check is `45-tauri-clean-gpu.md`: with a
+clean GPU and the default WebKit env, n=1, the **active WebKit PSS spike
+reproduces and is larger** (basic active 1346.6 MB, stressed active 2393.8 MB;
+WebKitWebProcess 1859.4 MB + UI 481.1 MB on stressed), so it is not a
+GPU-contention artifact; idle PSS was 462.1 / 503.6 MB (11–14% above these
+medians, default env vs DMABUF-off). The Tauri 3-rep medians above were taken
+under GPU load with DMABUF-off and rendered at ~62 fps. Memory remains a
+tie-breaker only; no threshold changes.

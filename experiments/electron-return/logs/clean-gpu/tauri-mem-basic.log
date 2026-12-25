@@ -1,0 +1,5 @@
+mounted: {x:4,m:3,s:1,c:8}
+window=92274700
+map=IsViewable focus={focus:true,vis:visible,hidden:false,inner:[2560,720],ua:Mozilla/5.0 (X11; Ubuntu; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/60.5 Safari/605.1.15}
+xdotool typed echo: MISSING
+inspector echo fallback: INSPECTOR_ECHO_OK

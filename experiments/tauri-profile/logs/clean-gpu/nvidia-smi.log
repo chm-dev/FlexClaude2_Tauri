@@ -1,0 +1,16 @@
+== nvidia-smi BEFORE (default-env run) 2026-12-25T22:39:39+01:00
+name, memory.total [MiB], memory.used [MiB], memory.free [MiB], utilization.gpu [%], temperature.gpu, power.draw [W]
+NVIDIA GeForce RTX 3090, 24576 MiB, 672 MiB, 23471 MiB, 20 %, 45.62, 83.12 W
+
+== nvidia-smi during/after default-basic run 2026-12-25T22:40:18+01:00
+1023 MiB, 23120 MiB, 24 %, 46.09
+
+== nvidia-smi AFTER all clean-GPU Tauri runs (all flexterm quit) 2026-12-25T22:44:15+01:00
+name, memory.total [MiB], memory.used [MiB], memory.free [MiB], utilization.gpu [%], temperature.gpu, power.draw [W]
+NVIDIA GeForce RTX 3090, 24576 MiB, 723 MiB, 23420 MiB, 28 %, 46.59, 86.33 W
+
+== notes (from the terminal output of the same session)
+- 22:41:52 pre-DMABUF-off launch (after clean quit of default stressed): 647 MiB used, 23496 MiB free, 25 % util
+- 22:42-22:43 during DMABUF-off stressed session: 645 MiB used, 23498 MiB free, 37 % util
+- 22:43 during DMABUF-off fine burst: 645 MiB used, 23498 MiB free, 34 % util
+- no compute apps (llama-server) listed before, during or after any run

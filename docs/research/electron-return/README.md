@@ -37,6 +37,15 @@ migration.
 | Rendering correctness (#48) | Trigger only if ≥ **3** reproducible current-frontend WebKitGTK discrepancies have user-visible impact, have no cheap workaround, and are fixed under Chromium on the target version. Cosmetic/visual-only differences do not count. |
 | Target/toolchain (#51) | Target must be a current supported Electron stable, **not 28**. If packaging/running/tests on Linux X11 + Windows cannot be achieved within the effort budget, recommendation is no-go. Electron 28 is measured only as a stale baseline. |
 
+> **Threshold erratum (2026-12-25 22:55, after measurement).** The Memory row's
+> last clause, "or Tauri > 1.5 GiB while Electron < 1.0 GiB", was filed under
+> "Material Electron downside" but describes Electron using *less* memory; it
+> is an Electron-advantage condition, not a downside. The unambiguous downside
+> test is the first clause (PSS ≥1.5× Tauri and ≥250 MiB higher); the
+> Electron-advantage test is ≥25% and ≥150 MiB lower. Memory remains a
+> tie-breaker only, never a sole trigger. Recorded here so the clean-GPU
+> Tauri >2 GiB / Electron ~0.6 GiB active result is not used to flip the rule.
+
 Decision rule: no materiality triggers ⇒ **stay on Tauri** (approach 3) and cost
 the Tauri optimisation path. Two triggers + effort pass ⇒ **go** (fresh shell
 preferred unless revive-`manyTerm2` is demonstrably cheaper). One trigger ⇒
@@ -91,3 +100,13 @@ RSS and say so.
   GPU-sensitive but must still record the GPU state. The repeat will be run
   before the #48/#44 synthesis; do not cite the affected figures as settled
   engine behaviour.
+- 2026-12-25 22:39–22:58 (**clean-GPU repeat resolved the confound**): with the
+  llama-server unloaded (~23.4 GiB free, `nvidia-smi` logged) the same release
+  Tauri binary runs at 62 fps in the **default** WebKitGTK env (p95 17–18 ms)
+  and the Electron 45.8.2 production spike at 144 fps idle / p95 7 ms
+  (basic 139, stressed 131 fps active). Both earlier collapse findings and
+  GPU-loaded performance numbers are **withdrawn as confounded**; see
+  `48-tauri-clean-gpu.md`, `48-electron-clean-gpu.md`,
+  `48-rendering.md`. Clean-GPU Tauri memory still shows the active WebKit PSS
+  spike (basic 1346.6 MB, stressed 2393.8 MB) vs Electron (644.6 / 597.8 MB,
+  n=1 each; 3-rep medians stand) — #45 evidence, tie-breaker only.

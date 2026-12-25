@@ -1,5 +1,23 @@
 # #52 — Tauri release-build performance profile: component-heavy layouts, attribution, cheap fixes
 
+> **Clean-GPU correction (2026-12-25, tauri-profiler).** The default-WebKitGTK
+> **zero-rAF / no-paint** result and the "every number is with
+> `WEBKIT_DISABLE_DMABUF_RENDERER=1`" requirement recorded below were a
+> **GPU-contention confound**: the local llama-server was loaded (17.7 GiB VRAM,
+> ~5.9 GiB free). With the GPU free (23.4 GiB free, no llama-server, 22:39–22:44)
+> the same release binary, layouts, launch path and focus render under the
+> **default** env at **~62 fps idle** (4T basic: 248 frames / 4.0 s = 61.98 fps,
+> p95 17 ms, full paint, WebGL on; 8T+3E+1S idle 62.2 fps, p95 17 ms), with
+> **active p95 18 ms** (default stressed burst+typing: p99 55 ms, max 374 ms) and
+> **stressed fine-burst p95 17 ms** (p99 67 ms, max 287 ms). The zero-rAF /
+> no-paint finding is **withdrawn as a shipped-app defect**; the DMABUF
+> workaround is **not required** and did not change the conclusion (DMABUF-off
+> check: idle 62.2 fps, p95 17 ms). Historical numbers below are kept, but every
+> GPU-loaded run (including the old p95 26 ms 8 s burst) is **confounded** and
+> provisional — use the clean-GPU rows. Evidence:
+> [48-tauri-clean-gpu.md](48-tauri-clean-gpu.md), raw
+> `experiments/tauri-profile/logs/clean-gpu/` (task-10).
+
 Status: measured 2026-12-25 on the existing release binary
 (`src-tauri/target/release/flexterm`, built 14:50 from current source) with
 `electron-lab`'s shared layouts (parity for #45/#48/#52):
@@ -20,6 +38,10 @@ still on. MiniBrowser (same WebKitGTK 2.52.6) ran rAF at 62 fps in the same
 session. Every performance number below is with `WEBKIT_DISABLE_DMABUF_RENDERER=1`;
 see § "Attribution" and 48-tauri-inputs.md. This is not a settled
 shipped-app property — it needs a check in the user's normal session.
+**SUPERSEDED (2026-12-25):** the zero-rAF result was a GPU-contention confound;
+with a clean GPU the default env renders at ~62 fps — see the clean-GPU
+correction at the top. The DMABUF-off labelling of the historical numbers below
+is retained for provenance only.
 
 Workload for every "active/burst" number: shared with `electron-lab` — every
 terminal gets `yes flexterm-study-line | head -n 200000` via `writeTerminal`
@@ -102,10 +124,13 @@ Readings:
   is the bottleneck" as a blanket claim:
   1. Under the shared workload the frames are delivered and the app holds
      60 fps outside the burst; the engine contributes a minority of the CPU.
-  2. Under the **default DMA-BUF path** in this launch session, no frames were
+  2. ~~Under the **default DMA-BUF path** in this launch session, no frames were
      delivered at all (rAF 0); disabling the DMA-BUF renderer (or AC) fixes it.
      That is a categorical rendering defect, not a "slow" engine, and it
-     dominates everything else if it reproduces in normal use.
+     dominates everything else if it reproduces in normal use.~~
+     **WITHDRAWN (2026-12-25, clean GPU):** this was GPU contention from the
+     loaded llama-server; with a clean GPU the default path delivers ~62 fps
+     (see the clean-GPU correction at the top and 48-tauri-clean-gpu.md).
 - **Extreme (not shared) load, for the record:** an earlier accidental
   unbounded 4-terminal printf flood (far above the shared 4.6 MB/terminal;
   `logs/INVALID-unbounded-flood-run/`) drove rAF to ~1 fps (p50 > 1 s), with the
@@ -140,6 +165,11 @@ first is an environment/render-path investigation, not app code.
 | 2 | Make cwd + file-mtime tracking push-based on Tauri (removes 171–180 IPC req/min; removes the 341 ms queue delay under load) | `src-tauri/src/pty/session.rs` (cwd watcher), `commands/files.rs` / new watcher registry, `StatusBar.jsx` (listener instead of interval), `EditorComponent.jsx` (subscribe per file) | cuts ~171 req/min to change-only; ~0.1–0.5 % of a core idle; smoother focus changes; no big frame-time gain | 1.5–2.5 dev-days | medium (stale/ordering events, self-save race; design in 47-ipc.md) | `npm test` (358/25 baseline) + manual cd/save checks; re-run `session_profile.py` |
 | 3 | Reduce scrollback capture work during output (e.g. skip capture for terminals whose output is still streaming, or lengthen the 5 s dirty flush during a burst) | `TerminalComponent.jsx:856-866, 900-926` | small: `save_terminal_history` 1.6/s during burst; part of the 21 % WebProcess burst; likely < 3 % total | 0.5–1 day | medium (loses up to the longer interval of scrollback on crash; must preserve the R12 `sinceMs` handshake) | not worth it unless the user's real workload is output-heavy |
 
+**Correction (2026-12-25):** row 1 is **withdrawn** — with a clean GPU the
+default DMA-BUF path renders at ~62 fps; no env workaround is needed (see the
+top correction). The clean-GPU default profile (stressed idle p95 17 ms, active
+p95 18 ms, fine-burst p95 17 ms) replaces the confounded GPU-loaded rows.
+
 Not recommended (agrees with OPTIMIZATIONS.md): batching `write_terminal`
 per keystroke (measured 1 900/min but 1.75 ms each; adds latency for no
 measured gain); lowering the 500 ms cwd poll to e.g. 1 s (trivial CPU gain,
@@ -148,8 +178,9 @@ only; packaging parked).
 
 ## Stop rule
 
-After item 1 is resolved for the user's actual launch path (the only finding
-with a categorical gain), **stop**. Item 2 is an IPC/architecture cleanup that
+**Item 1 is resolved (2026-12-25): it was a clean-GPU confound and is
+withdrawn; no work is needed** (see the top correction). **Stop** otherwise.
+Item 2 is an IPC/architecture cleanup that
 already has its own issue and threshold verdict (47-ipc.md: not a migration
 trigger); item 3 is speculative and only worth it if a real output-heavy
 session reproduces a problem. Anything further — xterm/WebGL tuning, WebKitGTK

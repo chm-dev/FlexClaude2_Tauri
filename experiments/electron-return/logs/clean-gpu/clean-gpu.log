@@ -1,0 +1,28 @@
+GPU before [default]: 709 MiB, 23434 MiB, 51 %
+running: flexterm= electron=
+GPU before [default]: 667 MiB, 23476 MiB, 33 %
+running: flexterm= electron=
+[default] pid=384906 window=0x05800003
+[default] mounted={x:1,m:1,s:0,c:2} window=0x05800003 map=IsViewable state={u:1,mn:1,cv:2,hidden:false,vis:visible,focus:true,inner:[2560,720],dpr:1,gl:ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 3090/PCIe/SSE2, OpenGL 4.5.0),ua:Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) flexterm-electron-spike/0.0.1 Chrome/156.0.8078.159 Electron/45.8.2 Safari/537.36}
+{"label":"clean-default-idle","frames":865,"seconds":6,"p50_ms":6.9,"p95_ms":7,"p99_ms":7.1,"max_ms":7.1,"mean_ms":6.94,"approx_fps":144}
+GPU after [default]: 590 MiB, 23553 MiB, 22 %
+[default] after quit: flexterm= electron=
+DONE default
+GPU before [basic]: 674 MiB, 23469 MiB, 30 %
+running: flexterm= electron=
+[basic] pid=385539 window=0x05800003
+[basic] mounted={x:4,m:3,s:1,c:8} window=0x05800003 map=IsViewable state={u:4,mn:3,cv:8,hidden:false,vis:visible,focus:true,inner:[2560,720],dpr:1,gl:ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 3090/PCIe/SSE2, OpenGL 4.5.0),ua:Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) flexterm-electron-spike/0.0.1 Chrome/156.0.8078.159 Electron/45.8.2 Safari/537.36}
+{"label":"clean-basic-idle","frames":865,"seconds":6,"p50_ms":6.9,"p95_ms":7,"p99_ms":7.1,"max_ms":7.1,"mean_ms":6.94,"approx_fps":144}
+{"label":"clean-basic-active","frames":1113,"seconds":8,"p50_ms":6.9,"p95_ms":7,"p99_ms":7.1,"max_ms":62.5,"mean_ms":7.19,"approx_fps":139}
+GPU after [basic]: 595 MiB, 23548 MiB, 23 %
+[basic] after quit: flexterm= electron=
+DONE basic
+GPU before [stressed]: 677 MiB, 23465 MiB, 21 %
+running: flexterm= electron=
+[stressed] pid=387113 window=0x05800003
+[stressed] mounted={x:8,m:3,s:1,c:16} window=0x05800003 map=IsViewable state={u:8,mn:3,cv:16,hidden:false,vis:visible,focus:true,inner:[2560,720],dpr:1,gl:ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 3090/PCIe/SSE2, OpenGL 4.5.0),ua:Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) flexterm-electron-spike/0.0.1 Chrome/156.0.8078.159 Electron/45.8.2 Safari/537.36}
+{"label":"clean-stressed-idle","frames":865,"seconds":6,"p50_ms":6.9,"p95_ms":7,"p99_ms":7.1,"max_ms":7.1,"mean_ms":6.94,"approx_fps":144}
+{"label":"clean-stressed-active","frames":1051,"seconds":8,"p50_ms":6.9,"p95_ms":7,"p99_ms":20.9,"max_ms":111.2,"mean_ms":7.62,"approx_fps":131.3}
+GPU after [stressed]: 597 MiB, 23546 MiB, 54 %
+[stressed] after quit: flexterm= electron=
+DONE stressed

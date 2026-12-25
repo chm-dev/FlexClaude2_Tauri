@@ -137,3 +137,27 @@ per-engine profiles rather than cross-engine CPU percentages.
   `scripts/cdp.mjs eval` on a fresh basic-layout instance)
 - WebGL/UA: `logs/mem-<layout>-<rep>-webgl.json`
 - Screenshots: `shots/electron-*`
+
+
+## Clean-GPU correction (2026-12-25, task-11 — the ~1 Hz rAF finding is withdrawn)
+
+The Electron tests above ran while llama-server held 17.7 GiB of GPU VRAM
+(5.9 GiB free). Re-run with a free GPU (~23.4 GiB free, no compute app,
+otherwise identical spike/configs/layouts/WebGL renderer/focus state):
+**1T+1E, basic 4T+3E+1S and stressed 8T+3E+1S all measure ~144 fps idle
+(p50 6.9 / p95 7.0 ms; the panel is in 144 Hz mode) and 139 / 131 fps during
+the shared 200k-line active burst** (p95 7.0 ms, p99 20.9 / max 111.2 ms on
+stressed). The A/B's hide-Monaco/spreadsheet and remove-canvases probes were
+not needed and not rerun. The default layout's earlier 60 fps was also
+throttled by the loaded GPU.
+
+**The "shared layouts collapse to ~1 Hz rAF with 8 xterm WebGL canvases"
+observation is therefore withdrawn as an Electron/Chromium property** — it was
+an environment/GPU-contention confound, matching the Tauri-side conclusion.
+The exact mechanism is unproven (correlational; the only changed variable is
+GPU load); the DSH/Vivaldi browser still uses the GPU at 20–54 % util. This
+also withdraws the #45 caveat that Electron's active CPU/memory might be low
+because it was not painting. Full data: `48-electron-clean-gpu.md` and
+`experiments/electron-return/logs/clean-gpu/**`. The pre-registered
+engine-bound trigger's first condition is not met on either engine's clean-GPU
+numbers (Tauri p95 17–18 ms; Electron 7 ms).

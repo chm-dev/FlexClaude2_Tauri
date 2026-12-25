@@ -1,0 +1,6 @@
+mounted: {x:4,m:3,s:1}
+echo-file: TYPED_ECHO_OK_clean_basic
+after quit: flexterm= electron=
+mounted: {x:8,m:3,s:1}
+echo-file: TYPED_ECHO_OK_clean_stressed
+after quit: flexterm= electron=

@@ -8,3 +8,6 @@ electron-return/build/
 !electron-return/logs/*.log
 !electron-return/logs/**/*.log
 !tauri-profile/logs/**/*.log
+
+# Python bytecode from research tools
+__pycache__/

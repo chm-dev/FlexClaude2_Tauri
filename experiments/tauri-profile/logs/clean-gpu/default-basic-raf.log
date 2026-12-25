@@ -1,0 +1,9 @@
+date: 2026-12-25T22:39:56+0100
+env: DEFAULT (no WEBKIT_* overrides); shared-basic layout; release binary; pid 376211; window 0x580000c (2560x720, IsViewable, focused, topmost)
+focus: True visibility: visible hidden: False
+xterm: 4 monaco: 3 fortune: 1 statusBar: 1
+{'ok': True}
+rAF over 4 s: {"ok": true, "stats": {"n": 248, "spanMs": 4001, "meanMs": 16.068548387096776, "p50": 16, "p90": 16.000000000003638, "p95": 17, "p99": 17.000000000003638, "max": 17.000000000003638, "over33": 0, "over50": 0, "over100": 0, "effectiveFps": 61.98450387403149}}
+setTimeout fired: 1
+page snapshot saved: logs/clean-gpu/default-basic-page.png
+xterm gl canvases: 4

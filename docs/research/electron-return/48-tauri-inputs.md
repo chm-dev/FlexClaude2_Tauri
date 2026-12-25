@@ -1,5 +1,22 @@
 # #48 Tauri-side inputs — release profile, WebGL matrix, WebKitGTK rendering discrepancies
 
+> **Clean-GPU correction (2026-12-25, tauri-profiler).** The default-WebKitGTK
+> **zero-rAF / no-paint** finding (section A below) and the requirement for
+> `WEBKIT_DISABLE_DMABUF_RENDERER=1` were a **GPU-contention confound**: the
+> local llama-server was loaded (17.7 GiB VRAM, ~5.9 GiB free). With the GPU
+> free (23.4 GiB free, no llama-server) the same release binary, layouts,
+> launch path and focus render under the **default** env at **~62 fps idle**
+> (4T basic 61.98 fps, p95 17 ms, full paint, WebGL on; 8T+3E+1S idle 62.2 fps,
+> p95 17 ms), **active p95 18 ms** (stressed burst+typing; p99 55 ms, max
+> 374 ms) and **stressed fine-burst p95 17 ms** (p99 67 ms, max 287 ms).
+> Section A is **withdrawn as a shipped-app defect / #48 discrepancy**; the
+> DMABUF workaround is **not needed** and did not materially change the
+> idle/frame-time conclusion (DMABUF-off check: idle 62.2 fps, p95 17 ms).
+> Historical numbers below are kept, but the GPU-loaded runs (including the old
+> p95 26 ms burst) are **confounded** — use the clean-GPU numbers. Evidence:
+> [48-tauri-clean-gpu.md](48-tauri-clean-gpu.md), raw
+> `experiments/tauri-profile/logs/clean-gpu/` (task-10).
+
 Status: 2026-12-25, existing release binary `src-tauri/target/release/flexterm`
 (no rebuild), `electron-lab`'s shared layouts
 (`experiments/electron-return/layouts/{basic,stressed}.config.json`,
@@ -41,7 +58,12 @@ performance comparison.
 
 ## Tauri release profile (with the environment caveat below)
 
-Full numbers and attribution: 52-performance.md. Summary, `WEBKIT_DISABLE_DMABUF_RENDERER=1`:
+**SUPERSEDED (2026-12-25):** the env caveat and the DMABUF-off labelling below
+are confounded by GPU contention; with a clean GPU the default env renders at
+~62 fps (stressed idle p95 17 ms, active p95 18 ms, fine-burst p95 17 ms). Use
+[48-tauri-clean-gpu.md](48-tauri-clean-gpu.md) for the clean-GPU numbers.
+
+Full numbers and attribution: 52-performance.md. Summary, `WEBKIT_DISABLE_DMABUF_RENDERER=1` (confounded; see top correction):
 
 - 4T+3E+1S: idle 62 fps (p95 17 ms), active burst+typing p95 17 / p99 34 / max 214 ms, settle 62 fps; idle CPU 3.9 % of one core.
 - 8T+3E+1S: idle 62 fps (p95 17 ms, max 19 ms); 8 s shared burst (4.6 MB/terminal) p95 26 / p99 44 / max 232 ms, 6/444 frames > 33 ms; UI process 13.0 % + WebProcess 20.9 %; settle 62 fps.
@@ -51,13 +73,20 @@ Under the pre-registered engine-bound trigger's first condition (stressed-layout
 Tauri p95 > 33 ms while current-frontend Electron ≤ 20 ms): **Tauri's measured
 p95 is 17 ms idle and 26 ms during the shared burst** (with the DMABUF renderer
 disabled), so the trigger's p95 condition is **not met by these Tauri numbers**.
-Whether the default-rendering stall below reproduces in the user's normal
+~~Whether the default-rendering stall below reproduces in the user's normal
 session is the one thing that could change that reading, and it is a
-correctness/availability failure rather than a frame-time number.
+correctness/availability failure rather than a frame-time number.~~
+**RESOLVED (2026-12-25):** with a clean GPU the default env renders; the stall
+was a GPU-contention confound and is withdrawn (top correction).
 
 ## Rendering discrepancy catalogue (Tauri side)
 
-### A. Default WebKitGTK DMA-BUF/compositing path: zero animation frames, no terminal/Monaco paint
+### A. Default WebKitGTK DMA-BUF/compositing path: zero animation frames, no terminal/Monaco paint — **WITHDRAWN (clean-GPU confound, 2026-12-25)**
+
+> **This section is withdrawn (2026-12-25).** It reproduced only while the GPU
+> was loaded by llama-server; with a clean GPU the default env renders at
+> ~62 fps with full paint (see [48-tauri-clean-gpu.md](48-tauri-clean-gpu.md)).
+> Kept for provenance; do not count it as a #48 discrepancy.
 
 Reproduced in this launch session with the release binary and default
 environment (no `WEBKIT_*` overrides):
@@ -157,23 +186,27 @@ level from this session.
 ## What is missing / what Electron inputs must supply
 
 - Electron 45.8.2 paint/screenshot of the same shared layouts on this machine
-  (and its WebGL state) to compare A and the #48 trigger.
-- A user-session reproduction (or non-reproduction) of the default DMA-BUF
-  stall — this decides whether A counts at all.
+  (and its WebGL state) to compare the rendering catalogue and the #48 trigger
+  (section A itself is withdrawn; see the top correction).
+- ~~A user-session reproduction (or non-reproduction) of the default DMA-BUF
+  stall — this decides whether A counts at all.~~ **Resolved 2026-12-25:**
+  clean-GPU repeat shows the default env renders; A is withdrawn.
 - Any Chromium comparison of the pre-existing workarounds (C) if the lead wants
   to count them; not measured here.
 - A WebGL-off release comparison (requires a rebuild; out of scope).
 
 ## Verdict contribution (facts only, not the #48 synthesis)
 
-- With the workaround environment, the Tauri release build is **not**
+- ~~With the workaround environment, the Tauri release build is **not**
   frame-time-bound on the shared stressed layout (p95 17 ms idle, 26 ms during
-  a 4.6 MB/terminal burst, 62 fps after). That does not meet the engine-bound
-  trigger's Tauri p95 > 33 ms condition.
-- One concrete, reproducible WebKitGTK rendering failure (A) was found in the
-  Tauri window; it has a cheap env workaround, is not confirmed in the user's
-  normal launch, and needs the Electron side to classify "Chromium differs /
-  correct". It alone is not enough for the #48 correctness trigger (≥ 3
-  discrepancies, no cheap workaround).
-- Therefore these Tauri inputs **do not by themselves fire either #48 trigger**;
-  the decision rests on the Electron comparison and the user-session check of A.
+  a 4.6 MB/terminal burst, 62 fps after).~~ **Clean GPU (2026-12-25):** default
+  env, no workaround: stressed idle p95 17 ms, active p95 18 ms, fine-burst p95
+  17 ms — still **not** frame-time-bound and **not** meeting the engine-bound
+  trigger's Tauri p95 > 33 ms condition. (The old "p95 17 idle / 26 burst" rows
+  are confounded by GPU load; kept for provenance.)
+- **Section A is withdrawn** (GPU-contention confound: llama-server 17.7 GiB
+  loaded). With a clean GPU, **no concrete reproducible user-visible WebKitGTK
+  rendering discrepancy remains from these runs**.
+- Therefore these Tauri inputs **do not fire either #48 trigger**; the decision
+  rests on the Electron comparison (clean-GPU repeat of any GPU-loaded Electron
+  numbers).
