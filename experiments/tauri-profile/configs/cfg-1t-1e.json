@@ -1,0 +1,66 @@
+{
+ "layout": {
+  "global": {
+   "tabEnableClose": true,
+   "tabEnableRename": true,
+   "tabSetEnableClose": false,
+   "tabSetEnableDrop": true,
+   "tabSetEnableDrag": true,
+   "tabSetEnableRename": false,
+   "borderEnableDrop": true
+  },
+  "borders": [],
+  "layout": {
+   "type": "row",
+   "weight": 100,
+   "children": [
+    {
+     "type": "column",
+     "weight": 50,
+     "children": [
+      {
+       "type": "tabset",
+       "weight": 100,
+       "children": [
+        {
+         "type": "tab",
+         "name": "term-1",
+         "component": "terminal",
+         "id": "terminal-1"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "column",
+     "weight": 30,
+     "children": [
+      {
+       "type": "tabset",
+       "weight": 100.0,
+       "children": [
+        {
+         "type": "tab",
+         "name": "sample-editor-1.js",
+         "component": "editor",
+         "id": "editor-1",
+         "config": {
+          "filePath": "/home/chm/Dev/FlexTerm/experiments/tauri-profile/configs/sample-editor-1.js"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "bounds": {
+  "x": 0,
+  "y": 0,
+  "width": 2560,
+  "height": 720,
+  "scaleFactor": 1
+ }
+}

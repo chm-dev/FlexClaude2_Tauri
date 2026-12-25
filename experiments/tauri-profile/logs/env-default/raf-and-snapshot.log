@@ -1,0 +1,6 @@
+env: default (no WEBKIT_* overrides), shared-basic layout, release binary
+focus: True vis: visible xterm: 4 monaco: 3
+{'ok': True}
+rAF after 3s: {"ok": true, "stats": {"n": 0, "spanMs": 3031, "meanMs": null, "p50": null, "p90": null, "p95": null, "p99": null, "max": null, "over33": 0, "over50": 0, "over100": 0, "effectiveFps": 0}}
+page snapshot saved
+history flush check follows

@@ -1,0 +1,10 @@
+# Experiment tree on the Electron-return research branch. Commit harnesses,
+# fixtures, logs and screenshots as evidence; do not commit reinstalled deps or
+# generated frontend bundles (rebuildable from the app's package.json).
+electron-return/app/node_modules/
+electron-return/build/
+
+# Raw logs are evidence, despite the root .gitignore's broad `*.log` rule.
+!electron-return/logs/*.log
+!electron-return/logs/**/*.log
+!tauri-profile/logs/**/*.log

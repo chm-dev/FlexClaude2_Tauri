@@ -1,0 +1,236 @@
+{
+ "layout": {
+  "global": {
+   "tabEnableClose": true,
+   "tabEnableRename": true,
+   "tabSetEnableClose": false,
+   "tabSetEnableDrop": true,
+   "tabSetEnableDrag": true,
+   "tabSetEnableRename": false,
+   "borderEnableDrop": true
+  },
+  "borders": [],
+  "layout": {
+   "type": "row",
+   "weight": 100,
+   "children": [
+    {
+     "type": "column",
+     "weight": 55,
+     "children": [
+      {
+       "type": "row",
+       "weight": 100,
+       "children": [
+        {
+         "type": "tabset",
+         "weight": 100,
+         "children": [
+          {
+           "type": "tab",
+           "id": "terminal-1",
+           "name": "Terminal",
+           "component": "terminal",
+           "config": {
+            "shellId": "bash"
+           }
+          }
+         ]
+        },
+        {
+         "type": "tabset",
+         "weight": 100,
+         "children": [
+          {
+           "type": "tab",
+           "id": "terminal-2",
+           "name": "Terminal",
+           "component": "terminal",
+           "config": {
+            "shellId": "bash"
+           }
+          }
+         ]
+        },
+        {
+         "type": "tabset",
+         "weight": 100,
+         "children": [
+          {
+           "type": "tab",
+           "id": "terminal-3",
+           "name": "Terminal",
+           "component": "terminal",
+           "config": {
+            "shellId": "bash"
+           }
+          }
+         ]
+        },
+        {
+         "type": "tabset",
+         "weight": 100,
+         "children": [
+          {
+           "type": "tab",
+           "id": "terminal-4",
+           "name": "Terminal",
+           "component": "terminal",
+           "config": {
+            "shellId": "bash"
+           }
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "row",
+       "weight": 100,
+       "children": [
+        {
+         "type": "tabset",
+         "weight": 100,
+         "children": [
+          {
+           "type": "tab",
+           "id": "terminal-5",
+           "name": "Terminal",
+           "component": "terminal",
+           "config": {
+            "shellId": "bash"
+           }
+          }
+         ]
+        },
+        {
+         "type": "tabset",
+         "weight": 100,
+         "children": [
+          {
+           "type": "tab",
+           "id": "terminal-6",
+           "name": "Terminal",
+           "component": "terminal",
+           "config": {
+            "shellId": "bash"
+           }
+          }
+         ]
+        },
+        {
+         "type": "tabset",
+         "weight": 100,
+         "children": [
+          {
+           "type": "tab",
+           "id": "terminal-7",
+           "name": "Terminal",
+           "component": "terminal",
+           "config": {
+            "shellId": "bash"
+           }
+          }
+         ]
+        },
+        {
+         "type": "tabset",
+         "weight": 100,
+         "children": [
+          {
+           "type": "tab",
+           "id": "terminal-8",
+           "name": "Terminal",
+           "component": "terminal",
+           "config": {
+            "shellId": "bash"
+           }
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "column",
+     "weight": 45,
+     "children": [
+      {
+       "type": "row",
+       "weight": 100,
+       "children": [
+        {
+         "type": "tabset",
+         "weight": 100,
+         "children": [
+          {
+           "type": "tab",
+           "id": "editor-1",
+           "name": "editor-1.js",
+           "component": "editor",
+           "config": {
+            "filePath": "/home/chm/Dev/FlexTerm/experiments/electron-return/layout-fixtures/editor-1.js"
+           },
+           "helpText": "/home/chm/Dev/FlexTerm/experiments/electron-return/layout-fixtures/editor-1.js"
+          }
+         ]
+        },
+        {
+         "type": "tabset",
+         "weight": 100,
+         "children": [
+          {
+           "type": "tab",
+           "id": "editor-2",
+           "name": "editor-2.js",
+           "component": "editor",
+           "config": {
+            "filePath": "/home/chm/Dev/FlexTerm/experiments/electron-return/layout-fixtures/editor-2.js"
+           },
+           "helpText": "/home/chm/Dev/FlexTerm/experiments/electron-return/layout-fixtures/editor-2.js"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "row",
+       "weight": 100,
+       "children": [
+        {
+         "type": "tabset",
+         "weight": 100,
+         "children": [
+          {
+           "type": "tab",
+           "id": "editor-3",
+           "name": "editor-3.js",
+           "component": "editor",
+           "config": {
+            "filePath": "/home/chm/Dev/FlexTerm/experiments/electron-return/layout-fixtures/editor-3.js"
+           },
+           "helpText": "/home/chm/Dev/FlexTerm/experiments/electron-return/layout-fixtures/editor-3.js"
+          }
+         ]
+        },
+        {
+         "type": "tabset",
+         "weight": 100,
+         "children": [
+          {
+           "type": "tab",
+           "id": "spreadsheet-1",
+           "name": "Spreadsheet",
+           "component": "spreadsheet"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

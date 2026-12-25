@@ -1,0 +1,186 @@
+{
+ "layout": {
+  "global": {
+   "tabEnableClose": true,
+   "tabEnableRename": true,
+   "tabSetEnableClose": false,
+   "tabSetEnableDrop": true,
+   "tabSetEnableDrag": true,
+   "tabSetEnableRename": false,
+   "borderEnableDrop": true
+  },
+  "borders": [],
+  "layout": {
+   "type": "row",
+   "weight": 100,
+   "children": [
+    {
+     "type": "column",
+     "weight": 35,
+     "children": [
+      {
+       "type": "tabset",
+       "weight": 25.0,
+       "children": [
+        {
+         "type": "tab",
+         "name": "term-1",
+         "component": "terminal",
+         "id": "terminal-1"
+        }
+       ]
+      },
+      {
+       "type": "tabset",
+       "weight": 25.0,
+       "children": [
+        {
+         "type": "tab",
+         "name": "term-2",
+         "component": "terminal",
+         "id": "terminal-2"
+        }
+       ]
+      },
+      {
+       "type": "tabset",
+       "weight": 25.0,
+       "children": [
+        {
+         "type": "tab",
+         "name": "term-3",
+         "component": "terminal",
+         "id": "terminal-3"
+        }
+       ]
+      },
+      {
+       "type": "tabset",
+       "weight": 25.0,
+       "children": [
+        {
+         "type": "tab",
+         "name": "term-4",
+         "component": "terminal",
+         "id": "terminal-4"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "column",
+     "weight": 35,
+     "children": [
+      {
+       "type": "tabset",
+       "weight": 25.0,
+       "children": [
+        {
+         "type": "tab",
+         "name": "term-5",
+         "component": "terminal",
+         "id": "terminal-5"
+        }
+       ]
+      },
+      {
+       "type": "tabset",
+       "weight": 25.0,
+       "children": [
+        {
+         "type": "tab",
+         "name": "term-6",
+         "component": "terminal",
+         "id": "terminal-6"
+        }
+       ]
+      },
+      {
+       "type": "tabset",
+       "weight": 25.0,
+       "children": [
+        {
+         "type": "tab",
+         "name": "term-7",
+         "component": "terminal",
+         "id": "terminal-7"
+        }
+       ]
+      },
+      {
+       "type": "tabset",
+       "weight": 25.0,
+       "children": [
+        {
+         "type": "tab",
+         "name": "term-8",
+         "component": "terminal",
+         "id": "terminal-8"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "column",
+     "weight": 30,
+     "children": [
+      {
+       "type": "tabset",
+       "weight": 33.333333333333336,
+       "children": [
+        {
+         "type": "tab",
+         "name": "sample-editor-1.js",
+         "component": "editor",
+         "id": "editor-1",
+         "config": {
+          "filePath": "/home/chm/Dev/FlexTerm/experiments/tauri-profile/configs/sample-editor-1.js"
+         }
+        }
+       ]
+      },
+      {
+       "type": "tabset",
+       "weight": 33.333333333333336,
+       "children": [
+        {
+         "type": "tab",
+         "name": "sample-editor-2.js",
+         "component": "editor",
+         "id": "editor-2",
+         "config": {
+          "filePath": "/home/chm/Dev/FlexTerm/experiments/tauri-profile/configs/sample-editor-2.js"
+         }
+        }
+       ]
+      },
+      {
+       "type": "tabset",
+       "weight": 33.333333333333336,
+       "children": [
+        {
+         "type": "tab",
+         "name": "sample-editor-3.js",
+         "component": "editor",
+         "id": "editor-3",
+         "config": {
+          "filePath": "/home/chm/Dev/FlexTerm/experiments/tauri-profile/configs/sample-editor-3.js"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "bounds": {
+  "x": 0,
+  "y": 0,
+  "width": 2560,
+  "height": 720,
+  "scaleFactor": 1
+ }
+}
