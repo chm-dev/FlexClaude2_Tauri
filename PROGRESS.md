@@ -5,6 +5,78 @@ done, key decisions, and outcomes. Consult on demand when you need the why or
 the proof — do **not** read this at session start; read `HANDOFF.md` first.
 
 ---
+## 2026-12-25 (late) — #44 research decision: NO-GO / stay Tauri; handover docs
+
+**Delivered.** `feature/linux-port` @ `c273890`: `docs/research/electron-return/FINAL_REPORT.md`,
+`DECISION.md`, `comments/44.md`; #44 synthesis comment posted
+(https://github.com/chm-dev/FlexTerm/issues/44#issuecomment-8077487147); board
+#44 + #45–#52 **In review**, #23/#43 Blocked awaiting the decision. Research
+branch `research/electron-return-44` @ `dd530c9` (pushed, **UNMERGED**): the
+#45–#52 sub-docs + clean-GPU corrections, README, comments and raw evidence
+`experiments/electron-return/**`, `experiments/tauri-profile/**`; #45–#52 issue
+comments posted. This handover edit is verified/committed by the lead (reference
+by name until its hash exists).
+
+**Decision: NO-GO — stay on Tauri (approach 3).** Zero materiality triggers
+(performance/rendering, correctness, DnD, IPC, hotkeys/system, memory, bundle);
+the effort test also fails: fresh Electron shell **21–30 dev-days** (4–6 wks,
+3.5–5k LOC) vs Tauri fix path **≈4–5 dev-days** (#42 DnD ≤2 + IPC push
+1.5–2.5 + GPU check) → ~3–4× over the ≤1.5× bar; revive-manyTerm2 **23–32**.
+Electron DnD 25/25 valid but Tauri fix ≤2 dev-days; IPC push Tauri 1.5–2.5
+dev-days, ≥94 % fewer requests; memory tie-breaker only (README erratum: the
+"Tauri >1.5 GiB while Electron <1 GiB" clause is an Electron-*advantage*
+condition, not a downside). Plan: (1) user-session GPU-contention check;
+(2) #42 DnD race fix; (3) IPC push refactor; (4) fix the stale `docs/linux.md`
+shortcut line (fatal only on Windows); then stop perf/rendering work. User
+accepts/overrides first; research branch stays unmerged.
+
+**Verification evidence (lead-verified).** PSS recomputed from raw JSONL:
+Electron 446.0/475.2 idle, 621.6 active; Tauri 415.8/442.1 idle, 1303.7/1705.2
+active; clean-GPU n=1 Electron 438.3/644.6, 466.0/597.8 and Tauri
+462.1/1346.6, 503.6/2393.8 (WebKitWebProcess 1859.4 stressed active). DnD
+ledger 25 valid/25 success on nested Xephyr + 1/1 host. 8T spawn/exit stdout +
+typed-echo + screenshot; hotkey logs (Alt+`, --toggle, --hidden, conflict
+WARN+force-visible, height/bounds); clean-GPU frames Tauri 61.98/62.24 fps
+p95 17 ms, Electron 144 fps p95 7 ms; Tauri default WebKit env now 62 fps (old
+zero-rAF withdrawn); clean Tauri active memory spike reproduces and is larger;
+old GPU-loaded collapses/performance numbers withdrawn; a task-id
+misattribution (clean-GPU Electron vs Tauri) was corrected.
+
+**Remaining risks / known edges.** Clean-GPU frames are single-run (no
+medians); clean memory n=1 vs 3-rep medians; Tauri active typing did not land
+(output-only; Electron's did); 2M-line/terminal flood is extreme, window-end
+sample, no post-settle; DnD 25 trials on nested Xephyr (+1 host), Windows/
+WebView2 untested; Electron unpackaged/no installer; Windows/ConPTY +
+packaged/`asarUnpack` + Wayland untested; tray menu not clicked; new-shortcut
+map state blocked by the then-stuck pointer grab; decision awaits user
+acceptance; research branch unmerged.
+
+**Glimmer performance review + model actions + lead corrections.**
+- glimmer (default): #51/#46 — strong primary-source/npm evidence, honest
+  uncertainties (node-pty ABI, unmeasured sizes), corrected stale issue counts.
+  Mistake: #46 miscounted shim methods as 33 defined/32 used; actual 32/31 —
+  lead caught it via parse, sent back, fixed.
+- glimmer-xhigh (xhigh): #51 addendum/#42 scoping/#49 threshold — deep code
+  reading, flagged the missing 8T log. Mistake: wrote "lead spot-checked 8T"
+  without evidence, corrected to pending after lead catch; later verified and
+  updated. #42 scope 1.5–2 days conditional, line refs verified.
+- Model action / GPU confound: the local Muse-Glimmer 30B llama-server held
+  17.7 GiB VRAM during all early measurements and caused GPU-contention
+  artifacts (Tauri default zero-rAF/no-paint, Electron shared-layout ~1 Hz
+  rAF, old p95 26 ms, …). The user identified it; the lead halted synthesis and
+  had DeepSeek agents repeat on a clean GPU after the user unloaded Glimmer
+  and said not to use it in the meantime. All confounded findings were
+  withdrawn/annotated; Glimmer was not used after the unload.
+- Lead corrections: #46 method counts; #51 8T overclaim; clean-GPU corrections
+  to 52/48/45 docs; task-11/13 attribution; README memory-threshold erratum
+  (memory stays tie-breaker only); independent raw re-checks.
+
+**Cleanup.** Stuck X11 pointer grab from DnD automation cleared; clipboard was
+overwritten by the #50 round-trip test (last test value `restored-by-test`; no
+user config touched — isolated /tmp configs); experiments only on the research
+branch.
+
+---
 ## 2026-12-25 (later) — Board gate: #44 research In progress, everything else Blocked
 
 User moved all In progress tasks to Blocked and put the Electron
