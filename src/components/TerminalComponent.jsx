@@ -191,7 +191,13 @@ const restorePlainLines = (terminal, lines, terminalId) => {
 // test sessions — i.e. whatever the Vite dev server serves — use the DOM
 // renderer so the terminal stays visible to screenshots and accessibility
 // tooling. Shipped builds (vite build, DEV=false) keep WebGL for performance.
-const ENABLE_WEBGL = !import.meta.env.DEV;
+// Dev opt-in: launch with `--webgl` or `FLEXTERM_WEBGL=1`; Rust forwards it
+// as `window.__FLEXTERM_WEBGL__` via an initialization script before any
+// app script runs (see lib.rs). Verified on Linux/WebKitGTK 2.52: WebGL2
+// works in dev and release alike — the dev gate is this constant, not the
+// engine.
+const ENABLE_WEBGL = !import.meta.env.DEV
+  || (typeof window !== 'undefined' && window.__FLEXTERM_WEBGL__ === true);
 
 const TerminalComponent = ({ terminalId, shellId, initialCwd, splitDisabled, onResize, onProcessExit, onSplitTerminal, onCloseTerminal, registerFocusable, unregisterFocusable }) => {
   const terminalRef = useRef(null);
@@ -631,7 +637,8 @@ const TerminalComponent = ({ terminalId, shellId, initialCwd, splitDisabled, onR
     
     // Load WebGL addon for better performance (with fallback). Skipped in dev
     // and test sessions (ENABLE_WEBGL) so screenshots and accessibility
-    // tooling can see the terminal.
+    // tooling can see the terminal — unless `--webgl` / `FLEXTERM_WEBGL=1`
+    // forced it on (see ENABLE_WEBGL above).
     let webglAddon = null;
     if (ENABLE_WEBGL) {
       try {

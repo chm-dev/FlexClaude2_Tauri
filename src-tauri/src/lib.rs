@@ -297,7 +297,21 @@ pub fn run() {
             // a hidden window whose shortcut is dead would be unreachable.
             let argv: Vec<String> = std::env::args().skip(1).collect();
             let hidden = argv.iter().any(|a| a == "--hidden");
-            log::line(&config_dir, &format!("startup: hidden={hidden}, args={argv:?}"));
+            // `--webgl` / `FLEXTERM_WEBGL=1`: force the WebGL terminal
+            // renderer in dev builds. By default dev uses the DOM renderer
+            // so tauri-pilot screenshots/accessibility can see terminal
+            // content (the WebGL canvas is not captured); shipped builds
+            // always use WebGL. Forwarded to the renderer as
+            // `window.__FLEXTERM_WEBGL__` via an initialization script on
+            // the window below, which runs before any app script.
+            let webgl_flag = argv.iter().any(|a| a == "--webgl")
+                || std::env::var("FLEXTERM_WEBGL")
+                    .map(|v| matches!(v.to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+                    .unwrap_or(false);
+            log::line(
+                &config_dir,
+                &format!("startup: hidden={hidden}, webgl={webgl_flag}, args={argv:?}"),
+            );
 
             // Process reaper (decision D22, 2026-12-13; Unix reaper issue #26).
             // Windows: shells are assigned to a Job Object in
@@ -386,7 +400,7 @@ pub fn run() {
             // `tauri.conf.json`: config windows are created *after* the setup
             // hook runs (tauri `app.rs`, `app.ran_setup`), so bounds could not
             // be applied before the first paint there.
-            let window = WebviewWindowBuilder::new(
+            let mut window_builder = WebviewWindowBuilder::new(
                 app.handle(),
                 WINDOW_LABEL,
                 WebviewUrl::App("index.html".into()),
@@ -415,8 +429,12 @@ pub fn run() {
             // `File.path`). The top-bar drag is mouse-based (phase 1), so the
             // HTML5 DnD this replaces no longer matters; only Monaco's
             // drop-into-editor (HTML5) is lost, which is acceptable.
-            .background_color(Color(0x1a, 0x18, 0x1a, 0xff))
-            .build()?;
+            .background_color(Color(0x1a, 0x18, 0x1a, 0xff));
+            if webgl_flag {
+                window_builder =
+                    window_builder.initialization_script("window.__FLEXTERM_WEBGL__ = true;");
+            }
+            let window = window_builder.build()?;
 
             // Win+Up must not maximize this window (parity with the Electron
             // app, which blocks Win+Up but still allows Win+Down minimize).
