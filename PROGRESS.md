@@ -5,6 +5,43 @@ done, key decisions, and outcomes. Consult on demand when you need the why or
 the proof — do **not** read this at session start; read `HANDOFF.md` first.
 
 ---
+## 2026-12-25 — xterm WebGL on Linux: dev gate diagnosed, opt-in added (committed `e42c264`)
+
+User report: "xterm.js is not using webgl in linux builds. Neither dev build
+nor release build." Diagnosis — **not an engine problem**:
+
+- **Dev**: deliberate gate, `ENABLE_WEBGL = !import.meta.env.DEV`
+  (`TerminalComponent.jsx`), so tauri-pilot screenshots/accessibility can see
+  terminal content (WebGL canvas has `preserveDrawingBuffer:false` → blank
+  captures). Nothing to fix there by default.
+- **Engine**: standalone WebKitGTK 2.52 probe (Python gi) and the real app
+  with the gate temporarily forced on both create **WebGL 2.0** contexts
+  (NVIDIA 620.73.04, X11/Cinnamon). wry 0.58.2 already sets
+  `settings.set_enable_webgl(true)`. In the forced dev run, pilot `eval`
+  showed a live 495×648 WebGL2 canvas in `.xterm-screen` and no
+  `.xterm-rows` DOM — WebGL genuinely rendering.
+- **Release**: the production bundle constant-folds the gate away
+  (`!DEV` → unconditional `new WebglAddon()` + `loadAddon`), same code path
+  as the verified dev run. No release-specific blocker found; the user
+  confirmed via devtools in the probe instance that the terminal canvas is
+  present.
+
+Fix (user decision: keep DOM default in dev, add an opt-in): `--webgl` CLI
+flag or `FLEXTERM_WEBGL=1`/`true`/`yes` env var, parsed in `lib.rs` setup
+(next to `--hidden`), forwarded as `window.__FLEXTERM_WEBGL__ = true` via
+`WebviewWindowBuilder::initialization_script` (runs before any app script);
+`ENABLE_WEBGL = !import.meta.env.DEV || window.__FLEXTERM_WEBGL__ === true`.
+Startup log now records `webgl=<bool>`. Release builds are unaffected
+(gate folds to `true` regardless; verified in the built chunk).
+
+Verified live with tauri-pilot: `FLEXTERM_WEBGL=1 npm run dev` → log
+`webgl=true`, `__FLEXTERM_WEBGL__=true`, one WebGL2 canvas, no DOM rows;
+plain `npm run dev` → `webgl=false`, DOM rows present (36), no WebGL canvas.
+`npm test` 358 passed; `npm run build` exit 0 (release binary + 9.41 MiB
+.deb). Config backup restored after the live checks. Committed on
+`feature/linux-port` as `e42c264` (user accepted 2026-12-25; no board
+issue — not in the backlog).
+
 ## 2026-12-25 — #29 Linux clipboard + file-manager commands (accepted, committed `3bc4106`)
 
 **Issue #29** "Linux: clipboard (read+write) and file-manager commands" (size S).

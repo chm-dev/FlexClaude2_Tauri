@@ -45,9 +45,16 @@ state; see `AGENTS.md` § Board workflow for how to pick up work.
   `FlexClaude Terminal_1.0.0_amd64.deb` (9.41 MiB). Live X11 checks passed
   (xsel ↔ IPC, in-app copy/paste, dead-owner timeout 3.012 s, Nemo open/reveal
   incl. non-ASCII/space path and fallback). Full detail in PROGRESS.
-- **Next step:** **#30** packaging/CI (also needs rebrand **#16**), then the
-  Linux bugs **#33** (dropdown contrast) and **#35** (font-size spinners),
-  then **#34** (priority TBD).
+- **WebGL dev opt-in — accepted and committed as `e42c264`** (no
+  board issue). Linux WebGL was never broken: WebKitGTK 2.52 gives WebGL2
+  and wry enables it; dev used the DOM renderer only by the deliberate
+  `!import.meta.env.DEV` gate (pilot screenshots). Dev now accepts
+  `--webgl` / `FLEXTERM_WEBGL=1` (Rust forwards `window.__FLEXTERM_WEBGL__`
+  via an initialization script); release always uses WebGL. Verified live
+  both ways + `npm test` 358 + `npm run build` exit 0. See PROGRESS.
+- **Next step:** **#30** packaging/CI
+  (also needs rebrand **#16**), then the Linux bugs **#33** (dropdown
+  contrast) and **#35** (font-size spinners), then **#34** (priority TBD).
 - **Environment:** Linux Mint 27 (Ubuntu 26.04), kernel 7.0.0-56, X11/Cinnamon,
   NVIDIA driver 620.73.04 running and matching. Only bash/sh/dash installed —
   no zsh/fish. The user's Tauri config is migrated (`migratedFrom:
