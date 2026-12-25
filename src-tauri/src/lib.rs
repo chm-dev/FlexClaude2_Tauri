@@ -191,6 +191,12 @@ pub fn run() {
                 let _ = window.unminimize();
                 let _ = window.show();
                 let _ = window.set_focus();
+                // Linux (task-3): `set_focus` is denied by Muffin's
+                // focus-stealing prevention; the EWMH activation is what
+                // really focuses the restored window. Safe from this thread:
+                // `window::activate` blocks on the main loop for the GTK
+                // handle, like the window calls above it.
+                window::activate::activate(&window);
             }
         }))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -359,6 +365,17 @@ pub fn run() {
             if !hidden || force_visible {
                 let _ = window.show();
                 let _ = window.set_focus();
+                // Linux (task-3): also send the EWMH activation, because
+                // Muffin denies the present-with-time `set_focus` resolves to.
+                // `setup` runs on the main thread, where the helper's XID
+                // retry would sleep before the pending `show()` has been
+                // processed and the window realized, so run it on a
+                // short-lived thread.
+                #[cfg(target_os = "linux")]
+                {
+                    let win = window.clone();
+                    std::thread::spawn(move || window::activate::activate(&win));
+                }
             }
 
             // Tray creation is non-fatal (the job-object pattern above): log

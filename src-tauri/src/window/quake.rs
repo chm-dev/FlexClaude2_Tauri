@@ -35,6 +35,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use crate::config::Config;
 use crate::settings::{MAX_QUAKE_HEIGHT_PERCENT, MIN_QUAKE_HEIGHT_PERCENT};
 use crate::state::AppState;
+use crate::window::activate::activate;
 use crate::window::bounds;
 
 /// Toggle debounce (`globalShortcuts.js:36-40`): a second press within this
@@ -118,13 +119,36 @@ pub fn toggle(window: &WebviewWindow, focused: bool, config: &Config, ctl: &Arc<
     }
     ctl.last_toggle_ms.store(now, Ordering::SeqCst);
 
-    if window.is_visible().unwrap_or(false) {
+    let visible = window.is_visible().unwrap_or(false);
+    // Linux (task-3, post-reboot user report "hotkey only shows or focuses,
+    // never hides"): decide focus from the window manager's own
+    // `_NET_ACTIVE_WINDOW`, not from the GTK `Focused` event stream. The
+    // event can lag by seconds (or be missed) around an EWMH activation or
+    // while the main loop is busy — during that gap `state.focused` is
+    // stale-false although the window is already the active window, so every
+    // press takes the "visible but unfocused → focus" branch and the window
+    // never hides. X11's active window is current the moment Muffin applies
+    // the activation, so the next press hides as intended. The event state
+    // stays the fallback when no X11 answer is available (and is the only
+    // source on Windows).
+    #[cfg(target_os = "linux")]
+    let focused = if visible {
+        crate::window::activate::is_active(window).unwrap_or(focused)
+    } else {
+        focused
+    };
+
+    if visible {
         if focused {
             slide(window, config, ctl, false);
         } else {
             // Visible but not focused: bring it to front, no animation
             // (`globalShortcuts.js:24-25`).
             let _ = window.set_focus();
+            // Linux (task-3): `set_focus` alone is denied by Muffin's
+            // focus-stealing prevention, so also send the EWMH
+            // `_NET_ACTIVE_WINDOW` activation that really focuses the window.
+            activate(window);
         }
     } else {
         slide(window, config, ctl, true);
@@ -259,6 +283,12 @@ fn slide(window: &WebviewWindow, config: &Config, ctl: &Arc<QuakeCtl>, show: boo
         let _ = window.set_position(PhysicalPosition::new(start_x, start_y));
         let _ = window.show();
         let _ = window.set_focus();
+        // Linux (task-3): present-with-time is denied from a background app;
+        // the EWMH activation is what actually focuses the shown window. The
+        // call runs before the map has necessarily landed, so the animation
+        // thread activates again after the slide if the window still is not
+        // the active window.
+        activate(window);
     }
 
     let win = window.clone();
@@ -283,8 +313,27 @@ fn slide(window: &WebviewWindow, config: &Config, ctl: &Arc<QuakeCtl>, show: boo
                 let _ = win.set_position(PhysicalPosition::new(x, y));
             }
 
+            // A newer toggle may have superseded this slide after our last
+            // frame check (or while we were preempted right after it): it owns
+            // `animating`, `activate` and `hide` now. Without this check a
+            // stale show thread could re-activate — and thereby re-show — a
+            // window the newer hide just put away.
+            if ctl.generation.load(Ordering::SeqCst) != gen {
+                return;
+            }
             ctl.animating.store(false, Ordering::SeqCst);
             if show {
+                // Linux (task-3): belt-and-braces activation now that the
+                // window is definitely mapped and parked at its final
+                // position — the first attempt can race the map request
+                // across X connections. Only when the window is not already
+                // active: re-sending `_NET_ACTIVE_WINDOW` to the active window
+                // makes Muffin bounce focus (FocusOut + FocusIn), and that
+                // transient gap made the next hotkey press take the
+                // "unfocused → focus" branch instead of hiding.
+                if !crate::window::activate::is_active(&win).unwrap_or(false) {
+                    activate(&win);
+                }
                 // The final position is the real one — persist it now that
                 // the run loop's `animating` guard is off.
                 bounds::save(&win, &cfg);
@@ -303,6 +352,9 @@ fn plain(window: &WebviewWindow, config: &Config, show: bool) {
     if show {
         let _ = window.show();
         let _ = window.set_focus();
+        // Linux (task-3): see the slide path — EWMH activation on top of the
+        // denied present-with-time.
+        activate(window);
     } else {
         let _ = window.hide();
         config.flush();
