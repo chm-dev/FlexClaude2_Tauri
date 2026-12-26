@@ -5,6 +5,26 @@ done, key decisions, and outcomes. Consult on demand when you need the why or
 the proof — do **not** read this at session start; read `HANDOFF.md` first.
 
 ---
+## 2026-12-26 (latest) — #23 Linux port + #43 acceptance tests accepted; merged to `main`; board Done
+
+**User accepted the Linux-port handover (#23) and the acceptance checklist
+(#43)**, moving both **In Review → Done/closed** on the board. That closes the
+last open #23 exit criterion — the Windows build from `feature/linux-port`
+(#43 §G). All #23 subtasks are Done (#25–#30, #32–#36, #42).
+
+**Merge.** `feature/linux-port` (code `9a4a5dd` + `bc3af6c`, docs through
+`6f269ff`, plus this acceptance commit) merged into `main` and pushed. The
+merge touched only `HANDOFF.md` / `PROGRESS.md`; `main`'s single divergent
+docs commit (`9f3dd26`, 2026-12-24) carried a stale parallel narrative (repo
+rename addendum, #22 GitHub-Pages capture, the old #23-research capture) whose
+events are already in git history and on the board, so this branch's continuous
+record won the conflict.
+
+**State.** Linux port complete and merged; Windows x64 parity accepted. Next
+per the board: **#55** (Tauri perf: push-based cwd + file-mtime tracking, M,
+P1) then **#53** (fresh-install defaults, S).
+
+---
 ## 2026-12-26 (later) — #42 follow-up: DOM dragleave guard; accepted
 
 **The first #42 handover was not enough.** User testing: drops worked only at
