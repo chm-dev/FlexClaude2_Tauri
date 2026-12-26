@@ -20,6 +20,22 @@ describe('terminalTabBaseName', () => {
     expect(terminalTabBaseName('wsl', {})).toBe('wsl');
   });
 
+  it('maps the Linux built-in shell ids to their own names', () => {
+    expect(terminalTabBaseName('bash', {})).toBe('bash');
+    expect(terminalTabBaseName('zsh', {})).toBe('zsh');
+    expect(terminalTabBaseName('fish', {})).toBe('fish');
+    expect(terminalTabBaseName('sh', {})).toBe('sh');
+    // The built-in map wins over the profile name from get_available_shells
+    // (e.g. a backend display name "Bash" or "Z shell").
+    expect(terminalTabBaseName('bash', { bash: 'Bash' })).toBe('bash');
+    expect(terminalTabBaseName('zsh', { zsh: 'Z shell' })).toBe('zsh');
+    // Shells beyond the built-ins ($SHELL / /etc/shells extras) take the
+    // lowercased profile name; until the list loads they fall back to the
+    // generic name, as before.
+    expect(terminalTabBaseName('dash', { dash: 'Dash' })).toBe('dash');
+    expect(terminalTabBaseName('dash', {})).toBe('Terminal');
+  });
+
   it('lowercases custom shell profile names (trimmed)', () => {
     const names = { 'custom-1': 'Git Bash', 'my-shell': '  ConEmu  ' };
     expect(terminalTabBaseName('custom-1', names)).toBe('git bash');

@@ -36,6 +36,20 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
+describe('clipboard commands (#29)', () => {
+  it('writeClipboardText invokes write_clipboard_text with the text', async () => {
+    const api = await loadApi();
+    await api.writeClipboardText('hello\r\nworld');
+    expect(invoke).toHaveBeenCalledWith('write_clipboard_text', { text: 'hello\r\nworld' });
+  });
+
+  it('readClipboardText invokes read_clipboard_text with no args', async () => {
+    const api = await loadApi();
+    await api.readClipboardText();
+    expect(invoke).toHaveBeenCalledWith('read_clipboard_text');
+  });
+});
+
 describe('terminal-data dispatch is keyed by terminal id (#1)', () => {
   it('delivers a chunk only to the owning terminal\'s listeners', async () => {
     const api = await loadApi();

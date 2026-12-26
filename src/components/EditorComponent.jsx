@@ -29,6 +29,10 @@ import { shouldSyncInitialContent } from '../platform/initialContentSync.js';
 // its <Editor> mount until the mount read settles, so the initial file load
 // never lands on Monaco's undo stack (pure, unit-tested) — see the module.
 import { needsInitialFileRead, shouldMountEditor } from '../platform/editorLoading.js';
+// F15 reveal tooltip wording is platform-dependent (Explorer on Windows,
+// File Manager elsewhere) — platform/explorerPath.js. The visible menu
+// label itself ("Open File location") is neutral and unchanged.
+import { revealFileLabel } from '../platform/explorerPath.js';
 // Bug 11: placeholder text — the file name from a path (shared with the drop path).
 import { fileBaseName } from '../platform/fileDrop.js';
 // F9: file extension → Monaco language id (shared with App's file-open paths).
@@ -61,7 +65,7 @@ loader.config({ monaco });
 // restored language (e.g. `bat` for a .bat tab) is always a selectable option.
 const EDITOR_LANGUAGES = editorLanguageOptions();
 
-const WELCOME_CONTENT = '// Welcome to FlexClaude Terminal Editor\n// Start typing your code here...\n\nfunction hello() {\n  console.log("Hello, World!");\n}\n\nhello();';
+const WELCOME_CONTENT = '// Welcome to FlexTerm Editor\n// Start typing your code here...\n\nfunction hello() {\n  console.log("Hello, World!");\n}\n\nhello();';
 
 const EditorComponent = ({
   editorId,
@@ -349,7 +353,7 @@ const EditorComponent = ({
     reportDirty(false);
   };
 
-  // F15: reveal the bound file in Windows Explorer ("Open File location"
+  // F15: reveal the bound file in the OS file manager ("Open File location"
   // menu item). File-backed tabs only — the item is not rendered for plain
   // in-memory tabs, so `filePath` is always set here.
   const handleRevealFile = async () => {
@@ -636,7 +640,7 @@ const EditorComponent = ({
                     setFileMenuOpen(false);
                     handleRevealFile();
                   }}
-                  title={`Reveal ${filePath} in Explorer`}
+                  title={revealFileLabel(filePath)}
                 >
                   Open File location
                 </button>

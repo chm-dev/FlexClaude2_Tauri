@@ -10,7 +10,7 @@ import { useSettings } from '../hooks/useSettings.jsx';
 import { getTheme } from '../settings/themes.js';
 import { matchesBinding } from '../platform/shortcuts';
 import { captureScrollbackLines, parseHistoryEntry } from '../platform/scrollback';
-import { isExplorerOpenablePath } from '../platform/explorerPath';
+import { isExplorerOpenablePath, openCurrentPathLabel } from '../platform/explorerPath';
 import '@xterm/xterm/css/xterm.css';
 
 // Highlight colours for the search decorations. These mirror the editor's
@@ -191,7 +191,13 @@ const restorePlainLines = (terminal, lines, terminalId) => {
 // test sessions — i.e. whatever the Vite dev server serves — use the DOM
 // renderer so the terminal stays visible to screenshots and accessibility
 // tooling. Shipped builds (vite build, DEV=false) keep WebGL for performance.
-const ENABLE_WEBGL = !import.meta.env.DEV;
+// Dev opt-in: launch with `--webgl` or `FLEXTERM_WEBGL=1`; Rust forwards it
+// as `window.__FLEXTERM_WEBGL__` via an initialization script before any
+// app script runs (see lib.rs). Verified on Linux/WebKitGTK 2.52: WebGL2
+// works in dev and release alike — the dev gate is this constant, not the
+// engine.
+const ENABLE_WEBGL = !import.meta.env.DEV
+  || (typeof window !== 'undefined' && window.__FLEXTERM_WEBGL__ === true);
 
 const TerminalComponent = ({ terminalId, shellId, initialCwd, splitDisabled, onResize, onProcessExit, onSplitTerminal, onCloseTerminal, registerFocusable, unregisterFocusable }) => {
   const terminalRef = useRef(null);
@@ -215,13 +221,15 @@ const TerminalComponent = ({ terminalId, shellId, initialCwd, splitDisabled, onR
   const [contextMenu, setContextMenu] = useState(null);
   const contextMenuRef = useRef(null);
 
-  // "Open current path in Explorer": fetch this terminal's cwd (OSC 7 /
-  // PEB, same source as the status bar) and open it in Explorer when it is
-  // a Windows-local directory. A WSL terminal's Linux cwd or a shell that
-  // has reported nothing yet yields no openable path — the caller then
-  // shows the item disabled / skips silently. The fetch runs on menu open
-  // (to gate the item) and again on click (the path may have moved in
-  // between); only the click result opens anything.
+  // "Open current path in Explorer" (Windows) / "Open in File Manager"
+  // (non-Windows): fetch this terminal's cwd (the
+  // backend-reported cwd, same source as the status bar) and open it in the
+  // OS file manager when it is a local directory for this platform. A cwd
+  // from another OS (WSL on Windows) or a shell that has reported nothing
+  // yet yields no openable path — the caller then shows the item disabled /
+  // skips silently. The fetch runs on menu open (to gate the item) and
+  // again on click (the path may have moved in between); only the click
+  // result opens anything.
   const fetchExplorerPath = async () => {
     try {
       const res = await window.electronAPI?.getTerminalCwd(terminalId);
@@ -238,10 +246,10 @@ const TerminalComponent = ({ terminalId, shellId, initialCwd, splitDisabled, onR
     try {
       const res = await window.electronAPI.openPathInExplorer(cwd);
       if (res?.success === false) {
-        console.warn('Terminal context menu: open in Explorer failed:', res.error);
+        console.warn('Terminal context menu: open in file manager failed:', res.error);
       }
     } catch (err) {
-      console.warn('Terminal context menu: open in Explorer failed:', err);
+      console.warn('Terminal context menu: open in file manager failed:', err);
     }
   };
 
@@ -260,7 +268,7 @@ const TerminalComponent = ({ terminalId, shellId, initialCwd, splitDisabled, onR
       hasSelection: Boolean(xtermRef.current?.getSelection()),
       canOpenInExplorer: false,
     });
-    // Gate "Open current path in Explorer" on this terminal's current cwd.
+    // Gate the open-in-file-manager item on this terminal's current cwd.
     // Functional update so a menu closed (or replaced) before the fetch
     // resolves is left alone.
     fetchExplorerPath().then((cwd) => {
@@ -302,12 +310,26 @@ const TerminalComponent = ({ terminalId, shellId, initialCwd, splitDisabled, onR
     spawnAttemptRef.current?.();
   };
 
-  const copySelection = () => {
+  // Copy goes through the Rust `write_clipboard_text` first: the web
+  // `navigator.clipboard.writeText()` grant on a key gesture is not assumed
+  // (WebKitGTK), and on Linux the native write holds the X11 selection
+  // ownership for the app's lifetime. The web API is only a fallback when
+  // the native command reports failure (e.g. a platform stub).
+  const copySelection = async () => {
     const selection = xtermRef.current?.getSelection();
     if (!selection) return;
-    navigator.clipboard?.writeText(selection).catch((err) => {
+    try {
+      const res = await window.electronAPI?.writeClipboardText?.(selection);
+      if (res?.success) return;
+      if (res?.error) console.warn('Terminal: native copy failed, falling back:', res.error);
+    } catch (err) {
+      console.warn('Terminal: native copy failed, falling back:', err);
+    }
+    try {
+      await navigator.clipboard?.writeText(selection);
+    } catch (err) {
       console.warn('Terminal context menu: copy failed:', err);
-    });
+    }
   };
 
   // F3 paste: the web clipboard API hangs in this WebView2
@@ -615,7 +637,8 @@ const TerminalComponent = ({ terminalId, shellId, initialCwd, splitDisabled, onR
     
     // Load WebGL addon for better performance (with fallback). Skipped in dev
     // and test sessions (ENABLE_WEBGL) so screenshots and accessibility
-    // tooling can see the terminal.
+    // tooling can see the terminal — unless `--webgl` / `FLEXTERM_WEBGL=1`
+    // forced it on (see ENABLE_WEBGL above).
     let webglAddon = null;
     if (ENABLE_WEBGL) {
       try {
@@ -1095,9 +1118,9 @@ const TerminalComponent = ({ terminalId, shellId, initialCwd, splitDisabled, onR
           <div className="terminal-context-menu-separator" />
           <button type="button" role="menuitem" className="terminal-context-menu-item"
             disabled={!contextMenu.canOpenInExplorer}
-            title={contextMenu.canOpenInExplorer ? undefined : 'Current path is not available in Windows Explorer'}
+            title={contextMenu.canOpenInExplorer ? undefined : 'Current path is not available in the file manager'}
             onClick={() => { closeContextMenu(); openCurrentPathInExplorer(); }}>
-            Open current path in Explorer
+            {openCurrentPathLabel()}
           </button>
           <div className="terminal-context-menu-separator" />
           <button type="button" role="menuitem" className="terminal-context-menu-item"

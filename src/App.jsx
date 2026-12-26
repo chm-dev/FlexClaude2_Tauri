@@ -43,10 +43,21 @@ import { editorConfigForLayout, editorStateForLayout } from './platform/editorLa
 // when a file is opened (Open dialog / native drag-drop) so the tab mounts
 // with it and `buildLayoutJson` can persist it.
 import { languageForFileName } from './platform/editorLanguage';
-// File-drop (drag a text file from Explorer onto the layout opens it in an
-// editor): the native Tauri drag-drop handler supplies the real path; these
-// helpers classify a read failure and derive the tab name (pure, unit-tested).
+// File-drop (drag a text file from the OS file manager onto the layout opens
+// it in an editor): the native Tauri drag-drop handler supplies the real
+// path; these helpers classify a read failure and derive the tab name (pure,
+// unit-tested).
 import { classifyReadError, fileBaseName } from './platform/fileDrop';
+// #42: native file drag-and-drop — the mirrored-drag state machine (sync
+// drag start, parallel read gate, guarded cancel, race-free sessioning).
+// The pure lifecycle lives in fileDrag.js (unit-tested); this file only
+// adapts it to the Tauri events, the layout, and editor state.
+import {
+  createNativeFileDragController,
+  cancelMirroredDrag,
+  suppressGlassDomDrag,
+  toCssPosition,
+} from './platform/fileDrag';
 // F22: editor context-menu global actions (Open / Minimap) — the registry the
 // context-menu commands read from; per-tab callbacks are registered by
 // EditorComponent. See src/platform/editorContextMenu.js.
@@ -130,6 +141,9 @@ const synthesizeMouse = (type, clientX, clientY) => {
 const App = () => {
   const { settings, applyLocalPatch, applyPatch } = useSettings();
   const layoutRef = useRef(null);
+  // Latest `model`, for handlers that must not re-subscribe when the model
+  // swaps (the native file-drag controller, created once below).
+  const modelRef = useRef(null);
   // F20: the top bar's root element. Ctrl+T shows *and* focuses it (TopBar
   // focuses itself on mount via this ref); the chord handler below checks
   // `topBarRef.current.contains(document.activeElement)` to know whether the
@@ -142,15 +156,32 @@ const App = () => {
   const chordActionsRef = useRef({});
   const [terminalCounter, setTerminalCounter] = useState(1);
   const [editorCounter, setEditorCounter] = useState(1);
+  // Authoritative editor-id counter for the native file-drag path: the
+  // drag handler must allocate an id synchronously (before any await), so
+  // it cannot read the render-scoped `editorCounter` — two enters before a
+  // re-render would mint the same id. Kept in sync with the state on every
+  // state-only change (layout load / reset); `allocateEditorId` below is
+  // the only writer that bumps the ref directly.
+  const editorCounterRef = useRef(1);
+  useEffect(() => {
+    editorCounterRef.current = editorCounter;
+  }, [editorCounter]);
+  const allocateEditorId = useCallback(() => {
+    editorCounterRef.current += 1;
+    setEditorCounter(editorCounterRef.current);
+    return `editor-${editorCounterRef.current}`;
+  }, []);
   const [spreadsheetCounter, setSpreadsheetCounter] = useState(1);
   // Native-DnD rewrite (phase 1): the top bar's component/shell buttons start a
   // FlexLayout *mouse*-based drag (see startDeferredDrag) instead of an HTML5
   // drag, so the native Tauri drag-drop handler can be enabled later without
   // killing the layout UX. Holds the pending drag's start position + listeners.
   const deferredDragRef = useRef(null);
-  // Native file drag (positional drop): true while an OS file drag is being
-  // mirrored into FlexLayout's drag engine (see the tauri://drag-* effect).
-  const fileDragRef = useRef({ active: false });
+  // Native file drag (positional drop): the mirrored-drag controller for
+  // the tauri://drag-* events (created once, just above the handlers).
+  // Latest `showToast`, for the controller's failure toast — `showToast`
+  // is re-created each render, so the stable controller reads it via ref.
+  const showToastRef = useRef(null);
   const spreadsheetStatesRef = useRef({});
   // Last-persisted JSON per spreadsheet id, so `handleSpreadsheetDataChange`
   // compares only the new serialization instead of stringifying the
@@ -228,6 +259,9 @@ const App = () => {
   // launch only).
   const initialFocusDoneRef = useRef(false);
   const [model, setModel] = useState(null); // Initialize model as null
+  useEffect(() => {
+    modelRef.current = model;
+  }, [model]);
   const [layoutRevision, setLayoutRevision] = useState(0);
   const [editorStates, setEditorStates] = useState({}); // To store { editorId: { content: '', language: '' } }
   const [spreadsheetStates, setSpreadsheetStates] = useState({}); // To store { spreadsheetId: { data: [] } }
@@ -238,7 +272,11 @@ const App = () => {
   const [exitToasts, setExitToasts] = useState([]);
   const exitToastSeq = useRef(0);
 
-  // Default layout configuration
+  // Default layout configuration. The seed terminal tab deliberately carries
+  // no `shellId`: the backend picks the platform default when it is absent
+  // (the detected $SHELL on Linux, cmd on Windows), so the same default
+  // layout works on both. `settings.defaultShell` still overrides at
+  // creation time in the new-tab paths below.
   const defaultJson = {
     global: { ...DEFAULT_GLOBAL_OPTIONS },
       borders: [],
@@ -254,10 +292,7 @@ const App = () => {
                  type: 'tab',
                  name: 'Terminal',
                  component: 'terminal',
-                 id: 'terminal-1',
-                 config: {
-                   shellId: 'cmd'
-                 }
+                 id: 'terminal-1'
                }
             ]
           },
@@ -367,7 +402,7 @@ const App = () => {
           if (!isNaN(num) && num > maxEdit) maxEdit = num;
 
         } else if (node.component === 'terminal') {
-          // Terminal tab names are shell-based ("cmd", "cmd 2",
+          // Terminal tab names are shell-based ("cmd", "bash 2",
           // "windows powershell"), so the load-time counter must come
           // from the tab id (`terminal-<n>`), not parseInt on the
           // name (P5 guard — ids, not names, stay numeric).
@@ -513,10 +548,10 @@ const App = () => {
   // effect below: the effect's dep array evaluates this binding during
   // render (a later `const` would be a TDZ ReferenceError), and the dep
   // on `terminalCounter` keeps the counter fresh for the shortcut path.
-  // F1: cwd of the terminal in the active tabset (OSC 7 reporting), for
-  // splits/new tabs to inherit. null when unknown (cmd.exe/wsl never report)
-  // or the active tab is not a terminal — the new terminal then spawns in
-  // home, the pre-F1 behaviour.
+  // F1: cwd of the terminal in the active tabset (backend-reported: /proc on
+  // Linux, OSC 7 / PEB on Windows), for splits/new tabs to inherit. null when
+  // unknown (the shell has not reported yet) or the active tab is not a
+  // terminal — the new terminal then spawns in home, the pre-F1 behaviour.
   const getTerminalCwd = async (terminalId) => {
     try {
       const res = await window.electronAPI.getTerminalCwd(terminalId);
@@ -549,8 +584,8 @@ const App = () => {
 
   // Shell-based base name ("cmd", "windows powershell", a custom profile's
   // lowercased name, …); append " 2", " 3", … with the first free suffix only
-  // when the base is taken. Unknown/absent shellId (backend picks the first
-  // shell) falls back to "Terminal" — see platform/tabNaming.
+  // when the base is taken. Unknown/absent shellId (the backend picks the
+  // platform default shell) falls back to "Terminal" — see platform/tabNaming.
   const nextTerminalTabName = (shellId) => {
     const base = terminalTabBaseName(shellId, shellsNamesRef.current);
     return nextFreeSuffixedName(base, getComponentTabNames('terminal'));
@@ -947,97 +982,91 @@ const App = () => {
     };
   }, []);
 
-  // Native Tauri drag-drop — positional file drop. The native handler supplies
-  // real file paths (WebView2's HTML5 DnD gives none). Rather than always
-  // dropping into the active tabset, mirror the OS drag into FlexLayout's own
-  // drag engine so the user gets the same drop zones / edge-dock indicators as
-  // an internal tab drag, and the file lands where they release it.
+  // Native Tauri drag-drop — positional file drop (#42). The native handler
+  // supplies real file paths (WebView2's HTML5 DnD gives none). Rather than
+  // always dropping into the active tabset, mirror the OS drag into
+  // FlexLayout's own drag engine so the user gets the same drop zones /
+  // edge-dock indicators as an internal tab drag, and the file lands where
+  // they release it.
   //
-  // The OS drag emits no DOM mouse events, so each `tauri://drag-over` position
-  // becomes a synthesised `mousemove` (FlexLayout computes the drop target and
-  // paints the outline) and `tauri://drag-drop` becomes a `mouseup` (FlexLayout
-  // runs Actions.addNode at that target). The file is read up front — same 20 MiB
-  // / UTF-8 gate and failure toast as the Open dialog — so a bad drop never
-  // leaves an empty tab behind. `tauri://drag-leave` tears the mirrored drag
-  // down if the OS drag ends off-window, so no glass pane is left stranded.
-  const handleFileDragEnter = useCallback(async (event) => {
-    const paths = event?.payload?.paths;
-    if (!paths || paths.length === 0) return;
-    if (!layoutRef.current) return; // layout not mounted yet
-    const path = paths[0];
-    const res = await window.electronAPI.readTextFile(path);
-    if (!res?.success) {
-      showToast(fileBaseName(path), classifyReadError(res?.error));
-      return;
-    }
-    const newCounter = editorCounter + 1;
-    setEditorCounter(newCounter);
-    const editorId = `editor-${newCounter}`;
-    const nextStates = {
-      ...editorStatesRef.current,
-      [editorId]: {
-        ...(editorStatesRef.current[editorId] || {}),
-        content: res.content ?? '',
-        // Bug 10: seed the effective language (extension-derived, plaintext
-        // fallback) — same as the Open-dialog path, so a dropped file's tab
-        // mounts with its language and `buildLayoutJson` persists it.
-        language: languageForFileName(path) || 'plaintext',
+  // The OS drag emits no DOM mouse events, so `drag-over` positions become
+  // synthesised `mousemove`s and `drag-drop` becomes a `mouseup` (FlexLayout
+  // runs Actions.addNode at that target). The mirrored drag starts
+  // *synchronously* on `drag-enter` — awaiting the file read first lost
+  // every drop released before the IPC resolved — while the read runs in
+  // parallel as a validation gate (see fileDrag.js). The controller is
+  // created once: all adapters read refs / stable setters, so the event
+  // handlers below never re-subscribe on counter or model churn.
+  const fileDragControllerRef = useRef(null);
+  if (!fileDragControllerRef.current) {
+    fileDragControllerRef.current = createNativeFileDragController({
+      readTextFile: (path) => window.electronAPI.readTextFile(path),
+      allocateEditorId,
+      seedEditorState: (editorId, path) => {
+        // Language-only (Bug 10): no `content` key, so EditorComponent
+        // does its own mount read for this file-backed tab.
+        const nextStates = {
+          ...editorStatesRef.current,
+          [editorId]: { language: languageForFileName(path) || 'plaintext' },
+        };
+        editorStatesRef.current = nextStates;
+        setEditorStates(nextStates);
       },
-    };
-    setEditorStates(nextStates);
-    editorStatesRef.current = nextStates;
-    // Queued until the editor registers (see useFocusManager pendingFocusRef).
-    requestFocus(editorId);
-    fileDragRef.current.active = true;
-    layoutRef.current.addTabWithDragAndDrop(undefined, {
-      type: 'tab',
-      name: fileBaseName(path),
-      component: 'editor',
-      id: editorId,
-      // F9: full path as the tab tooltip; F13: file-backed tabs are not renamed.
-      helpText: path,
-      enableRename: false,
-      config: { filePath: path },
-    }, (node) => {
-      fileDragRef.current.active = false;
-      // `node` is undefined when the drag was cancelled.
-      if (node?.getId?.()) requestFocus(node.getId());
+      removeEditorState: (editorId) => {
+        if (!(editorId in editorStatesRef.current)) return;
+        const nextStates = { ...editorStatesRef.current };
+        delete nextStates[editorId];
+        editorStatesRef.current = nextStates;
+        setEditorStates(nextStates);
+      },
+      startDrag: (json, onDrop) => {
+        if (!layoutRef.current) return false; // layout not mounted yet
+        try {
+          layoutRef.current.addTabWithDragAndDrop(undefined, json, onDrop);
+          // Stop FlexLayout's HTML5 drag listeners (and their `_dragDepth`
+          // bookkeeping) from reacting to WebKitGTK's DOM drag events while
+          // the native mirror owns the drag (#42).
+          suppressGlassDomDrag(DragDrop.instance);
+          return true;
+        } catch (e) {
+          console.error('file drag start failed:', e);
+          return false;
+        }
+      },
+      synthesize: synthesizeMouse,
+      cancelDrag: () => cancelMirroredDrag(DragDrop.instance),
+      deleteTab: (editorId) => {
+        // Direct model action (bypasses the close-confirm `onAction`):
+        // a freshly dropped, unreadable file has no buffer worth keeping.
+        // Guarded by existence — the user may have closed it already.
+        const m = modelRef.current;
+        if (m?.getNodeById?.(editorId)) m.doAction(Actions.deleteTab(editorId));
+      },
+      toast: (name, detail) => showToastRef.current?.(name, detail),
+      requestFocus,
     });
-  }, [editorCounter, requestFocus]);
+  }
+
+  const cssPosition = (event) =>
+    toCssPosition(event?.payload?.position, window.devicePixelRatio || 1);
+
+  const handleFileDragEnter = useCallback((event) => {
+    fileDragControllerRef.current?.handleEnter({
+      paths: event?.payload?.paths,
+      position: cssPosition(event),
+    });
+  }, []);
 
   const handleFileDragOver = useCallback((event) => {
-    if (!fileDragRef.current.active) return;
-    const pos = event?.payload?.position;
-    if (!pos) return;
-    // The native position is physical px relative to the WebView2 child window's
-    // client area, which coincides with the page viewport; FlexLayout subtracts
-    // the layout rect itself, so viewport CSS px is the right input.
-    const dpr = window.devicePixelRatio || 1;
-    synthesizeMouse('mousemove', pos.x / dpr, pos.y / dpr);
+    fileDragControllerRef.current?.handleOver({ position: cssPosition(event) });
   }, []);
 
   const handleFileDragDrop = useCallback((event) => {
-    if (!fileDragRef.current.active) return;
-    fileDragRef.current.active = false;
-    const pos = event?.payload?.position;
-    if (!pos) return;
-    const dpr = window.devicePixelRatio || 1;
-    synthesizeMouse('mouseup', pos.x / dpr, pos.y / dpr);
+    fileDragControllerRef.current?.handleDrop({ position: cssPosition(event) });
   }, []);
 
   const handleFileDragLeave = useCallback(() => {
-    if (!fileDragRef.current.active) return;
-    fileDragRef.current.active = false;
-    // The OS drag ended without landing on the window. Tear FlexLayout's drag
-    // state down (outline, edge indicators, glass pane, document listeners) so a
-    // stranded drag cannot block later interaction. `_onDragCancel` is the
-    // engine's own cancel path (Escape / dragleave); it is private, but it is
-    // the only clean teardown available.
-    try {
-      DragDrop.instance?._onDragCancel?.();
-    } catch (e) {
-      console.error('file drag cancel failed:', e);
-    }
+    fileDragControllerRef.current?.handleLeave();
   }, []);
 
   useEffect(() => {
@@ -1310,6 +1339,11 @@ const App = () => {
       { id: exitToastSeq.current, name, detail },
     ]);
   };
+  // Keep the native file-drag controller's toast adapter current (it is
+  // created once, above, before this definition exists).
+  useEffect(() => {
+    showToastRef.current = showToast;
+  });
 
   // F5: unexpected process exit. The `terminal-exit` event fires only for
   // this case — explicit closes (context menu, shortcut) set the backend

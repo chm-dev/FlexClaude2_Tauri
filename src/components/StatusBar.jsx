@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import '../scss/status-bar.scss';
-import { isExplorerOpenablePath, parentDirectoryPath } from '../platform/explorerPath';
+import { isExplorerOpenablePath, openCurrentPathLabel, parentDirectoryPath } from '../platform/explorerPath';
 import { formatDisplayPath } from '../platform/displayPath';
 // Bug 12: the dirty-dot decision (pure, unit-tested) — see the module note.
 import { statusBarDirtyFor } from '../platform/statusBar';
@@ -29,19 +29,20 @@ import { statusBarDirtyFor } from '../platform/statusBar';
 // dot behind (the old code set `isDirty` only in the editor branch, and the
 // dot persisted after focus moved to a terminal).
 //
-// A folder icon precedes the path when the path's directory is a
-// Windows-local directory Explorer can open: for a terminal, the cwd
-// itself; for an editor, the file's containing directory. Clicking it
-// re-reads the current path at click time (a `cd` / Save As that just
-// landed opens the new location, not the last polled one) and opens it
-// in Explorer. WSL terminals report a Linux path, which Explorer cannot
-// open, so the icon stays hidden for them (platform/explorerPath.js).
+// A folder icon precedes the path when the path's directory is a local
+// directory the OS file manager can open: for a terminal, the cwd itself;
+// for an editor, the file's containing directory. The gate is platform-
+// aware (Windows drive/UNC paths, POSIX absolute paths elsewhere), so WSL
+// terminals on Windows stay hidden while Linux terminals get the icon
+// (platform/explorerPath.js). Clicking it re-reads the current path at click
+// time (a `cd` / Save As that just landed opens the new location, not the
+// last polled one) and opens it in the file manager (Explorer on Windows).
 const POLL_INTERVAL_MS = 500;
 
 const StatusBar = ({ model, dirtyTick, isEditorDirty, layoutRevision }) => {
   // Raw path (cwd or filePath) — the display form is derived at render
   // time (platform/displayPath.js), and the raw form is what the
-  // Explorer gate / click handler consume.
+  // file-manager gate / click handler consume.
   const [path, setPath] = useState('');
   const [kind, setKind] = useState(null); // 'terminal' | 'editor' | null
   const [isDirty, setIsDirty] = useState(false);
@@ -114,14 +115,15 @@ const StatusBar = ({ model, dirtyTick, isEditorDirty, layoutRevision }) => {
     try {
       const res = await window.electronAPI.openPathInExplorer(target);
       if (res?.success === false) {
-        console.warn('Status bar: open in Explorer failed:', res.error);
+        console.warn('Status bar: open in file manager failed:', res.error);
       }
     } catch (err) {
-      console.warn('Status bar: open in Explorer failed:', err);
+      console.warn('Status bar: open in file manager failed:', err);
     }
   };
 
-  // Open the focused component's current directory in Explorer, re-read
+  // Open the focused component's current directory in the file manager,
+  // re-read
   // at click time rather than trusting the last 500 ms poll. A terminal
   // falls back to the displayed path only when the re-read itself fails;
   // a successful re-read that reports no openable cwd (WSL path, cwd
@@ -159,8 +161,8 @@ const StatusBar = ({ model, dirtyTick, isEditorDirty, layoutRevision }) => {
         <button
           type="button"
           className="status-bar__open"
-          title="Open current path in Explorer"
-          aria-label="Open current path in Explorer"
+          title={openCurrentPathLabel()}
+          aria-label={openCurrentPathLabel()}
           onClick={handleOpenInExplorer}
         >
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">

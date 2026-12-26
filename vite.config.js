@@ -2,6 +2,14 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
 export default defineConfig(({ mode }) => ({
+  // Platform the bundle is built for, baked in as a string literal:
+  // `platform/explorerPath.js` uses it to gate Windows- vs POSIX-shaped
+  // paths without sniffing the webview user agent (WebKitGTK's UA is not a
+  // contract). The Vite config runs on the target machine, so
+  // `process.platform` is the app's OS. Vitest config mirrors this.
+  define: {
+    __APP_PLATFORM__: JSON.stringify(process.platform),
+  },
   plugins: [react()],
   base: './',
   clearScreen: false,
@@ -36,7 +44,7 @@ export default defineConfig(({ mode }) => ({
     watch: {
       // Without this Vite watches the whole project root, including
       // `src-tauri/target`. When `tauri dev` rebuilds after a Rust edit it
-      // overwrites `flexclaude_terminal.exe` while the old one is still
+      // overwrites `flexterm.exe` while the old one is still
       // running, and chokidar dies on the locked file with EBUSY — which
       // takes the dev server (and therefore the app) down with it.
       ignored: ['**/src-tauri/**', '**/node_modules/**', '**/build/**'],

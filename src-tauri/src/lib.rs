@@ -27,7 +27,9 @@ pub const WINDOW_LABEL: &str = "main";
 /// Modal alert for a fatal startup problem (user decision 2026-12-13): the
 /// global shortcut could not be registered, so the instance is closed before
 /// the window is ever rendered. Blocks until the user dismisses the dialog;
-/// the log path is shown so the detail is findable afterwards.
+/// the log path is shown so the detail is findable afterwards. Windows-only:
+/// on Linux a registration failure is non-fatal (issue #25 — the window is
+/// force-shown instead, see `setup` below).
 #[cfg(windows)]
 fn show_startup_error(detail: &str, shortcut: &str, log_path: &std::path::Path) {
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -37,14 +39,14 @@ fn show_startup_error(detail: &str, shortcut: &str, log_path: &std::path::Path) 
 
     let log = log_path.display().to_string();
     let text = format!(
-        "FlexClaude Terminal could not start.\r\n\r\n\
+        "FlexTerm could not start.\r\n\r\n\
          {detail}\r\n\r\n\
          Another application is probably already using {shortcut}.\r\n\r\n\
-         Close the conflicting application and start FlexClaude Terminal again.\r\n\r\n\
+          Close the conflicting application and start FlexTerm again.\r\n\r\n\
          Details were written to:\r\n{log}"
     );
     let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
-    let caption: Vec<u16> = "FlexClaude Terminal"
+    let caption: Vec<u16> = "FlexTerm"
         .encode_utf16()
         .chain(std::iter::once(0))
         .collect();
@@ -57,14 +59,6 @@ fn show_startup_error(detail: &str, shortcut: &str, log_path: &std::path::Path) 
             MB_OK | MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST,
         );
     }
-}
-
-/// Non-Windows fallback: the alert has nowhere to go, so it lands in the log
-/// only. The project is Windows-only in practice (`main.rs` is
-/// `windows_subsystem = "windows"`); this keeps the crate portable-shaped.
-#[cfg(not(windows))]
-fn show_startup_error(detail: &str, _shortcut: &str, _log_path: &std::path::Path) {
-    eprintln!("FATAL: {detail}");
 }
 
 /// Show/hide the main window through the quake toggle, so the tray behaves
@@ -103,6 +97,22 @@ fn capture_terminal_cwds(state: &AppState) {
     state.config.set_terminal_cwds(cwds);
 }
 
+/// Unix app-exit sweep (issue #26): SIGKILL every registered shell session
+/// (cooperative `/proc` scan, `job.rs`) after the PTYs are closed. Windows
+/// needs nothing here — the Job Object with `KILL_ON_JOB_CLOSE` tears the
+/// shells and their descendants down when the process ends. Idempotent, so
+/// the several exit events a shutdown emits are safe.
+#[cfg(not(windows))]
+fn sweep_sessions(state: &AppState) {
+    if let Some(job) = state.job.as_ref() {
+        job.kill_all();
+    }
+}
+
+/// Windows: nothing to sweep by hand (see the Unix overload above).
+#[cfg(windows)]
+fn sweep_sessions(_state: &AppState) {}
+
 /// System tray (roadmap F6): the settings gear lives in the TopBar, which is
 /// hidden by default, so the tray is the always-reachable entry point. Left
 /// click toggles the window like the quake shortcut; the menu (right click)
@@ -117,9 +127,15 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
 
     TrayIconBuilder::new()
         .icon(Image::from_bytes(include_bytes!("../icons/32x32.png"))?)
-        .tooltip("FlexClaude Terminal")
+        .tooltip("FlexTerm")
         .menu(&menu)
-        // Menu on right click only, so a left click can toggle the window.
+        // libappindicator semantics: menu on right click only, so a left
+        // click can toggle the window. Under the Linux `linux-ksni`
+        // backend (see Cargo.toml) this flag does not decide the click:
+        // the desktop's StatusNotifier host decides whether a left click
+        // activates (Activate -> `TrayIconEvent::Click`, toggled by the
+        // handler below) or opens the menu. The "Show / Hide Window"
+        // menu item therefore stays as the guaranteed toggle path.
         .show_menu_on_left_click(false)
         .on_menu_event(|handle, event| {
             match event.id().as_ref() {
@@ -155,7 +171,67 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Linux (issue #28): the app is X11-only for now — the tray and
+/// global-shortcut paths assume Xorg — so a Wayland session is refused
+/// before the Tauri builder starts anything. Pure decision, injected so
+/// tests need no env mutation: unset/empty/non-Wayland values pass through.
+#[cfg(target_os = "linux")]
+fn wayland_session(session_type: Option<&str>) -> bool {
+    session_type.is_some_and(|value| value.trim().eq_ignore_ascii_case("wayland"))
+}
+
+/// Linux (issue #28): refuse to start in a Wayland session. The stderr
+/// message is the primary notice (menu launches may have no console, hence
+/// the best-effort `app.log` copy too); exit 1, like the other fatal
+/// startup paths. X11 / unset / empty `XDG_SESSION_TYPE` returns at once.
+#[cfg(target_os = "linux")]
+fn refuse_wayland_session() {
+    if !wayland_session(std::env::var("XDG_SESSION_TYPE").ok().as_deref()) {
+        return;
+    }
+    eprintln!(
+        "FlexTerm does not support Wayland sessions yet.\n\
+         Please log into / run an X11 (Xorg) session and start FlexTerm again."
+    );
+    if let Some(config_dir) = pre_tauri_config_dir() {
+        let _ = std::fs::create_dir_all(&config_dir);
+        log::line(
+            &config_dir,
+            "FATAL: refusing to start in a Wayland session; X11 (Xorg) is required",
+        );
+    }
+    std::process::exit(1);
+}
+
+/// App config dir before Tauri exists: `$XDG_CONFIG_HOME` when non-empty and
+/// absolute, else `$HOME/.config`, plus the `tauri.conf.json` identifier.
+/// Only used by the Wayland refusal's log copy; `log::line` is best-effort,
+/// so `None` just drops that copy.
+#[cfg(target_os = "linux")]
+fn pre_tauri_config_dir() -> Option<std::path::PathBuf> {
+    fn usable(value: Option<std::ffi::OsString>) -> Option<std::path::PathBuf> {
+        let path = std::path::PathBuf::from(value.filter(|v| !v.is_empty())?);
+        if path.is_absolute() {
+            Some(path)
+        } else {
+            None
+        }
+    }
+    let base = match usable(std::env::var_os("XDG_CONFIG_HOME")) {
+        Some(xdg) => xdg,
+        None => usable(std::env::var_os("HOME"))?.join(".config"),
+    };
+    Some(base.join("com.flexterm.app"))
+}
+
 pub fn run() {
+    // Linux (issue #28): refuse Wayland sessions before the builder (and
+    // with it every plugin, window, shortcut and tray) starts anything.
+    #[cfg(target_os = "linux")]
+    {
+        refuse_wayland_session();
+    }
+
     let builder = tauri::Builder::default()
         // Single instance (roadmap F7, closes D17). Registered first on
         // purpose: plugins init in add-order, so a second launch is detected
@@ -168,22 +244,42 @@ pub fn run() {
         // (Win+Down), so unminimize + show + focus — the same show path the
         // quake fallback uses. Mid-startup (window not built yet) there is
         // nothing to focus; the second instance still exits, which is fine.
+        //
+        // `--toggle` (issue #25): a second launch carrying exactly `--toggle`
+        // asks for the quake toggle itself — the same path Alt+` and the tray
+        // use (slide animation, debounce, bounds persistence) — instead of the
+        // plain restore above. On Linux `args` includes argv[0]; the exact
+        // match is unaffected by that.
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             let config_dir = app
                 .path()
                 .app_config_dir()
                 .unwrap_or_else(|_| std::env::temp_dir());
+            let toggle = args.iter().any(|a| a == "--toggle");
             log::line(
                 &config_dir,
-                &format!("single-instance: second launch (args={args:?}, cwd={cwd}) -> focusing main window"),
+                &format!(
+                    "single-instance: second launch (args={args:?}, cwd={cwd}) -> {}",
+                    if toggle { "toggling main window" } else { "focusing main window" }
+                ),
             );
 
             let Some(window) = app.get_webview_window(WINDOW_LABEL) else {
                 return;
             };
-            let _ = window.unminimize();
-            let _ = window.show();
-            let _ = window.set_focus();
+            if toggle {
+                toggle_main_window(app);
+            } else {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+                // Linux (task-3): `set_focus` is denied by Muffin's
+                // focus-stealing prevention; the EWMH activation is what
+                // really focuses the restored window. Safe from this thread:
+                // `window::activate` blocks on the main loop for the GTK
+                // handle, like the window calls above it.
+                window::activate::activate(&window);
+            }
         }))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
@@ -201,16 +297,37 @@ pub fn run() {
             // a hidden window whose shortcut is dead would be unreachable.
             let argv: Vec<String> = std::env::args().skip(1).collect();
             let hidden = argv.iter().any(|a| a == "--hidden");
-            log::line(&config_dir, &format!("startup: hidden={hidden}, args={argv:?}"));
+            // `--webgl` / `FLEXTERM_WEBGL=1`: force the WebGL terminal
+            // renderer in dev builds. By default dev uses the DOM renderer
+            // so tauri-pilot screenshots/accessibility can see terminal
+            // content (the WebGL canvas is not captured); shipped builds
+            // always use WebGL. Forwarded to the renderer as
+            // `window.__FLEXTERM_WEBGL__` via an initialization script on
+            // the window below, which runs before any app script.
+            let webgl_flag = argv.iter().any(|a| a == "--webgl")
+                || std::env::var("FLEXTERM_WEBGL")
+                    .map(|v| matches!(v.to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+                    .unwrap_or(false);
+            log::line(
+                &config_dir,
+                &format!("startup: hidden={hidden}, webgl={webgl_flag}, args={argv:?}"),
+            );
 
-            // Job Object (decision D22, 2026-12-13): shells are assigned to it
-            // in `pty::session::spawn`, and job membership is inherited, so the
-            // OS kills a shell's detached grandchildren when the app process
-            // ends — including a hard `taskkill /F`. Creation failure is
-            // non-fatal: log and carry on (back to the old behaviour).
+            // Process reaper (decision D22, 2026-12-13; Unix reaper issue #26).
+            // Windows: shells are assigned to a Job Object in
+            // `pty::session::spawn`, and job membership is inherited, so the OS
+            // kills a shell's detached grandchildren when the app process ends
+            // — including a hard `taskkill /F`. Unix: the cooperative
+            // SessionReaper records each shell's session id + `/proc`
+            // starttime and sweeps them with SIGKILL on the exit paths below
+            // (cooperative limits in `job.rs`). Creation failure is non-fatal:
+            // log and carry on (back to the pre-job behaviour).
             let job = match job::Job::create() {
                 Ok(j) => {
+                    #[cfg(windows)]
                     log::line(&config_dir, "job: created (KILL_ON_JOB_CLOSE)");
+                    #[cfg(not(windows))]
+                    log::line(&config_dir, "job: Unix session reaper ready (cooperative /proc SIGKILL)");
                     Some(j)
                 }
                 Err(e) => {
@@ -244,33 +361,51 @@ pub fn run() {
                 cwds_captured: AtomicBool::new(false),
             });
 
-            // The shortcut is registered BEFORE the window is built, and a
-            // failure aborts startup before anything is rendered (user
-            // decision 2026-12-13, overrides plan D14/R4): with
+            // The shortcut is registered BEFORE the window is built. With
             // `skip_taskbar` + the top bar hidden by default, a dead shortcut
-            // makes the app unreachable, so instead of carrying on we alert
-            // the user and exit. Nothing has been spawned at this point.
+            // makes the app unreachable. Windows keeps the fatal response
+            // (user decision 2026-12-13, overrides plan D14/R4): alert and
+            // exit before anything is rendered. Linux (issue #25) must never
+            // leave an unreachable hidden window either, but there is no
+            // modal-alert path there — so instead of exiting we log the
+            // failure and force the window visible below, overriding `--hidden`.
+            // Nothing has been spawned at this point either way.
+            // `mut` is only used on the non-Windows arm below; Windows exits
+            // inside the error branch, so allow the otherwise-unused `mut`.
+            #[allow(unused_mut)]
+            let mut force_visible = false;
             if let Err(e) = window::quake::register(app.handle(), &quake_shortcut) {
                 let detail = format!("could not register {quake_shortcut}: {e}");
-                log::line(&config_dir, &format!("FATAL: {detail}"));
-                show_startup_error(&detail, &quake_shortcut, &config_dir.join("app.log"));
-                // Persist a possible first-run migration before the abrupt
-                // end; no PTYs exist yet, so there is nothing else to tear
-                // down. Exit code 1: startup failed, the user must act.
-                app.state::<AppState>().config.flush();
-                std::process::exit(1);
+                #[cfg(windows)]
+                {
+                    log::line(&config_dir, &format!("FATAL: {detail}"));
+                    show_startup_error(&detail, &quake_shortcut, &config_dir.join("app.log"));
+                    // Persist a possible first-run migration before the abrupt
+                    // end; no PTYs exist yet, so there is nothing else to tear
+                    // down. Exit code 1: startup failed, the user must act.
+                    app.state::<AppState>().config.flush();
+                    std::process::exit(1);
+                }
+                #[cfg(not(windows))]
+                {
+                    log::line(
+                        &config_dir,
+                        &format!("WARN: {detail}; forcing the window visible so the app stays reachable"),
+                    );
+                    force_visible = true;
+                }
             }
 
             // The window is built here rather than declared in
             // `tauri.conf.json`: config windows are created *after* the setup
             // hook runs (tauri `app.rs`, `app.ran_setup`), so bounds could not
             // be applied before the first paint there.
-            let window = WebviewWindowBuilder::new(
+            let mut window_builder = WebviewWindowBuilder::new(
                 app.handle(),
                 WINDOW_LABEL,
                 WebviewUrl::App("index.html".into()),
             )
-            .title("FlexClaude Terminal")
+            .title("FlexTerm")
             .decorations(false)
             .transparent(false)
             .shadow(false)
@@ -294,8 +429,12 @@ pub fn run() {
             // `File.path`). The top-bar drag is mouse-based (phase 1), so the
             // HTML5 DnD this replaces no longer matters; only Monaco's
             // drop-into-editor (HTML5) is lost, which is acceptable.
-            .background_color(Color(0x1a, 0x18, 0x1a, 0xff))
-            .build()?;
+            .background_color(Color(0x1a, 0x18, 0x1a, 0xff));
+            if webgl_flag {
+                window_builder =
+                    window_builder.initialization_script("window.__FLEXTERM_WEBGL__ = true;");
+            }
+            let window = window_builder.build()?;
 
             // Win+Up must not maximize this window (parity with the Electron
             // app, which blocks Win+Up but still allows Win+Down minimize).
@@ -318,15 +457,37 @@ pub fn run() {
             let _ = window.set_size(PhysicalSize::new(bounds.width, bounds.height));
             let _ = window.set_position(PhysicalPosition::new(bounds.x, bounds.y));
 
-            if !hidden {
+            // `hidden` only survives when the shortcut registered cleanly: a
+            // hidden skip-taskbar window with a dead shortcut is unreachable
+            // (the reason the Windows path is fatal at all), so a failed
+            // registration force-shows even an explicit `--hidden` start.
+            if !hidden || force_visible {
                 let _ = window.show();
                 let _ = window.set_focus();
+                // Linux (task-3): also send the EWMH activation, because
+                // Muffin denies the present-with-time `set_focus` resolves to.
+                // `setup` runs on the main thread, where the helper's XID
+                // retry would sleep before the pending `show()` has been
+                // processed and the window realized, so run it on a
+                // short-lived thread.
+                #[cfg(target_os = "linux")]
+                {
+                    let win = window.clone();
+                    std::thread::spawn(move || window::activate::activate(&win));
+                }
             }
 
             // Tray creation is non-fatal (the job-object pattern above): log
             // and carry on. The quake shortcut still guarantees reachability.
             match build_tray(app) {
-                Ok(()) => log::line(&config_dir, "tray: created"),
+                Ok(()) => log::line(
+                    &config_dir,
+                    if cfg!(target_os = "linux") {
+                        "tray: created (linux-ksni)"
+                    } else {
+                        "tray: created"
+                    },
+                ),
                 Err(e) => log::line(&config_dir, &format!("tray: FAILED to create: {e}")),
             }
 
@@ -342,6 +503,7 @@ pub fn run() {
             commands::history::load_terminal_history,
             commands::history::delete_terminal_history,
             commands::clipboard::read_clipboard_text,
+            commands::clipboard::write_clipboard_text,
             commands::files::read_text_file,
             commands::files::write_text_file,
             commands::files::reveal_file_in_explorer,
@@ -404,6 +566,9 @@ pub fn run() {
                                 // alive.
                                 capture_terminal_cwds(&state);
                                 state.terminals.close_all();
+                                // #26: SIGKILL any registered session
+                                // survivors (Unix only; no-op on Windows).
+                                sweep_sessions(&state);
                                 state.config.flush();
                                 app.exit(0);
                             }
@@ -419,6 +584,9 @@ pub fn run() {
                     // already did — the guard makes the later events safe).
                     capture_terminal_cwds(&state);
                     state.terminals.close_all();
+                    // #26: after the PTYs are closed, SIGKILL registered
+                    // session survivors (Unix only; no-op on Windows).
+                    sweep_sessions(&state);
                     state.config.flush();
                 }
                 RunEvent::Exit => {
@@ -426,9 +594,38 @@ pub fn run() {
                     // here without `Destroyed`/`ExitRequested` (the guard makes
                     // it a no-op otherwise).
                     capture_terminal_cwds(&state);
+                    // Symmetry with the other exit paths: close any PTYs left
+                    // open when this arm is reached directly (idempotent —
+                    // already-closed terminals are no-ops, Windows included).
+                    state.terminals.close_all();
+                    // #26: last-chance sweep for an exit path that skipped
+                    // `ExitRequested` (Unix only; idempotent when already
+                    // swept, no-op on Windows).
+                    sweep_sessions(&state);
                     state.config.flush();
                 }
                 _ => {}
             }
         });
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wayland_session_detects_wayland_case_insensitively() {
+        assert!(wayland_session(Some("wayland")));
+        assert!(wayland_session(Some("Wayland")));
+        assert!(wayland_session(Some("WAYLAND")));
+        assert!(wayland_session(Some("  wayland  ")));
+    }
+
+    #[test]
+    fn wayland_session_passes_other_sessions() {
+        assert!(!wayland_session(Some("x11")));
+        assert!(!wayland_session(Some("tty")));
+        assert!(!wayland_session(Some("")));
+        assert!(!wayland_session(None));
+    }
 }

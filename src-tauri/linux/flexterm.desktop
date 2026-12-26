@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name={{name}}
+Comment={{comment}}
+Exec={{exec}}{{exec_arg}}
+Icon={{icon}}
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=terminal;shell;quake;drop-down;console;
+StartupWMClass=flexterm
+Actions=Toggle;
+
+[Desktop Action Toggle]
+Name=Toggle
+Exec={{exec}} --toggle

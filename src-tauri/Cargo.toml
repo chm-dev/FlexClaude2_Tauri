@@ -1,9 +1,10 @@
 [package]
-name = "flexclaude-terminal"
+name = "flexterm"
 version = "1.0.0"
 description = "Flexible terminal emulator with drag-and-drop layout"
-authors = ["FlexClaude"]
+authors = ["FlexTerm"]
 edition = "2021"
+rust-version = "1.95"
 
 [build-dependencies]
 tauri-build = { version = "2.8.1", features = [] }
@@ -35,6 +36,44 @@ serde_json = "1.0.157"
 base64 = "0.22"
 portable-pty = "0.9.0"
 
+[target.'cfg(unix)'.dependencies]
+# Unix SessionReaper (`job.rs`, issue #26): `libc::kill(pid, SIGKILL)` and the
+# `pid_t` type for the cooperative /proc sweep. Already locked at 0.2.191
+# transitively; declaring it directly keeps the reaper independent of which
+# other crate happens to pull libc in. Windows is untouched.
+libc = "0.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Linux window activation (`window::activate`, Mint 27 / Muffin focus-stealing
+# prevention): the XID of the GTK window comes from `gtk`/`gdkx11` — the same
+# 0.19 line wry/tauri-runtime-wry use, so Cargo.lock keeps its pinned versions —
+# and the EWMH `_NET_ACTIVE_WINDOW` client message is sent with `x11rb`
+# (already locked at 0.13.2 via global-hotkey; its pure-Rust connection needs
+# no libxcb). Windows is untouched: the helper compiles to a no-op there.
+gtk = "0.19"
+gdkx11 = "0.19"
+x11rb = "0.13"
+# Linux clipboard (issue #29, commands/clipboard.rs): arboard's X11 backend
+# only — `default-features = false` drops image support and the Wayland
+# data-control feature (this app refuses native Wayland sessions, #28; the
+# X11 backend also covers XWayland). Windows keeps the direct Win32 path.
+arboard = { version = "3.7", default-features = false }
+# Linux file-manager reveal/open (issue #29, commands/files.rs):
+# `org.freedesktop.FileManager1` over the session D-Bus via zbus's blocking
+# API. Already locked at 5.19.0 via tauri (default features = async-io +
+# blocking-api, no extra runtime); declared here, Linux-only, so the
+# Windows dependency graph is unchanged.
+zbus = "5.19"
+# Linux tray backend (issue #28): `linux-ksni` switches tray-icon's Linux
+# impl from libappindicator (which never emits `TrayIconEvent`, so a
+# left/middle click is dead) to ksni/StatusNotifierItem, whose host sends
+# Activate/SecondaryActivate as `TrayIconEvent::Click` (button_state Up)
+# that `build_tray`'s handler toggles on. Declared only here, not on the
+# main `tauri` entry above, so Windows builds never enable it (Cargo
+# unions features per target; this entry is inert off Linux). Pinned to
+# the main entry's version so both resolve to the same `tauri` build.
+tauri = { version = "2.13.1", features = ["linux-ksni"] }
+
 [target.'cfg(windows)'.dependencies]
 # Win+Up maximize blocking (`window::no_maximize`). Pinned to the same `windows`
 # version tauri/tao use, so the `HWND` returned by `WebviewWindow::hwnd()` is the
@@ -57,3 +96,16 @@ windows = { version = "0.62", features = [
 
 [patch.crates-io]
 portable-pty = { path = "vendor/portable-pty" }
+
+[profile.dev]
+# No DWARF debuginfo in dev builds. Measured on the serde dependency family:
+# debug=0 builds 35 MB vs 56 MB for both debug=1 and debug=2 (line tables
+# are the bulk of DWARF; level 2's variable info adds almost nothing at
+# opt-level 0), so 1 buys no meaningful saving over 2 and 0 is the only
+# level that reclaims space. Trade-off: native debugging / panic
+# backtraces lose file:line and local variables (function names remain).
+# tauri-pilot is unaffected — it is gated on `debug_assertions`
+# (lib.rs:512), a separate profile key that stays true in dev. To debug
+# natively without editing this file, override once with
+# `--config profile.dev.debug=1`. See PROGRESS.md 2026-12-25 storage entry.
+debug = 0

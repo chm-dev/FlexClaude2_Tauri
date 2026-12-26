@@ -4,11 +4,12 @@
 //!
 //! Semantics kept from the source (`globalShortcuts.js:17-36`): visible and
 //! focused → slide out and hide; visible but not focused → focus; hidden →
-//! slide in and focus. **Alt+Shift+` is not implemented** — the
+//! show and focus. **Alt+Shift+` is not implemented** — the
 //! reset-to-default-bounds shortcut (`globalShortcuts.js:47-80`) stays dropped
 //! (decision D22, 2026-12-13).
 //!
-//! Animation, matching the source exactly: 60 fps for 150 ms → 9 frames,
+//! Slide animation (Windows only), matching the source exactly: 60 fps for
+//! 150 ms → 9 frames,
 //! linear interpolation with the position floored per frame. Show parks the
 //! window fully beyond its monitor edge *before* `show()`, so the first
 //! visible frame is the start of the slide; hide slides back beyond the edge
@@ -17,17 +18,36 @@
 //! slide always targets the window's own monitor, so the monitor the window
 //! last opened on is where it reappears.
 //!
-//! Two guards keep the animation from corrupting saved state:
+//! Linux (#36) toggles instantly instead: Muffin clamps managed windows to
+//! the work area, so the off-screen park/slide is never visible — the window
+//! just pops in/out after a ~150 ms wait. The instant path applies the same
+//! quake geometry (target size and position, no park) with no animation
+//! thread, no sleeps and `animating` never set, so the run loop's bounds
+//! save is never suppressed. The 250 ms toggle debounce still applies on
+//! both platforms. On Linux the EWMH activation (`activate`) is likewise
+//! deferred to a short-lived `quake-activate` worker: `show()` only queues
+//! the map on the main loop, and the helper's XID retry sleeps on the
+//! calling thread would block that loop from realizing the window, so a
+//! synchronous call right after `show()` exhausts its retries and the
+//! activation is lost. The worker's retries run off the main loop instead,
+//! guarded by `QuakeCtl::generation` so a superseded show cannot re-focus
+//! a window a newer toggle has hidden.
+//!
+//! Two guards keep the Windows animation from corrupting saved state:
 //!
 //! * `QuakeCtl::animating` — the run loop skips `bounds::save` while a slide
 //!   is in flight, so mid-animation geometry never reaches `config.json`
 //!   (the plan §2.4 guard, now that there is a frame loop to race).
 //! * `QuakeCtl::generation` — a superseded animation thread exits without
-//!   touching `animating`, which the newer animation owns.
+//!   touching `animating`, which the newer animation owns; on Linux the same
+//!   counter invalidates a deferred activation worker superseded by a newer
+//!   toggle.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+#[cfg(not(target_os = "linux"))]
+use std::time::Duration;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use tauri::{Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
@@ -35,6 +55,8 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use crate::config::Config;
 use crate::settings::{MAX_QUAKE_HEIGHT_PERCENT, MIN_QUAKE_HEIGHT_PERCENT};
 use crate::state::AppState;
+use crate::window::activate::activate;
+#[cfg(not(target_os = "linux"))]
 use crate::window::bounds;
 
 /// Toggle debounce (`globalShortcuts.js:36-40`): a second press within this
@@ -42,18 +64,22 @@ use crate::window::bounds;
 pub const TOGGLE_DEBOUNCE_MS: u64 = 250;
 
 /// `toggleAnimation.js`: 60 fps × 150 ms = 9 frames, linear, floored.
+#[cfg(any(not(target_os = "linux"), test))]
 const FRAMES: u32 = 9;
+#[cfg(not(target_os = "linux"))]
 const FRAME_DELAY: Duration = Duration::from_nanos(16_666_667);
 
 /// Shared toggle state: the shortcut handler, the run loop and the animation
 /// threads all touch it.
 #[derive(Default)]
 pub struct QuakeCtl {
-    /// True while a slide is in flight. `bounds::save` is gated on this in
-    /// the run loop (`lib.rs`).
+    /// True while a Windows slide is in flight. `bounds::save` is gated on
+    /// this in the run loop (`lib.rs`); the Linux instant path never sets it.
     pub animating: AtomicBool,
-    /// Bumped on every animation start; a thread whose generation is stale
-    /// exits without clearing `animating`.
+    /// Bumped on every Windows animation start and on every Linux instant
+    /// toggle (show and hide); a thread/worker whose generation is stale
+    /// exits without clearing `animating` (Windows) or activating the
+    /// window (Linux).
     pub generation: AtomicU64,
     /// Unix ms of the last accepted toggle, for the debounce.
     pub last_toggle_ms: AtomicU64,
@@ -68,6 +94,8 @@ impl QuakeCtl {
 /// Linear interpolation with per-frame flooring — `Math.floor(newY)` in the
 /// Electron source. `frame` runs `0..=FRAMES`. Axis-agnostic: F12 slides may
 /// move x as well (left/right edges), so both axes interpolate through this.
+/// Windows slide only; kept (and unit-tested) on Linux too.
+#[cfg(any(not(target_os = "linux"), test))]
 pub fn slide_y(start: i32, end: i32, frame: u32) -> i32 {
     let step = (end - start) as f64 / FRAMES as f64;
     (start as f64 + step * frame as f64).floor() as i32
@@ -118,13 +146,36 @@ pub fn toggle(window: &WebviewWindow, focused: bool, config: &Config, ctl: &Arc<
     }
     ctl.last_toggle_ms.store(now, Ordering::SeqCst);
 
-    if window.is_visible().unwrap_or(false) {
+    let visible = window.is_visible().unwrap_or(false);
+    // Linux (task-3, post-reboot user report "hotkey only shows or focuses,
+    // never hides"): decide focus from the window manager's own
+    // `_NET_ACTIVE_WINDOW`, not from the GTK `Focused` event stream. The
+    // event can lag by seconds (or be missed) around an EWMH activation or
+    // while the main loop is busy — during that gap `state.focused` is
+    // stale-false although the window is already the active window, so every
+    // press takes the "visible but unfocused → focus" branch and the window
+    // never hides. X11's active window is current the moment Muffin applies
+    // the activation, so the next press hides as intended. The event state
+    // stays the fallback when no X11 answer is available (and is the only
+    // source on Windows).
+    #[cfg(target_os = "linux")]
+    let focused = if visible {
+        crate::window::activate::is_active(window).unwrap_or(focused)
+    } else {
+        focused
+    };
+
+    if visible {
         if focused {
             slide(window, config, ctl, false);
         } else {
             // Visible but not focused: bring it to front, no animation
             // (`globalShortcuts.js:24-25`).
             let _ = window.set_focus();
+            // Linux (task-3): `set_focus` alone is denied by Muffin's
+            // focus-stealing prevention, so also send the EWMH
+            // `_NET_ACTIVE_WINDOW` activation that really focuses the window.
+            activate(window);
         }
     } else {
         slide(window, config, ctl, true);
@@ -169,6 +220,7 @@ pub struct QuakeGeometry {
     /// Where the window comes to rest: `(x, y, width, height)`.
     pub target: (i32, i32, u32, u32),
     /// Fully off-screen parking position on the slide axis.
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
     pub park: (i32, i32),
 }
 
@@ -207,30 +259,24 @@ pub fn quake_geometry(
     }
 }
 
-fn slide(window: &WebviewWindow, config: &Config, ctl: &Arc<QuakeCtl>, show: bool) {
-    // A maximized window has no meaningful off-screen start position; a
-    // missing position/size/monitor means the window is not in a state we
-    // can animate. All of these fall back to the plain toggle.
+/// Resolve the quake geometry for `window` from its current position/size,
+/// its monitor and the fresh settings, or `None` when the window cannot be
+/// placed per the quake rules: a maximized window has no meaningful
+/// off-screen start position, and a missing position/size/monitor means it is
+/// not in a state we can place. Callers then fall back to the plain toggle.
+/// Returns the geometry plus the window's current position, which a slide
+/// hide starts from. Read fresh on every toggle, so a settings change
+/// persisted elsewhere takes effect on the next toggle.
+fn quake_geometry_for(
+    window: &WebviewWindow,
+    config: &Config,
+) -> Option<(QuakeGeometry, (i32, i32))> {
     if window.is_maximized().unwrap_or(true) {
-        plain(window, config, show);
-        return;
+        return None;
     }
-    let Ok(pos) = window.outer_position() else {
-        plain(window, config, show);
-        return;
-    };
-    let Ok(size) = window.outer_size() else {
-        plain(window, config, show);
-        return;
-    };
-    let Some(monitor) = monitor_rect(window) else {
-        plain(window, config, show);
-        return;
-    };
-
-    // F12: the configured edge + height decide where the window lands and
-    // where it waits off-screen. Read fresh from the shared settings on every
-    // toggle, so a change persisted elsewhere takes effect on the next slide.
+    let pos = window.outer_position().ok()?;
+    let size = window.outer_size().ok()?;
+    let monitor = monitor_rect(window)?;
     let settings = config.get_settings();
     let geo = quake_geometry(
         monitor,
@@ -238,10 +284,110 @@ fn slide(window: &WebviewWindow, config: &Config, ctl: &Arc<QuakeCtl>, show: boo
         &settings.quake_edge,
         settings.quake_height_percent,
     );
+    Some((geo, (pos.x, pos.y)))
+}
 
+/// Linux (#36): instant quake toggle, no slide. Applies the same target
+/// size/position the Windows slide ends at — never the off-screen park —
+/// then shows and focuses, or hides immediately. No animation thread, no
+/// sleeps, `animating` never set: bounds persistence relies on the
+/// `Resized`/`Moved` events `set_size`/`set_position` emit, which the run
+/// loop saves because `animating` stays false. No synchronous
+/// `bounds::save` here — that could persist the pre-apply position before
+/// the window manager honours the request.
+///
+/// Every toggle bumps `generation` first, so a deferred activation worker
+/// from a previous show is stale even when this toggle hides. A show then
+/// defers its EWMH activation to a `quake-activate` worker (see
+/// `spawn_deferred_activate`) instead of calling `activate` inline: the
+/// helper's XID retry sleeps on the calling thread would block the main
+/// loop that must still process the pending `show()`/map, exhausting the
+/// retries before the window is realized. Hide stays immediate — `hide()`
+/// plus `config.flush()`, no waits.
+#[cfg(target_os = "linux")]
+fn instant(
+    window: &WebviewWindow,
+    config: &Config,
+    ctl: &Arc<QuakeCtl>,
+    show: bool,
+    geo: &QuakeGeometry,
+) {
+    let gen = ctl.generation.fetch_add(1, Ordering::SeqCst) + 1;
+    if show {
+        let _ = window.set_size(PhysicalSize::new(geo.target.2, geo.target.3));
+        let _ = window.set_position(PhysicalPosition::new(geo.target.0, geo.target.1));
+        let _ = window.show();
+        let _ = window.set_focus();
+        spawn_deferred_activate(window, ctl, gen);
+    } else {
+        let _ = window.hide();
+        config.flush();
+    }
+}
+
+/// Schedule the Linux EWMH activation for a just-shown window on a
+/// short-lived `quake-activate` worker instead of calling `activate`
+/// synchronously on the toggle thread. The toggle may run on the GTK main
+/// thread, and `activate`'s XID retry loop sleeps on its calling thread
+/// (see `activate::activate`); running it inline would stall the main loop
+/// that has to process the pending `show()`/map, so the window would never
+/// be realized during the retries and the activation would be lost. On the
+/// worker the retries are free to wait while the main loop realizes the
+/// window, and the show itself returns immediately.
+///
+/// The worker re-checks `generation` and visibility before activating, so
+/// a worker spawned by an earlier show cannot re-focus the window after a
+/// newer toggle (hide bumps the generation) has put it away.
+#[cfg(target_os = "linux")]
+fn spawn_deferred_activate(window: &WebviewWindow, ctl: &Arc<QuakeCtl>, gen: u64) {
+    let win = window.clone();
+    let ctl = Arc::clone(ctl);
+    let _ = std::thread::Builder::new()
+        .name("quake-activate".to_owned())
+        .spawn(move || {
+            if ctl.generation.load(Ordering::SeqCst) != gen {
+                return;
+            }
+            if !win.is_visible().unwrap_or(false) {
+                return;
+            }
+            activate(&win);
+        });
+}
+
+/// Quake toggle entry point: shared geometry resolution, then the instant
+/// path on Linux and the 9-frame slide on other platforms.
+fn slide(window: &WebviewWindow, config: &Config, ctl: &Arc<QuakeCtl>, show: bool) {
+    let Some(geo_and_pos) = quake_geometry_for(window, config) else {
+        plain(window, config, ctl, show);
+        return;
+    };
+
+    #[cfg(target_os = "linux")]
+    {
+        instant(window, config, ctl, show, &geo_and_pos.0);
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    slide_animated(window, config, ctl, show, geo_and_pos.0, geo_and_pos.1);
+}
+
+/// Windows slide: park fully off-screen, then move through `FRAMES` frames
+/// to the target (show) or back to the park spot, then hide. The animation
+/// runs on a thread; `animating`/`generation` keep it from corrupting saved
+/// bounds or racing a newer toggle.
+#[cfg(not(target_os = "linux"))]
+fn slide_animated(
+    window: &WebviewWindow,
+    config: &Config,
+    ctl: &Arc<QuakeCtl>,
+    show: bool,
+    geo: QuakeGeometry,
+    current_pos: (i32, i32),
+) {
     // Show: park fully off-screen, then slide to the target. Hide: slide from
     // wherever the window is back to the parking spot, then hide.
-    let (start_x, start_y) = if show { geo.park } else { (pos.x, pos.y) };
+    let (start_x, start_y) = if show { geo.park } else { current_pos };
     let (end_x, end_y) = if show {
         (geo.target.0, geo.target.1)
     } else {
@@ -259,6 +405,10 @@ fn slide(window: &WebviewWindow, config: &Config, ctl: &Arc<QuakeCtl>, show: boo
         let _ = window.set_position(PhysicalPosition::new(start_x, start_y));
         let _ = window.show();
         let _ = window.set_focus();
+        // The call runs before the map has necessarily landed, so the
+        // animation thread activates again after the slide if the window
+        // still is not the active window.
+        activate(window);
     }
 
     let win = window.clone();
@@ -283,8 +433,27 @@ fn slide(window: &WebviewWindow, config: &Config, ctl: &Arc<QuakeCtl>, show: boo
                 let _ = win.set_position(PhysicalPosition::new(x, y));
             }
 
+            // A newer toggle may have superseded this slide after our last
+            // frame check (or while we were preempted right after it): it owns
+            // `animating`, `activate` and `hide` now. Without this check a
+            // stale show thread could re-activate — and thereby re-show — a
+            // window the newer hide just put away.
+            if ctl.generation.load(Ordering::SeqCst) != gen {
+                return;
+            }
             ctl.animating.store(false, Ordering::SeqCst);
             if show {
+                // Belt-and-braces activation now that the window is
+                // definitely mapped and parked at its final position — the
+                // first attempt can race the map request. Only when the
+                // window is not already active: re-sending activation to the
+                // active window makes the WM bounce focus (FocusOut +
+                // FocusIn), and that transient gap made the next hotkey
+                // press take the "unfocused → focus" branch instead of
+                // hiding.
+                if !crate::window::activate::is_active(&win).unwrap_or(false) {
+                    activate(&win);
+                }
                 // The final position is the real one — persist it now that
                 // the run loop's `animating` guard is off.
                 bounds::save(&win, &cfg);
@@ -299,10 +468,24 @@ fn slide(window: &WebviewWindow, config: &Config, ctl: &Arc<QuakeCtl>, show: boo
 }
 
 /// Fallback path: the pre-animation behaviour (decision D22's original cut).
-fn plain(window: &WebviewWindow, config: &Config, show: bool) {
+fn plain(window: &WebviewWindow, config: &Config, ctl: &Arc<QuakeCtl>, show: bool) {
     if show {
         let _ = window.show();
         let _ = window.set_focus();
+        #[cfg(target_os = "linux")]
+        {
+            // Linux (task-3): EWMH activation on top of the denied
+            // present-with-time, deferred to a worker for the same reason
+            // as `instant`: a synchronous call here would sleep through
+            // the pending `show()`/map on the main loop.
+            let gen = ctl.generation.fetch_add(1, Ordering::SeqCst) + 1;
+            spawn_deferred_activate(window, ctl, gen);
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = ctl;
+            activate(window);
+        }
     } else {
         let _ = window.hide();
         config.flush();
