@@ -92,6 +92,43 @@ export function cancelMirroredDrag(dragDrop) {
   }
 }
 
+// FlexLayout's glass pane listens for HTML5 drag events too. WebKitGTK still
+// delivers DOM drag events for an OS file drag, and those interleave with the
+// mirrored drag:
+//  - `addTabWithDragAndDrop(undefined, …)` never seeds DragDrop._dragDepth,
+//    so a DOM `dragleave` on the glass can drive `_onDragLeave` to
+//    `_onDragCancel` and silently cancel the mirrored drag *before* Tauri's
+//    `drag-drop` arrives (a failed drop with no console output);
+//  - when Tauri's drop wins instead, the same delayed `dragleave` runs after
+//    `hideGlass()` cleared `_rootElement`, throwing
+//    `this._rootElement.removeEventListener` (the #42 error on success).
+// The native mirror does not need FlexLayout's HTML5 handlers: Tauri drives
+// it through `drag-enter`/`drag-over`/`drag-drop` and synthesized mouse
+// events. Remove those three listeners from the glass and install one guard
+// that only prevents WebKit's default drag/drop behaviour (navigation).
+const guardedGlassPanes = new WeakSet();
+const preventDefaultDragHandler = (event) => {
+  if (event.type === 'dragenter' || event.type === 'dragover' || event.type === 'drop') {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+};
+
+export function suppressGlassDomDrag(dragDrop) {
+  const glass = dragDrop?._glass;
+  if (!glass) return false;
+  if (dragDrop._onDragEnter) glass.removeEventListener('dragenter', dragDrop._onDragEnter);
+  if (dragDrop._onMouseMove) glass.removeEventListener('dragover', dragDrop._onMouseMove);
+  if (dragDrop._onDragLeave) glass.removeEventListener('dragleave', dragDrop._onDragLeave);
+  if (!guardedGlassPanes.has(glass)) {
+    glass.addEventListener('dragenter', preventDefaultDragHandler, { passive: false });
+    glass.addEventListener('dragover', preventDefaultDragHandler, { passive: false });
+    glass.addEventListener('drop', preventDefaultDragHandler, { passive: false });
+    guardedGlassPanes.add(glass);
+  }
+  return true;
+}
+
 // Create the drag controller. Adapters (all supplied by App.jsx):
 //   readTextFile(path)            -> Promise<{ success, content?, error? }> (may throw)
 //   allocateEditorId()            -> string, synchronously unique (ref counter)

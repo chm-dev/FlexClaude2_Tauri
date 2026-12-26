@@ -7,6 +7,7 @@ import { describe, it, expect, vi } from 'vitest';
 import {
   createNativeFileDragController,
   cancelMirroredDrag,
+  suppressGlassDomDrag,
   toCssPosition,
   exceedsDragThreshold,
   primePosition,
@@ -325,6 +326,61 @@ describe('cancelMirroredDrag', () => {
     expect(cancelMirroredDrag({ isActive: () => true, _onDragCancel: () => { throw new Error('x'); } })).toBe(false);
     expect(cancelMirroredDrag(null)).toBe(false);
     expect(cancelMirroredDrag({})).toBe(false);
+  });
+});
+
+describe('suppressGlassDomDrag', () => {
+  const makeGlass = () => {
+    const listeners = new Map();
+    return {
+      listeners,
+      addEventListener: vi.fn((type, fn) => listeners.set(type, fn)),
+      removeEventListener: vi.fn(),
+    };
+  };
+
+  it('removes FlexLayout HTML5 drag listeners and installs the default guard', () => {
+    const glass = makeGlass();
+    const onDragEnter = vi.fn();
+    const onMouseMove = vi.fn();
+    const onDragLeave = vi.fn();
+    const dragDrop = {
+      _glass: glass,
+      _onDragEnter: onDragEnter,
+      _onMouseMove: onMouseMove,
+      _onDragLeave: onDragLeave,
+    };
+    expect(suppressGlassDomDrag(dragDrop)).toBe(true);
+    expect(glass.removeEventListener).toHaveBeenCalledWith('dragenter', onDragEnter);
+    expect(glass.removeEventListener).toHaveBeenCalledWith('dragover', onMouseMove);
+    expect(glass.removeEventListener).toHaveBeenCalledWith('dragleave', onDragLeave);
+    expect(glass.listeners.has('dragenter')).toBe(true);
+    expect(glass.listeners.has('dragover')).toBe(true);
+    expect(glass.listeners.has('drop')).toBe(true);
+    expect(glass.listeners.has('dragleave')).toBe(false);
+  });
+
+  it('prevents the default drag/drop action but never cancels on dragleave', () => {
+    const glass = makeGlass();
+    suppressGlassDomDrag({ _glass: glass });
+    for (const type of ['dragenter', 'dragover', 'drop']) {
+      const event = { type, preventDefault: vi.fn(), stopPropagation: vi.fn() };
+      glass.listeners.get(type)(event);
+      expect(event.preventDefault).toHaveBeenCalled();
+      expect(event.stopPropagation).toHaveBeenCalled();
+    }
+    // No guard listener exists for dragleave, so a stray DOM dragleave is inert.
+    expect(glass.listeners.get('dragleave')).toBeUndefined();
+  });
+
+  it('is idempotent for the same glass and tolerates a missing glass', () => {
+    const glass = makeGlass();
+    const dragDrop = { _glass: glass };
+    expect(suppressGlassDomDrag(dragDrop)).toBe(true);
+    expect(suppressGlassDomDrag(dragDrop)).toBe(true);
+    expect(glass.addEventListener).toHaveBeenCalledTimes(3);
+    expect(suppressGlassDomDrag(null)).toBe(false);
+    expect(suppressGlassDomDrag({})).toBe(false);
   });
 });
 

@@ -52,7 +52,12 @@ import { classifyReadError, fileBaseName } from './platform/fileDrop';
 // drag start, parallel read gate, guarded cancel, race-free sessioning).
 // The pure lifecycle lives in fileDrag.js (unit-tested); this file only
 // adapts it to the Tauri events, the layout, and editor state.
-import { createNativeFileDragController, cancelMirroredDrag, toCssPosition } from './platform/fileDrag';
+import {
+  createNativeFileDragController,
+  cancelMirroredDrag,
+  suppressGlassDomDrag,
+  toCssPosition,
+} from './platform/fileDrag';
 // F22: editor context-menu global actions (Open / Minimap) — the registry the
 // context-menu commands read from; per-tab callbacks are registered by
 // EditorComponent. See src/platform/editorContextMenu.js.
@@ -1018,6 +1023,10 @@ const App = () => {
         if (!layoutRef.current) return false; // layout not mounted yet
         try {
           layoutRef.current.addTabWithDragAndDrop(undefined, json, onDrop);
+          // Stop FlexLayout's HTML5 drag listeners (and their `_dragDepth`
+          // bookkeeping) from reacting to WebKitGTK's DOM drag events while
+          // the native mirror owns the drag (#42).
+          suppressGlassDomDrag(DragDrop.instance);
           return true;
         } catch (e) {
           console.error('file drag start failed:', e);
