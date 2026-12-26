@@ -5,6 +5,39 @@ done, key decisions, and outcomes. Consult on demand when you need the why or
 the proof — do **not** read this at session start; read `HANDOFF.md` first.
 
 ---
+## 2026-12-26 (later) — #42 follow-up: DOM dragleave guard; accepted
+
+**The first #42 handover was not enough.** User testing: drops worked only at
+random (nearly never right after launch, ~60–70% later), the placement state
+vanished after a short hover, and every *successful* drop logged
+`TypeError: this._rootElement.removeEventListener` from
+`_onDragCancel ← _onDragLeave`. Root cause: WebKitGTK also emits DOM drag
+events for an OS file drag. FlexLayout's glass pane still had its HTML5
+`dragenter`/`dragover`/`dragleave` listeners, and
+`addTabWithDragAndDrop(undefined, …)` never seeds `_dragDepth`: a DOM
+`dragleave` on the glass ran `_onDragLeave` → `_onDragCancel` and silently
+cancelled the mirrored drag before Tauri's `drag-drop`; when Tauri's drop won
+first, the delayed `dragleave` ran after `hideGlass()` cleared `_rootElement`
+and threw. Reproduced in Xephyr by dispatching a DOM `dragleave` 300 ms into
+the drag: without the guard the drop was lost; diagnostic logs showed a
+continuous `_dragDepth = 0`, no Tauri `drag-leave`, and drops landing after
+the guard.
+
+**Fix (commit `bc3af6c`).** New `suppressGlassDomDrag(dragDrop)` in
+`src/platform/fileDrag.js`: removes FlexLayout's three DOM drag listeners from
+the glass for the native mirror and installs a pass-through guard that only
+`preventDefault`s dragenter/dragover/drop (no navigation) — it never cancels.
+Called from the App `startDrag` adapter right after
+`addTabWithDragAndDrop`. Three tests added; `npm test` **384 / 26 files**.
+
+**Acceptance.** User manually tested the clean final build in Xephyr: slow and
+fast drops, anywhere in the layout, every time — no timeout, no errors.
+`npm run build` OK. Board: **#42 Done/closed**; #23 stays In Review (assigned
+chm-dev, all subtasks now Done); #43 In Review — the Windows build from
+`feature/linux-port` (§G) is the only remaining #23 exit criterion. Test
+Xephyr session stopped afterwards.
+
+---
 ## 2026-12-26 — #33/#35/#42 fixed; Linux port handed over (In Review)
 
 **All open #23 subtasks completed** on `feature/linux-port`, code commit
